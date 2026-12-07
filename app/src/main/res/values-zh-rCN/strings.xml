@@ -112,6 +112,32 @@
     <string name="close_keyboard">关闭键盘</string>
     <string name="audio_unavailable">声音已关闭：%1$s</string>
 
+    <string name="launcher_windows">窗口</string>
+    <string name="launcher_dock">Dock</string>
+    <string name="launcher_all_apps">所有软件</string>
+    <string name="launcher_search_hint">搜索软件和窗口</string>
+    <string name="clear_search">清除搜索</string>
+    <string name="launcher_loading">正在读取 Mac 的启动器…</string>
+    <string name="launcher_unavailable">Mac 没有返回启动器。将直接显示桌面。</string>
+    <string name="launcher_no_windows">没有打开的窗口。</string>
+    <string name="launcher_no_matches">没有匹配项。</string>
+    <string name="launcher_notice_accessibility">请在系统设置 → 隐私与安全性 → 辅助功能中允许 PinnaceHost，以读取窗口和软件。</string>
+    <string name="launcher_notice_screen_recording">请允许屏幕与系统音频录制，以显示窗口预览。</string>
+    <string name="launcher_notice_other">Mac 返回的启动器不完整。</string>
+    <string name="launcher_no_window">该软件没有打开窗口。</string>
+    <string name="launcher_launch_failed">Mac 无法打开该窗口。</string>
+    <string name="launcher_close_failed">Mac 无法关闭该窗口。</string>
+    <string name="launcher_menu_failed">Mac 无法提供该菜单。</string>
+    <string name="launcher_opening">正在打开 %1$s…</string>
+    <string name="launcher_waiting_window">正在等待 %1$s 打开窗口…</string>
+    <string name="launcher_open">打开</string>
+    <string name="launcher_close_window">关闭窗口</string>
+    <string name="launcher_back_to_launcher">返回启动器</string>
+    <string name="launcher_dock_menu">Dock 菜单</string>
+    <string name="launcher_no_menu">没有可用菜单。</string>
+    <string name="launcher_actions">操作</string>
+    <string name="launcher_more">更多</string>
+
     <string name="settings_appearance">外观</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
