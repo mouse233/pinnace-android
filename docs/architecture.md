@@ -72,8 +72,9 @@ Rules enforced from the start:
 
 ## Media pipeline (M3)
 
-- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the screen's native pixel size
-  as the session display (the host fits content into it), a 20 Mbit/s default ceiling, and the
+- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the screen's
+  density-independent size (dp, which the host's protocol calls points) as the session display
+  (the host fits content into it), a 20 Mbit/s default ceiling, and the
   device's decoder list. PinnaceHost v0.1.5 only encodes HEVC
   and refuses a session unless the client also lists AAC-ELD, so both are advertised even while
   audio is off; a device without an HEVC decoder will get `sessionFailed(unsupportedCodecs)` from

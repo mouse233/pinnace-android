@@ -138,7 +138,8 @@ fun RemoteScreen(
         RemoteSession(
             connected = connected,
             scope = scope,
-            display = DisplaySize(initialWidth.toLong(), initialHeight.toLong()),
+            // The host's stage is measured in points; the phone measures in pixels.
+            display = viewportOf(initialWidth, initialHeight, density.density),
             audioEnabled = true,
         )
     }
@@ -285,7 +286,7 @@ fun RemoteScreen(
                     .onSizeChanged { size ->
                         if (!keyboardOpen) {
                             session.resizeDisplay(
-                                DisplaySize(size.width.toLong(), size.height.toLong()),
+                                viewportOf(size.width, size.height, density.density),
                             )
                         }
                     },
@@ -325,7 +326,7 @@ fun RemoteScreen(
                         .onSizeChanged { size ->
                             if (!keyboardOpen) {
                                 session.resizeDisplay(
-                                    DisplaySize(size.width.toLong(), size.height.toLong()),
+                                    viewportOf(size.width, size.height, density.density),
                                 )
                             }
                         },
