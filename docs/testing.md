@@ -63,6 +63,11 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
   in the protocol packet layout, parses them, and requires the `VideoDecoder` to output all six.
   It proves the NAL walk, `csd` configuration and decoder wiring; it says nothing about HEVC or a
   real host's stream.
+- `AudioEldSupportTest` checks that the device AAC decoder accepts the ELD configuration
+  `AudioPlayer` builds. It does not decode a real host packet or prove that sound reaches the
+  speaker.
+- `KeySymsTest` covers the Android → X11 keysym mapping; `AacEldConfigTest` pins the
+  AudioSpecificConfig bytes.
 - No real PinnaceHost session has been established from Android yet. Until that happens,
   milestone claims stay "not tested".
 

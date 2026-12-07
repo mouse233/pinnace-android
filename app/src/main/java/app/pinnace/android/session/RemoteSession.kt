@@ -2,6 +2,9 @@ package app.pinnace.android.session
 
 import android.os.SystemClock
 import android.view.Surface
+import app.pinnace.android.input.InputSender
+import app.pinnace.android.input.KeySyms
+import app.pinnace.android.media.AudioPlayer
 import app.pinnace.android.media.CodecCapabilities
 import app.pinnace.android.media.ReceiverStats
 import app.pinnace.android.media.VideoDecoder
@@ -17,7 +20,10 @@ import app.pinnace.core.ffi.MacUser
 import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.core.ffi.SessionOptions
 import app.pinnace.core.ffi.SessionRole
+import app.pinnace.core.ffi.MagnifyPhase
+import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.StreamQuality
+import app.pinnace.core.ffi.TextInputState
 import app.pinnace.core.ffi.VideoCodec
 import app.pinnace.core.ffi.decodeResponse
 import app.pinnace.core.ffi.encodeReceiverReport
@@ -79,6 +85,20 @@ class RemoteSession(
     private val controllerFlow = MutableStateFlow<Controller?>(null)
     val controller: StateFlow<Controller?> = controllerFlow.asStateFlow()
 
+    private val isControllerFlow = MutableStateFlow(false)
+    val isController: StateFlow<Boolean> = isControllerFlow.asStateFlow()
+
+    private val textInputFlow = MutableStateFlow<TextInputState?>(null)
+    val textInput: StateFlow<TextInputState?> = textInputFlow.asStateFlow()
+
+    private val input = InputSender(connected.connection, scope).apply { enabled = false }
+
+    private val audioUnavailableFlow = MutableStateFlow<String?>(null)
+    val audioUnavailable: StateFlow<String?> = audioUnavailableFlow.asStateFlow()
+
+    @Volatile
+    private var audioPlayer: AudioPlayer? = null
+
     private val renderedFrames = AtomicLong()
     private val receivedKeyframes = AtomicLong()
     private val decoderFailures = AtomicInteger()
@@ -101,6 +121,36 @@ class RemoteSession(
     val framesRendered: Long get() = renderedFrames.get()
     val keyframesReceived: Long get() = receivedKeyframes.get()
 
+    // Input coordinates are fractions of the display, 0 at its top-left. They are only sent while
+    // this session operates the host.
+    fun pointer(x: Double, y: Double, buttons: Int) = input.pointer(x, y, buttons)
+    fun scroll(x: Double, y: Double, dx: Double, dy: Double, phase: ScrollGesturePhase) =
+        input.scroll(x, y, dx, dy, phase)
+
+    fun magnify(x: Double, y: Double, amount: Double, phase: MagnifyPhase) =
+        input.magnify(x, y, amount, phase)
+
+    fun key(keyCode: Int, unicodeChar: Int, down: Boolean) {
+        val keysym = KeySyms.keysymFor(keyCode, unicodeChar) ?: return
+        input.key(keysym, down)
+    }
+
+    fun text(text: String) = input.text(text)
+    fun leaveTextInput() = input.leaveTextInput()
+
+    /** Asks to become the session that operates the host; the host answers with `controller`. */
+    fun takeControl() {
+        if (terminal.get()) return
+        scope.launch {
+            try {
+                connected.connection.send(
+                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.TakeControl)),
+                )
+            } catch (_: PinnaceException) {
+            }
+        }
+    }
+
     fun start(surface: Surface) {
         if (pumpJob != null || terminal.get()) return
         val codecs = CodecCapabilities.videoCodecs()
@@ -115,7 +165,26 @@ class RemoteSession(
         val codec = codecs.first()
         chosenCodec = codec
         startDecoder(codec, surface)
+        startAudio()
         pumpJob = scope.launch { pump(codec, codecs) }
+    }
+
+    private fun startAudio() {
+        if (!audioEnabled) return
+        val player = AudioPlayer(
+            codec = AudioCodec.AAC_ELD,
+            listener = object : AudioPlayer.Listener {
+                override fun onAudioFailed(detail: String) {
+                    audioUnavailableFlow.value = detail
+                }
+            },
+        )
+        if (!player.canStart()) {
+            audioUnavailableFlow.value = "This device has no AAC-ELD decoder."
+            return
+        }
+        audioPlayer = player
+        player.start()
     }
 
     fun stop() {
@@ -125,6 +194,9 @@ class RemoteSession(
         }
         pumpJob?.cancel()
         reportJob?.cancel()
+        input.close()
+        audioPlayer?.stop()
+        audioPlayer = null
         decoder?.stop()
         decoder = null
         connected.close()
@@ -150,7 +222,7 @@ class RemoteSession(
                 // PinnaceHost v0.1.5 refuses a session unless AAC-ELD is offered, even while audio
                 // is off; the list describes codecs we could take, and `audio` says whether to send.
                 audioCodecs = listOf(AudioCodec.AAC_ELD, AudioCodec.OPUS),
-                audio = audioEnabled,
+                audio = audioPlayer != null,
             )
             connection.send(
                 Frame(
@@ -163,8 +235,7 @@ class RemoteSession(
                 when (frame.channel) {
                     Channel.VIDEO -> onVideo(frame)
                     Channel.CONTROL -> onControl(frame)
-                    // Audio playback is M4; while `audio` is off the host sends none, and an
-                    // unexpected packet is ignored rather than misread.
+                    Channel.AUDIO -> audioPlayer?.feed(frame.payload)
                     else -> Unit
                 }
             }
@@ -182,6 +253,9 @@ class RemoteSession(
             )
         } finally {
             reportJob?.cancel()
+            input.close()
+            audioPlayer?.stop()
+            audioPlayer = null
             decoder?.stop()
             decoder = null
         }
@@ -218,7 +292,15 @@ class RemoteSession(
             )
 
             is ControlResponse.Quality -> qualityFlow.value = response.v1
-            is ControlResponse.Controller -> controllerFlow.value = response.controller
+            is ControlResponse.Controller -> {
+                controllerFlow.value = response.controller
+                val operates = response.controller == Controller.You
+                isControllerFlow.value = operates
+                input.enabled = operates
+            }
+
+            is ControlResponse.TextInputFocus -> textInputFlow.value = response.state
+            is ControlResponse.TextInputMoved -> textInputFlow.value = response.state
             is ControlResponse.ScreenLocked -> lockedUserFlow.value = response.user
             ControlResponse.ScreenUnlocked -> lockedUserFlow.value = null
             else -> Unit

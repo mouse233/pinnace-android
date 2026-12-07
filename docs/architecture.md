@@ -42,7 +42,8 @@ Rules enforced from the start:
 | `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage` (Keystore-wrapped P-256 identity) |
 | `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute`, TCP reachability probe |
 | `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, failure and state types |
-| `app/media` | `VideoPacket` validation, `VideoDecoder` (MediaCodec), `ReceiverStats`, codec capability probe |
+| `app/media` | `VideoPacket` validation, `VideoDecoder`, `AudioPlayer`, `AacEldConfig`, `ReceiverStats`, codec capability probe |
+| `app/input` | `InputSender` (pointer/scroll/magnify/key/text), `KeySyms` (Android → X11 keysyms) |
 | `app` UI | Material 3 scaffold; device list and session UI are not built yet |
 
 ## Admission and trust (M2)
@@ -84,6 +85,22 @@ Rules enforced from the start:
 - Receiver reports carry interval bytes, elapsed milliseconds, queue delay computed from the
   quickest recent arrival (clock offsets removed), and link capacity from the largest packet's
   `tookUs`. No values are fabricated when there is no frame to measure.
+
+## Input, control and audio (M4)
+
+- All input events go through one `InputSender` coroutine, encoded by the upstream
+  `encodeInput`, so the UI never blocks on the network. The core itself decides whether an
+  unchanged-button pointer move travels as a QUIC datagram or on the control stream.
+- `RemoteSession` sends input only while the host reports `Controller.You`; `takeControl()` sends
+  `takeControl` and waits for the host's answer. `controller` and `isController` are observable.
+- `KeySyms` maps printable Latin-1 characters to themselves and special keys to X11 keysyms.
+  Characters outside Latin-1 return null and must go through the text input (`Text`), which the
+  IME uses; `leaveTextInput` is sent when the IME closes. `TextInputFocus`/`TextInputMoved` are
+  exposed for the session UI.
+- `AudioPlayer` decodes AAC-ELD (the only codec PinnaceHost v0.1.5 encodes) through MediaCodec
+  with an explicit AudioSpecificConfig, and plays 48 kHz stereo on an `AudioTrack`. An empty
+  packet flushes the decoder. If the device cannot create an AAC decoder the session runs without
+  sound and `audioUnavailable` says why; audio is then not requested in `SessionOptions`.
 
 ## Planned module split
 
