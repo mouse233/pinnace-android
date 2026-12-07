@@ -1,0 +1,40 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = "app.pinnace.core.protocol"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
+
+    defaultConfig {
+        minSdk = libs.versions.minSdk.get().toInt()
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // libpinnace_ffi.so is cross-compiled by scripts/build-native.sh into src/main/jniLibs.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    // The generated UniFFI bindings use kotlinx.coroutines for suspend functions.
+    api(libs.kotlinx.coroutines.core)
+    // UniFFI's Kotlin runtime calls into Rust through JNA; Android needs the AAR variant.
+    implementation(libs.jna) { artifact { type = "aar" } }
+}

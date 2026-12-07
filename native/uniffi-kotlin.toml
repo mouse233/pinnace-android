@@ -1,0 +1,6 @@
+# Global UniFFI config for the Android Kotlin bindings. The upstream crate's own
+# uniffi.toml configures Swift only; this file is merged for Kotlin generation by
+# scripts/generate-bindings.sh. Generated code must not be edited by hand.
+[defaults.bindings.kotlin]
+package_name = "app.pinnace.core.ffi"
+cdylib_name = "pinnace_ffi"

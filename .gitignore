@@ -11,6 +11,7 @@ captures/
 
 # Rust / native
 target/
+core/protocol/src/main/jniLibs/
 
 # IDE
 .idea/
