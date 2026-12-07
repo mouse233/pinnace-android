@@ -1,0 +1,7 @@
+# Pinned after a successful host build and Android cross-compile of PinnaceHost v0.1.5.
+# Upstream declares edition 2024 and no MSRV; this is the stable toolchain used for verification.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-linux-android", "x86_64-linux-android", "aarch64-apple-darwin"]
+profile = "minimal"

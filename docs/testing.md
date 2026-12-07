@@ -1,0 +1,69 @@
+# Testing and local setup
+
+## Prerequisites (verified versions)
+
+- macOS on Apple Silicon (current development host), Linux should work for the Rust and Gradle
+  parts.
+- JDK 21 for Gradle (`JAVA_HOME`). The machine default JDK 27 is not used.
+- Android SDK platform `android-37.1`, Build Tools 36.0.0.
+- Android NDK r30 `30.0.16248370`, located via `ANDROID_NDK_HOME` or one of the fallback paths in
+  `scripts/build-native.sh`.
+- Rust 1.98.1 with `aarch64-linux-android` and `x86_64-linux-android` targets (`rust-toolchain.toml`).
+- `cargo-ndk` 4.1.2.
+- Emulator: an API 37 ARM64 image with 16 KB page size (`google_apis_ps16k`). The `Pixel_10_Pro`
+  AVD on this machine uses `android-37.1/google_apis_ps16k/arm64-v8a`.
+
+This host keeps Gradle 9.8.1 and NDK r30 outside the home SDK directory because the home volume
+has little free space:
+
+```text
+/Volumes/External/android-sdk-tools/gradle-9.8.1
+/Volumes/External/android-sdk-tools/ndk/30.0.16248370
+```
+
+`ANDROID_NDK_HOME` or `PINNACE_NDK_VERSION` selects the NDK. The Gradle wrapper does not need the
+NDK because it does not compile Rust.
+
+## Commands
+
+```sh
+git submodule update --init --recursive
+
+# Rust core: upstream tests and shared protocol vectors
+scripts/verify-native.sh
+
+# Android native library (arm64-v8a + x86_64, 16 KB alignment checked)
+scripts/build-native.sh release
+
+# Kotlin bindings from the pinned crate (commit the result)
+scripts/generate-bindings.sh
+
+# APK
+JAVA_HOME=... ./gradlew :app:assembleDebug
+
+# Instrumented FFI smoke test (requires a device/emulator)
+JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
+```
+
+## Known test gaps
+
+- `cargo test --workspace` fails upstream at v0.1.5 because
+  `Core/ffi/tests/bindings.rs` still imports the removed `connect` function. Use `cargo test`
+  (root package) plus `cargo test -p pinnace-ffi --test vectors`, as `scripts/verify-native.sh`
+  does. The upstream file is not patched.
+- The instrumented smoke test proves the Rust library loads and the codec matches selected
+  protocol vectors. It does not prove host interoperability.
+- No real PinnaceHost session has been established from Android yet. Until that happens,
+  milestone claims stay "not tested".
+
+## Device/emulator notes
+
+- `adb` comes from `$ANDROID_HOME/platform-tools`.
+- Use a 16 KB page-size image; all packaged `.so` files, including JNA's `libjnidispatch.so`, are
+  checked for `0x4000` `LOAD` alignment.
+- Emulator startup used during M0:
+
+```sh
+emulator -avd Pixel_10_Pro -no-window -no-audio -no-boot-anim -no-snapshot \
+  -gpu swiftshader_indirect
+```
