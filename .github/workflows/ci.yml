@@ -24,11 +24,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-
+      # The hosted runner already has a usable SDK and sdkmanager; setup-android@v3
+      # rejects the preinstalled cmdline-tools and then fails on the removed
+      # "tools" package, so the packages are installed directly instead.
       - name: Install SDK platform, build tools and NDK
         run: |
-          sdkmanager --install \
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
             "platforms;android-37.1" \
             "build-tools;36.0.0" \
             "ndk;30.0.16248370"
