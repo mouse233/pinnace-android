@@ -235,6 +235,8 @@ class RemoteSession(
     fun showLauncher() {
         if (terminal.get() || HostFeature.LAUNCHER !in connected.host.features) return
         launchingFlow.value = null
+        menuBarFlow.value = null
+        menuFlow.value = null
         modeFlow.value = RemoteMode.LAUNCHER
         fetchLauncher()
     }
@@ -591,6 +593,8 @@ class RemoteSession(
                 )
                 launchingFlow.value = null
                 modeFlow.value = RemoteMode.REMOTE
+                menuBarFlow.value = null
+                menuFlow.value = null
                 fetchMenuBar()
                 requestKeyframe(force = true)
             }
