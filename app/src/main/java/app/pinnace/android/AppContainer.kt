@@ -1,0 +1,15 @@
+package app.pinnace.android
+
+import android.content.Context
+import app.pinnace.android.data.HostRepository
+import app.pinnace.android.data.IdentityStorage
+import app.pinnace.android.data.SettingsRepository
+import app.pinnace.android.session.HostConnector
+
+/** Process-wide dependencies; there is no DI framework for an app of this size. */
+class AppContainer(context: Context) {
+    val hosts = HostRepository(context)
+    val settings = SettingsRepository(context)
+    val identity = IdentityStorage(context)
+    val connector = HostConnector(identityStorage = identity, hosts = hosts)
+}

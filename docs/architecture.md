@@ -1,12 +1,12 @@
 # Architecture
 
-Status: M1 complete; M2 and the M3 media pipeline implemented. The native core, identity storage,
-host profiles, direct route, admission/pairing state machine, and `beginSession` → video decoder →
-receiver-report pipeline exist. Input, audio and product UI are still to come. Real-host
-acceptance is not yet verified: no unmodified PinnaceHost has been reachable from this Android
-build, so pairing is proven against a fake host that uses the upstream passkey functions, and the
-decoder is proven against H.264 encoded on the same device and wrapped in the protocol's packet
-layout.
+Status: M0–M5 implemented. The native core, identity storage, host profiles, direct route,
+admission/pairing state machine, `beginSession` → video decoder → receiver-report pipeline,
+input/audio layer, and the Material 3 product UI exist. Real-host acceptance is not yet verified:
+no unmodified PinnaceHost has been reachable from this Android build, so pairing is proven against
+a fake host that uses the upstream passkey functions, and the decoder is proven against H.264
+encoded on the same device and wrapped in the protocol's packet layout. The UI has been exercised
+on an emulator for every screen reachable without a host.
 
 ## Layers
 
@@ -44,7 +44,7 @@ Rules enforced from the start:
 | `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, failure and state types |
 | `app/media` | `VideoPacket` validation, `VideoDecoder`, `AudioPlayer`, `AacEldConfig`, `ReceiverStats`, codec capability probe |
 | `app/input` | `InputSender` (pointer/scroll/magnify/key/text), `KeySyms` (Android → X11 keysyms) |
-| `app` UI | Material 3 scaffold; device list and session UI are not built yet |
+| `app/ui` | Compose screens: devices, add/edit, connect, remote session, settings; theme |
 
 ## Admission and trust (M2)
 
@@ -67,8 +67,9 @@ Rules enforced from the start:
 
 ## Media pipeline (M3)
 
-- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the display size in points, a
-  20 Mbit/s default ceiling, and the device's decoder list. PinnaceHost v0.1.5 only encodes HEVC
+- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the screen's native pixel size
+  as the session display (the host fits content into it), a 20 Mbit/s default ceiling, and the
+  device's decoder list. PinnaceHost v0.1.5 only encodes HEVC
   and refuses a session unless the client also lists AAC-ELD, so both are advertised even while
   audio is off; a device without an HEVC decoder will get `sessionFailed(unsupportedCodecs)` from
   a stock host.
@@ -102,6 +103,32 @@ Rules enforced from the start:
   packet flushes the decoder. If the device cannot create an AAC decoder the session runs without
   sound and `audioUnavailable` says why; audio is then not requested in `SessionOptions`.
 
+## Product UI (M5)
+
+- Navigation is a small `AppNavState` with a sealed `Screen` type and Compose state, not
+  Navigation3: the MVP has one back stack three levels deep and no deep links, so a navigation
+  library would add state restoration the rest of the app does not yet support.
+- Devices: adaptive grid or list, pairing/last-seen status, per-host overflow (edit, TCP test,
+  delete), empty state, FAB. Add/edit validates strict IPv4/IPv6 and port, supports several
+  addresses, tests the first one, and can forget the saved host key.
+- Connect: owns the admission coroutine, presents the six-digit code and password prompts from
+  `AdmissionPrompts`, shows the real admission phase, and offers retry/cancel.
+- Remote: a `SurfaceView` under Compose overlays. One finger is a pointer click/drag; two fingers
+  pan (scroll phases) and pinch (magnify phases); a two-finger tap is a right click. A tap only
+  reveals the toolbar while it is hidden, so a stray tap never clicks on the Mac. The toolbar
+  auto-hides after five idle seconds and carries disconnect, keyboard, sound, take-control and
+  statistics. The IME row sends `Text` and `leaveTextInput`. Hardware keys are sent as X11 keysyms
+  except Back and volume.
+- The decoder is created from the host's `sessionReady` codec, not from our preference list, so a
+  host that chooses H.264 still gets a working decoder. When the SurfaceView is recreated the
+  decoder is rebuilt on the new `Surface` and a fresh keyframe is forced.
+- Statistics show codec, encoded resolution, rendered frames, frames/s, target bitrate, QUIC RTT
+  and the live path/carrier from the native connection; absent values read "N/A" rather than a
+  fabricated number.
+- Settings: System/Light/Dark theme and device identity reset (with the re-pair warning). Reset
+  deletes the Keystore-wrapped identity and creates a new one; saved host keys remain until the
+  person forgets them.
+
 ## Planned module split
 
 The whitepaper's `core/session`, `core/connection`, `core/media`, `core/input`, `core/data` become
@@ -110,7 +137,8 @@ there is something real to separate.
 
 ## Session flow
 
-Steps 1–5 are implemented in M2; steps 6–8 are implemented in M3 (audio and input follow in M4).
+Steps 1–8 are implemented (M2–M5); step 9 is implemented for user disconnect and for host/network
+errors, with Android backgrounding still leaving the session to the OS.
 
 1. Generate or restore the device `Identity` (done: `IdentityStorage`).
 2. Validate user-entered IP literals; create a `PathGroup` with the pinned host key (or no key

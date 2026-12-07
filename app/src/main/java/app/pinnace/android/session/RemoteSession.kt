@@ -138,6 +138,19 @@ class RemoteSession(
     fun text(text: String) = input.text(text)
     fun leaveTextInput() = input.leaveTextInput()
 
+    /** Mutes or unmutes the host's sound for this session. */
+    fun setAudio(on: Boolean) {
+        if (terminal.get()) return
+        scope.launch {
+            try {
+                connected.connection.send(
+                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.SetAudio(on))),
+                )
+            } catch (_: PinnaceException) {
+            }
+        }
+    }
+
     /** Asks to become the session that operates the host; the host answers with `controller`. */
     fun takeControl() {
         if (terminal.get()) return
@@ -152,7 +165,11 @@ class RemoteSession(
     }
 
     fun start(surface: Surface) {
-        if (pumpJob != null || terminal.get()) return
+        if (terminal.get()) return
+        if (pumpJob != null) {
+            updateSurface(surface)
+            return
+        }
         val codecs = CodecCapabilities.videoCodecs()
         if (codecs.isEmpty()) {
             stateFlow.value = RemoteSessionState.Failed(
@@ -162,11 +179,8 @@ class RemoteSession(
             return
         }
         this.surface = surface
-        val codec = codecs.first()
-        chosenCodec = codec
-        startDecoder(codec, surface)
         startAudio()
-        pumpJob = scope.launch { pump(codec, codecs) }
+        pumpJob = scope.launch { pump(codecs) }
     }
 
     private fun startAudio() {
@@ -185,6 +199,20 @@ class RemoteSession(
         }
         audioPlayer = player
         player.start()
+    }
+
+    /**
+     * Moves decoding to a new Surface, as when Android recreates the SurfaceView after a rotation.
+     * The session and the host's display stay as they were; a fresh keyframe is requested.
+     */
+    fun updateSurface(next: Surface) {
+        if (terminal.get() || pumpJob == null) return
+        if (surface === next) return
+        surface = next
+        val codec = chosenCodec ?: return
+        decoder?.stop()
+        startDecoder(codec, next)
+        requestKeyframe(force = true)
     }
 
     fun stop() {
@@ -207,7 +235,7 @@ class RemoteSession(
         }
     }
 
-    private suspend fun pump(codec: VideoCodec, codecs: List<VideoCodec>) {
+    private suspend fun pump(codecs: List<VideoCodec>) {
         val connection = connected.connection
         try {
             stats.reset(arrivalUs())
@@ -278,6 +306,15 @@ class RemoteSession(
     private suspend fun onControl(frame: Frame) {
         when (val response = decodeResponse(frame.payload)) {
             is ControlResponse.SessionReady -> {
+                // The host chooses the codec from the list we offered, so the decoder is built
+                // from its answer, not from our own preference.
+                chosenCodec = response.videoCodec
+                surface?.let { startDecoder(response.videoCodec, it) }
+                if (response.audioCodec != AudioCodec.AAC_ELD) {
+                    audioPlayer?.stop()
+                    audioPlayer = null
+                    audioUnavailableFlow.value = "The host chose ${response.audioCodec} audio."
+                }
                 connected.connection.enterSession()
                 stateFlow.value = RemoteSessionState.Streaming(
                     display = response.display,
@@ -362,12 +399,16 @@ class RemoteSession(
         created.start()
     }
 
-    private fun requestKeyframe() {
+    private fun requestKeyframe(force: Boolean = false) {
         if (terminal.get()) return
         val now = SystemClock.elapsedRealtime()
-        val last = lastKeyframeRequest.get()
-        if (now - last < KEYFRAME_REQUEST_INTERVAL_MS) return
-        if (!lastKeyframeRequest.compareAndSet(last, now)) return
+        if (!force) {
+            val last = lastKeyframeRequest.get()
+            if (now - last < KEYFRAME_REQUEST_INTERVAL_MS) return
+            if (!lastKeyframeRequest.compareAndSet(last, now)) return
+        } else {
+            lastKeyframeRequest.set(now)
+        }
         scope.launch {
             try {
                 connected.connection.send(
