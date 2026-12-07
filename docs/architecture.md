@@ -1,10 +1,12 @@
 # Architecture
 
-Status: M1 complete and M2 in progress. The native core, identity storage, host profiles, direct
-route and the admission/pairing state machine exist. Media, input and product UI are still to come.
-M2's real-host acceptance is not yet verified: no unmodified PinnaceHost has been reachable from
-this Android build, so the pairing state machine is proven against a fake host that uses the
-upstream passkey functions and the real control codec.
+Status: M1 complete; M2 and the M3 media pipeline implemented. The native core, identity storage,
+host profiles, direct route, admission/pairing state machine, and `beginSession` → video decoder →
+receiver-report pipeline exist. Input, audio and product UI are still to come. Real-host
+acceptance is not yet verified: no unmodified PinnaceHost has been reachable from this Android
+build, so pairing is proven against a fake host that uses the upstream passkey functions, and the
+decoder is proven against H.264 encoded on the same device and wrapped in the protocol's packet
+layout.
 
 ## Layers
 
@@ -39,7 +41,8 @@ Rules enforced from the start:
 | `core:protocol` | Generated UniFFI Kotlin bindings, JNA runtime, prebuilt `libpinnace_ffi.so` per ABI |
 | `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage` (Keystore-wrapped P-256 identity) |
 | `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute`, TCP reachability probe |
-| `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, user-facing failure and state types |
+| `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, failure and state types |
+| `app/media` | `VideoPacket` validation, `VideoDecoder` (MediaCodec), `ReceiverStats`, codec capability probe |
 | `app` UI | Material 3 scaffold; device list and session UI are not built yet |
 
 ## Admission and trust (M2)
@@ -61,6 +64,27 @@ Rules enforced from the start:
 - `ConnectionDiagnostics.probeTcp` only proves that something accepts the host's TCP port. It is
   labelled as reachability, not identity, in the UI.
 
+## Media pipeline (M3)
+
+- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the display size in points, a
+  20 Mbit/s default ceiling, and the device's decoder list. PinnaceHost v0.1.5 only encodes HEVC
+  and refuses a session unless the client also lists AAC-ELD, so both are advertised even while
+  audio is off; a device without an HEVC decoder will get `sessionFailed(unsupportedCodecs)` from
+  a stock host.
+- On `sessionReady` it calls `Connection.enterSession()`, reports `Streaming`, and starts the
+  four-per-second receiver reports. `Quality`, `Display`, `Controller` and lock state are kept in
+  observable flows for the UI.
+- `VideoPacket` applies the section 7 checks: exact 13-byte header, non-empty NAL units, exact
+  fill. Invalid packets never reach the decoder; a keyframe is requested instead.
+- `VideoDecoder` owns one thread and one `MediaCodec`, configures it from the first keyframe's
+  parameter sets (`csd-0`/`csd-1`, with VPS+SPS for HEVC), and feeds one Annex B access unit per
+  picture. A bounded queue evicts an older non-keyframe before a keyframe; drops and decoder
+  failures request a keyframe, and the decoder restarts at most three times before the session
+  fails.
+- Receiver reports carry interval bytes, elapsed milliseconds, queue delay computed from the
+  quickest recent arrival (clock offsets removed), and link capacity from the largest packet's
+  `tookUs`. No values are fabricated when there is no frame to measure.
+
 ## Planned module split
 
 The whitepaper's `core/session`, `core/connection`, `core/media`, `core/input`, `core/data` become
@@ -69,7 +93,7 @@ there is something real to separate.
 
 ## Session flow
 
-Steps 1–5 are implemented in M2. Steps 6–9 are M3/M4.
+Steps 1–5 are implemented in M2; steps 6–8 are implemented in M3 (audio and input follow in M4).
 
 1. Generate or restore the device `Identity` (done: `IdentityStorage`).
 2. Validate user-entered IP literals; create a `PathGroup` with the pinned host key (or no key

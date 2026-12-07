@@ -10,11 +10,12 @@ wire protocol.
 ## Status
 
 Milestones **M0** (upstream audit and toolchain) and **M1** (native core) are complete. **M2**
-(direct connection and authentication) is implemented but **not yet verified against a real,
-unmodified PinnaceHost** — no reachable Mac was available. The app currently installs and runs a
-Material 3 scaffold; it has host-profile storage, a Keystore-wrapped identity, strict IP parsing,
-and the full admission/pairing state machine, but **no device list, pairing UI, or remote session
-yet**. Claims stay at that level until they are true.
+(direct connection and authentication) and the **M3** media pipeline are implemented but **not
+yet verified against a real, unmodified PinnaceHost** — no reachable Mac was available. The app
+currently installs and runs a Material 3 scaffold; it has host-profile storage, a Keystore-wrapped
+identity, strict IP parsing, the admission/pairing state machine, and a `beginSession`/video
+decoder/receiver-report pipeline, but **no device list, pairing UI, input, audio, or remote
+session screen yet**. Claims stay at that level until they are true.
 
 Verified on 2026-12-07:
 
@@ -24,12 +25,14 @@ Verified on 2026-12-07:
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
 - Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
   API 37.1; `lintDebug` passes.
-- Unit tests: strict IPv4/IPv6 and port parsing, TCP reachability probing.
-- Instrumented tests pass 8/8 on an API 37 ARM64 emulator with 16 KB page size: four native-core
-  codec/identity smoke tests, and four admission tests (pairing, password, retries, unexpected
-  `hello`, changed pinned key) against a fake host that uses the upstream passkey functions.
-- Not verified: a real TLS/QUIC/TCP connection to PinnaceHost, actual pairing against a Mac,
-  `beginSession`, and any remote desktop rendering.
+- Unit tests pass 8/8: strict IPv4/IPv6 and port parsing, TCP reachability probing.
+- Instrumented tests pass 14/14 on an API 37 ARM64 emulator with 16 KB page size: four
+  native-core codec/identity smoke tests, four admission tests against a fake host built from the
+  upstream passkey functions, five video-packet validation tests, and one end-to-end media test
+  that encodes H.264 on the device, wraps it in the protocol's packet layout, parses it, and
+  decodes all six frames through `VideoDecoder`.
+- Not verified: a real TLS/QUIC/TCP connection to PinnaceHost, pairing against a Mac,
+  `beginSession`, HEVC on a real host, or any remote desktop rendering.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
 open questions.

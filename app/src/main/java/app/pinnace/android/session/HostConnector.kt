@@ -101,9 +101,18 @@ class HostConnector(
                 identity = identity,
             )
         } catch (error: Throwable) {
-            runCatching { connection?.close() }
-            runCatching { group.destroy() }
-            runCatching { identity.destroy() }
+            try {
+                connection?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                group.destroy()
+            } catch (_: Exception) {
+            }
+            try {
+                identity.destroy()
+            } catch (_: Exception) {
+            }
             throw error
         }
     }
@@ -141,8 +150,17 @@ class ConnectedHost internal constructor(
 
     /** Ends the session and releases the Rust handles. Safe to call more than once. */
     fun close() {
-        runCatching { connection.close() }
-        runCatching { group.destroy() }
-        runCatching { identity.destroy() }
+        try {
+            connection.close()
+        } catch (_: Exception) {
+        }
+        try {
+            group.destroy()
+        } catch (_: Exception) {
+        }
+        try {
+            identity.destroy()
+        } catch (_: Exception) {
+        }
     }
 }

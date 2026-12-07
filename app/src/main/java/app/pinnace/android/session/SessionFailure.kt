@@ -2,6 +2,7 @@ package app.pinnace.android.session
 
 import app.pinnace.core.ffi.AuthenticationFailure
 import app.pinnace.core.ffi.CodeRejection
+import app.pinnace.core.ffi.Failure
 
 /**
  * Why an admission could not finish. These are the causes the app can name; the FFI types carry the
@@ -19,6 +20,12 @@ sealed interface SessionFailure {
 
     /** The host refused pairing or the password. */
     data class HostRefused(val reason: AuthenticationFailure) : SessionFailure
+
+    /** The host could not start the session, for example without Screen Recording permission. */
+    data class HostFailed(val failure: Failure) : SessionFailure
+
+    /** No codec this device supports is one the host can send, or the decoder kept failing. */
+    data class VideoUnavailable(val detail: String) : SessionFailure
 
     /** The host asked for a password and the person cancelled it. */
     data object Cancelled : SessionFailure
