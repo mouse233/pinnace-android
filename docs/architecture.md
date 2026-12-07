@@ -1,7 +1,10 @@
 # Architecture
 
-Status: M0 scaffold. Only the module boundaries and the protocol boundary exist; the session,
-media, input and persistence layers are planned for M1–M5.
+Status: M1 complete and M2 in progress. The native core, identity storage, host profiles, direct
+route and the admission/pairing state machine exist. Media, input and product UI are still to come.
+M2's real-host acceptance is not yet verified: no unmodified PinnaceHost has been reachable from
+this Android build, so the pairing state machine is proven against a fake host that uses the
+upstream passkey functions and the real control codec.
 
 ## Layers
 
@@ -34,7 +37,29 @@ Rules enforced from the start:
 | Module | Contents |
 | --- | --- |
 | `core:protocol` | Generated UniFFI Kotlin bindings, JNA runtime, prebuilt `libpinnace_ffi.so` per ABI |
-| `app` | Material 3 scaffold; no device or session features yet |
+| `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage` (Keystore-wrapped P-256 identity) |
+| `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute`, TCP reachability probe |
+| `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, user-facing failure and state types |
+| `app` UI | Material 3 scaffold; device list and session UI are not built yet |
+
+## Admission and trust (M2)
+
+- `HostConnector` loads the identity, creates one `PathGroup` pinned to the profile's saved host
+  key (nil during first pairing), adds the direct routes and waits for `confirmed` before
+  `connect`. The group stays alive with the connection so the core can migrate paths.
+- `AdmissionClient` drives the host's greeting. If the profile has no pinned key it refuses to
+  trust a `hello` or `passwordRequired` on its own and asks to pair, so the six-digit code proves
+  the host's key before anything is saved.
+- `PairingClient` runs the 20-bit commitment exchange (`passkeyCommit` / `passkeyReveal`) with the
+  upstream `passkey*` functions; it never reimplements the math. A wrong code returns to the code
+  prompt without re-sending `requestCode`; `tooSoon` is retried after the protocol's one-second
+  pause.
+- A missing password is only asked for when the host sends `passwordRequired`; a rejected password
+  is re-prompted on the same connection. Passwords and codes are never logged or persisted.
+- The host key is written to the profile only after a proven pairing. A different key where a
+  pinned key was expected is a `HostIdentityMismatch`, never a silent re-pair.
+- `ConnectionDiagnostics.probeTcp` only proves that something accepts the host's TCP port. It is
+  labelled as reachability, not identity, in the UI.
 
 ## Planned module split
 
@@ -42,17 +67,19 @@ The whitepaper's `core/session`, `core/connection`, `core/media`, `core/input`, 
 Gradle modules when their code exists. Feature packages start inside `app` and move out only when
 there is something real to separate.
 
-## Planned session flow (M2)
+## Session flow
 
-1. Generate or restore the device `Identity`.
+Steps 1–5 are implemented in M2. Steps 6–9 are M3/M4.
+
+1. Generate or restore the device `Identity` (done: `IdentityStorage`).
 2. Validate user-entered IP literals; create a `PathGroup` with the pinned host key (or no key
-   during first pairing) and add the saved addresses.
-3. Wait for `confirmed`, then `connect`.
-4. Receive the host's `bottle`, then its admission message:
+   during first pairing) and add the saved addresses (done).
+3. Wait for `confirmed`, then `connect` (done).
+4. Receive the host's `bottle`, then its admission message (done):
    - `hello` → admitted;
    - `pairingRequired` → `requestCode`, then 20 passkey rounds using the typed six-digit code;
    - `passwordRequired` → `authenticate`.
-5. Save the host key only after admission succeeds.
+5. Save the host key only after a proven pairing (done). A changed key is rejected.
 6. Send `beginSession` with device-derived codec/display options.
 7. On `sessionReady`: call `Connection.enterSession`, start media pipelines and input.
 8. Send `report` four times per second while video runs.

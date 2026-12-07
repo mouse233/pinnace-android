@@ -9,11 +9,12 @@ wire protocol.
 
 ## Status
 
-Milestone **M0** (upstream audit and toolchain) is complete; early M1 groundwork is in place.
-The app currently installs and runs a Material 3 scaffold, and the pinned Rust core loads on
-Android and passes an instrumented codec/identity smoke test. There is **no device list,
-connection UI, pairing UI, or remote session yet**, and no authenticated session with a real
-PinnaceHost has been demonstrated. Claims stay at that level until they are true.
+Milestones **M0** (upstream audit and toolchain) and **M1** (native core) are complete. **M2**
+(direct connection and authentication) is implemented but **not yet verified against a real,
+unmodified PinnaceHost** — no reachable Mac was available. The app currently installs and runs a
+Material 3 scaffold; it has host-profile storage, a Keystore-wrapped identity, strict IP parsing,
+and the full admission/pairing state machine, but **no device list, pairing UI, or remote session
+yet**. Claims stay at that level until they are true.
 
 Verified on 2026-12-07:
 
@@ -22,8 +23,13 @@ Verified on 2026-12-07:
   aligned.
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
 - Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
-  API 37.1.
-- Instrumented smoke test passes 4/4 on an API 37 ARM64 emulator with 16 KB page size.
+  API 37.1; `lintDebug` passes.
+- Unit tests: strict IPv4/IPv6 and port parsing, TCP reachability probing.
+- Instrumented tests pass 8/8 on an API 37 ARM64 emulator with 16 KB page size: four native-core
+  codec/identity smoke tests, and four admission tests (pairing, password, retries, unexpected
+  `hello`, changed pinned key) against a fake host that uses the upstream passkey functions.
+- Not verified: a real TLS/QUIC/TCP connection to PinnaceHost, actual pairing against a Mac,
+  `beginSession`, and any remote desktop rendering.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
 open questions.
