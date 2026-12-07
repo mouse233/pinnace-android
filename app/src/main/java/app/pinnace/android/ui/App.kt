@@ -1,80 +1,42 @@
 package app.pinnace.android.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
 import app.pinnace.android.data.ThemeMode
-import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.SessionFailure
 import app.pinnace.android.ui.connect.ConnectScreen
 import app.pinnace.android.ui.devices.DevicesScreen
 import app.pinnace.android.ui.edit.EditHostScreen
+import app.pinnace.android.ui.navigation.DepthChild
+import app.pinnace.android.ui.navigation.DepthRoot
+import app.pinnace.android.ui.navigation.DepthSession
+import app.pinnace.android.ui.navigation.PinnaceNavigationTransitions
+import app.pinnace.android.ui.navigation.PinnaceNavigator
+import app.pinnace.android.ui.navigation.Route
+import app.pinnace.android.ui.navigation.routeDepthMetadata
 import app.pinnace.android.ui.remote.RemoteScreen
 import app.pinnace.android.ui.settings.SettingsScreen
 import app.pinnace.android.ui.theme.PinnaceTheme
 import app.pinnace.core.ffi.AuthenticationFailure
 import app.pinnace.core.ffi.Failure
-import androidx.compose.runtime.collectAsState
-
-sealed interface Screen {
-    data object Devices : Screen
-    data object Settings : Screen
-    data class EditHost(val profileId: String?) : Screen
-    data class Connect(val profileId: String) : Screen
-    data object Remote : Screen
-}
-
-/** A tiny back stack: the MVP has three levels and no deep links. */
-class AppNavState(val container: AppContainer) {
-    var screen by mutableStateOf<Screen>(Screen.Devices)
-    var connected by mutableStateOf<ConnectedHost?>(null)
-        private set
-
-    fun openDevices() {
-        screen = Screen.Devices
-    }
-
-    fun openSettings() {
-        screen = Screen.Settings
-    }
-
-    fun editHost(profileId: String?) {
-        screen = Screen.EditHost(profileId)
-    }
-
-    fun connect(profileId: String) {
-        screen = Screen.Connect(profileId)
-    }
-
-    fun onAdmitted(host: ConnectedHost) {
-        connected = host
-        screen = Screen.Remote
-    }
-
-    fun leaveSession() {
-        connected?.close()
-        connected = null
-        screen = Screen.Devices
-    }
-
-    fun back() {
-        when (screen) {
-            Screen.Devices -> Unit
-            Screen.Settings -> openDevices()
-            is Screen.EditHost -> openDevices()
-            is Screen.Connect -> openDevices()
-            Screen.Remote -> leaveSession()
-        }
-    }
-}
 
 @Composable
 fun PinnaceApp(container: AppContainer) {
@@ -86,48 +48,86 @@ fun PinnaceApp(container: AppContainer) {
         ThemeMode.Dark -> true
     }
     PinnaceTheme(darkTheme = dark) {
-        val nav = remember(container) { AppNavState(container) }
-        BackHandler(enabled = nav.screen != Screen.Devices) { nav.back() }
-        when (val screen = nav.screen) {
-            Screen.Devices -> DevicesScreen(
-                container = container,
-                onAdd = { nav.editHost(null) },
-                onOpen = { nav.connect(it) },
-                onEdit = { nav.editHost(it) },
-                onSettings = { nav.openSettings() },
-            )
+        // Stable host keys survive process death; the live ConnectedHost does not and is owned by
+        // the navigator (see PinnaceNavigator.discardRestoredRemote).
+        val backStack = rememberNavBackStack(Route.Devices)
+        val navigator = remember(backStack) { PinnaceNavigator(backStack) }
+        val motionScheme = MaterialTheme.motionScheme
+        val layoutDirection = LocalLayoutDirection.current
+        val transitions = remember(motionScheme, layoutDirection) {
+            PinnaceNavigationTransitions(motionScheme, layoutDirection)
+        }
 
-            Screen.Settings -> SettingsScreen(
-                container = container,
-                onBack = { nav.openDevices() },
-            )
+        SharedTransitionLayout {
+            NavDisplay(
+                backStack = backStack,
+                onBack = { navigator.goBack() },
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                sharedTransitionScope = this,
+                transitionSpec = { transitions.enter(initialState, targetState) },
+                popTransitionSpec = { transitions.pop(initialState, targetState) },
+                predictivePopTransitionSpec = {
+                    transitions.predictivePop(initialState, targetState)
+                },
+                entryProvider = entryProvider {
+                    entry<Route.Devices>(metadata = routeDepthMetadata(DepthRoot)) {
+                        DevicesScreen(
+                            container = container,
+                            onAdd = { navigator.editHost(null) },
+                            onOpen = { navigator.connect(it) },
+                            onEdit = { navigator.editHost(it) },
+                            onSettings = { navigator.openSettings() },
+                        )
+                    }
 
-            is Screen.EditHost -> EditHostScreen(
-                container = container,
-                profileId = screen.profileId,
-                onBack = { nav.openDevices() },
-                onSaved = { nav.openDevices() },
-            )
+                    entry<Route.Settings>(metadata = routeDepthMetadata(DepthChild)) {
+                        SettingsScreen(
+                            container = container,
+                            onBack = dropUnlessResumed { navigator.goBack() },
+                        )
+                    }
 
-            is Screen.Connect -> ConnectScreen(
-                container = container,
-                profileId = screen.profileId,
-                onCancel = { nav.openDevices() },
-                onAdmitted = { nav.onAdmitted(it) },
-            )
+                    entry<Route.EditHost>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                        EditHostScreen(
+                            container = container,
+                            profileId = route.profileId,
+                            onBack = dropUnlessResumed { navigator.goBack() },
+                            onSaved = dropUnlessResumed { navigator.goBack() },
+                        )
+                    }
 
-            Screen.Remote -> {
-                val host = nav.connected
-                if (host == null) {
-                    nav.openDevices()
-                } else {
-                    RemoteScreen(
-                        connected = host,
-                        hostName = host.host.computerName,
-                        onLeave = { nav.leaveSession() },
-                    )
-                }
-            }
+                    entry<Route.Connect>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                        ConnectScreen(
+                            container = container,
+                            profileId = route.profileId,
+                            onCancel = dropUnlessResumed { navigator.goBack() },
+                            onAdmitted = { navigator.onAdmitted(it) },
+                        )
+                    }
+
+                    entry<Route.Remote>(metadata = routeDepthMetadata(DepthSession)) { route ->
+                        val host = navigator.hostFor(route.profileId)
+                        if (host == null) {
+                            // Restored from process death: the session did not survive.
+                            LaunchedEffect(route) { navigator.discardRestoredRemote() }
+                        } else {
+                            // Release after the pop transition, never before it: the outgoing
+                            // Remote entry keeps rendering (and streaming) while it fades out.
+                            DisposableEffect(host) {
+                                onDispose { navigator.releaseHost(route.profileId, host) }
+                            }
+                            RemoteScreen(
+                                connected = host,
+                                hostName = host.host.computerName,
+                                onLeave = { navigator.goBack() },
+                            )
+                        }
+                    }
+                },
+            )
         }
     }
 }

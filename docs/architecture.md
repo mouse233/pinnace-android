@@ -111,9 +111,10 @@ Rules enforced from the start:
 
 ## Product UI (M5)
 
-- Navigation is a small `AppNavState` with a sealed `Screen` type and Compose state, not
-  Navigation3: the MVP has one back stack three levels deep and no deep links, so a navigation
-  library would add state restoration the rest of the app does not yet support.
+- Navigation is one activity with Navigation 3 `NavDisplay` and a serializable sealed `Route` back
+  stack. `PinnaceNavigator` owns the non-saveable live session; `PinnaceNavigationTransitions`
+  owns every transition and derives its specs from `MotionScheme.expressive()`. Predictive back
+  progress, cancel and commit are handled by `NavDisplay`. See ADR 0004.
 - Devices: adaptive grid or list, pairing/last-seen status, per-host overflow (edit, TCP test,
   delete), empty state, FAB. Add/edit validates strict IPv4/IPv6 and port, supports several
   addresses, tests the first one, and can forget the saved host key.
