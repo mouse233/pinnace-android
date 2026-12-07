@@ -10,12 +10,14 @@ import app.pinnace.android.media.ReceiverStats
 import app.pinnace.android.media.VideoDecoder
 import app.pinnace.android.media.VideoPacket
 import app.pinnace.core.ffi.AudioCodec
+import app.pinnace.core.ffi.Blob
 import app.pinnace.core.ffi.Channel
 import app.pinnace.core.ffi.ControlRequest
 import app.pinnace.core.ffi.ControlResponse
 import app.pinnace.core.ffi.Controller
 import app.pinnace.core.ffi.DisplaySize
 import app.pinnace.core.ffi.Frame
+import app.pinnace.core.ffi.HostFeature
 import app.pinnace.core.ffi.MacUser
 import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.core.ffi.SessionOptions
@@ -25,6 +27,7 @@ import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.TextInputState
 import app.pinnace.core.ffi.VideoCodec
+import app.pinnace.core.ffi.decodeBlob
 import app.pinnace.core.ffi.decodeResponse
 import app.pinnace.core.ffi.encodeReceiverReport
 import app.pinnace.core.ffi.encodeRequest
@@ -38,6 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -64,11 +68,16 @@ sealed interface RemoteSessionState {
 class RemoteSession(
     private val connected: ConnectedHost,
     private val scope: CoroutineScope,
-    private val display: DisplaySize,
+    display: DisplaySize,
     private val audioEnabled: Boolean = false,
     private val maxBitrate: Long? = null,
     private val maxFps: Long? = null,
 ) {
+
+    // The viewport the host fits content into. It can change while the session runs, as when the
+    // phone rotates or an unfolded screen changes size.
+    @Volatile
+    private var display: DisplaySize = display
 
     private val stateFlow = MutableStateFlow<RemoteSessionState>(RemoteSessionState.Starting)
     val state: StateFlow<RemoteSessionState> = stateFlow.asStateFlow()
@@ -96,6 +105,45 @@ class RemoteSession(
     private val audioUnavailableFlow = MutableStateFlow<String?>(null)
     val audioUnavailable: StateFlow<String?> = audioUnavailableFlow.asStateFlow()
 
+    private val modeFlow = MutableStateFlow(
+        if (HostFeature.LAUNCHER in connected.host.features) {
+            RemoteMode.LAUNCHER
+        } else {
+            RemoteMode.REMOTE
+        },
+    )
+    val mode: StateFlow<RemoteMode> = modeFlow.asStateFlow()
+
+    private val launcherFlow = MutableStateFlow<LauncherSnapshot?>(null)
+    val launcher: StateFlow<LauncherSnapshot?> = launcherFlow.asStateFlow()
+
+    private val iconsFlow = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val icons: StateFlow<Map<String, ByteArray>> = iconsFlow.asStateFlow()
+
+    private val thumbnailsFlow = MutableStateFlow<Map<Long, ByteArray>>(emptyMap())
+    val thumbnails: StateFlow<Map<Long, ByteArray>> = thumbnailsFlow.asStateFlow()
+
+    private val launchingFlow = MutableStateFlow<Launching?>(null)
+    val launching: StateFlow<Launching?> = launchingFlow.asStateFlow()
+
+    private val activeWindowFlow = MutableStateFlow<ActiveWindow?>(null)
+    val activeWindow: StateFlow<ActiveWindow?> = activeWindowFlow.asStateFlow()
+
+    private val launcherProblemFlow = MutableStateFlow<LauncherProblem?>(null)
+    val launcherProblem: StateFlow<LauncherProblem?> = launcherProblemFlow.asStateFlow()
+
+    private val menuBarFlow = MutableStateFlow<MenuBarInfo?>(null)
+    val menuBar: StateFlow<MenuBarInfo?> = menuBarFlow.asStateFlow()
+
+    private val menuFlow = MutableStateFlow<MenuInfo?>(null)
+    val menu: StateFlow<MenuInfo?> = menuFlow.asStateFlow()
+
+    private val dockMenuFlow = MutableStateFlow<DockMenuInfo?>(null)
+    val dockMenu: StateFlow<DockMenuInfo?> = dockMenuFlow.asStateFlow()
+
+    private val menuFailedFlow = MutableStateFlow(false)
+    val menuFailed: StateFlow<Boolean> = menuFailedFlow.asStateFlow()
+
     @Volatile
     private var audioPlayer: AudioPlayer? = null
 
@@ -117,6 +165,7 @@ class RemoteSession(
 
     private var pumpJob: Job? = null
     private var reportJob: Job? = null
+    private var launcherTimeoutJob: Job? = null
 
     val framesRendered: Long get() = renderedFrames.get()
     val keyframesReceived: Long get() = receivedKeyframes.get()
@@ -152,24 +201,160 @@ class RemoteSession(
     }
 
     /** Asks to become the session that operates the host; the host answers with `controller`. */
-    fun takeControl() {
-        if (terminal.get()) return
+    fun takeControl() = sendControl(ControlRequest.TakeControl)
+
+    /**
+     * Changes the display the host fits content into, as when the viewport changes with rotation,
+     * a fold, or a split-screen resize. The host answers with `display` and a fresh keyframe.
+     */
+    fun resizeDisplay(next: DisplaySize) {
+        if (terminal.get() || next.width <= 0 || next.height <= 0 || next == display) return
+        display = next
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
         scope.launch {
             try {
                 connected.connection.send(
-                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.TakeControl)),
+                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.ResizeDisplay(next))),
                 )
+            } catch (_: PinnaceException) {
+                return@launch
+            }
+            requestKeyframe(force = true)
+        }
+    }
+
+    /** Asks the host for its windows, Dock and installed apps, reusing icons already decoded. */
+    fun fetchLauncher() {
+        if (terminal.get() || HostFeature.LAUNCHER !in connected.host.features) return
+        launcherProblemFlow.value = null
+        sendControl(ControlRequest.FetchLauncher(iconsFlow.value.keys.toList()))
+        if (launcherFlow.value == null) scheduleLauncherTimeout()
+    }
+
+    /** Leaves the remote picture for the launcher and refreshes the host's window list. */
+    fun showLauncher() {
+        if (terminal.get() || HostFeature.LAUNCHER !in connected.host.features) return
+        launchingFlow.value = null
+        modeFlow.value = RemoteMode.LAUNCHER
+        fetchLauncher()
+    }
+
+    fun openApp(path: String, name: String) {
+        if (!canLaunch()) return
+        beginLaunch(
+            Launching(title = name, appName = name, appPath = path, windowId = null),
+            ControlRequest.OpenApp(path),
+        )
+    }
+
+    fun showWindow(window: LauncherWindowInfo) {
+        if (!canLaunch()) return
+        beginLaunch(
+            Launching(
+                title = window.title,
+                appName = window.appName,
+                appPath = window.appPath,
+                windowId = window.id,
+            ),
+            ControlRequest.ShowWindow(window.id.toUInt()),
+        )
+    }
+
+    /** Closes the window on the session display, as its close button would. */
+    fun closeActiveWindow() {
+        if (!canLaunch()) return
+        val active = activeWindowFlow.value ?: return
+        sendControl(ControlRequest.CloseWindow(active.windowId?.toUInt()))
+    }
+
+    fun closeWindow(window: LauncherWindowInfo) {
+        if (!canLaunch()) return
+        sendControl(ControlRequest.CloseWindow(window.id.toUInt()))
+    }
+
+    fun fetchMenuBar() {
+        if (terminal.get() || HostFeature.MENU_BAR !in connected.host.features) return
+        menuFailedFlow.value = false
+        sendControl(ControlRequest.FetchMenuBar)
+    }
+
+    fun fetchMenu(index: Int) {
+        val bar = menuBarFlow.value ?: return
+        menuFailedFlow.value = false
+        menuFlow.value = null
+        sendControl(ControlRequest.FetchMenu(bar.pid, index.toLong()))
+    }
+
+    fun pressMenuItem(pid: Int, path: List<Int>) {
+        if (terminal.get()) return
+        sendControl(ControlRequest.PressMenuItem(pid, path.map { it.toLong() }))
+    }
+
+    fun fetchDockMenu(path: String) {
+        if (terminal.get()) return
+        menuFailedFlow.value = false
+        dockMenuFlow.value = null
+        sendControl(ControlRequest.FetchDockMenu(path))
+    }
+
+    fun pressDockMenuItem(path: String, item: List<Int>) {
+        if (terminal.get()) return
+        sendControl(ControlRequest.PressDockMenuItem(path, item.map { it.toLong() }))
+    }
+
+    fun dismissDockMenu() {
+        dockMenuFlow.value = null
+    }
+
+    fun clearMenuFailure() {
+        menuFailedFlow.value = false
+    }
+
+    private fun canLaunch(): Boolean =
+        !terminal.get() &&
+            isControllerFlow.value &&
+            HostFeature.LAUNCHER in connected.host.features
+
+    private fun beginLaunch(info: Launching, request: ControlRequest) {
+        launchingFlow.value = info
+        launcherProblemFlow.value = null
+        scope.launch {
+            try {
+                connected.connection.send(Frame(Channel.CONTROL, encodeRequest(request)))
+            } catch (_: PinnaceException) {
+                launchingFlow.value = null
+                launcherProblemFlow.value = LauncherProblem.LAUNCH_FAILED
+            }
+        }
+    }
+
+    private fun sendControl(request: ControlRequest) {
+        if (terminal.get()) return
+        scope.launch {
+            try {
+                connected.connection.send(Frame(Channel.CONTROL, encodeRequest(request)))
             } catch (_: PinnaceException) {
             }
         }
     }
 
-    fun start(surface: Surface) {
-        if (terminal.get()) return
-        if (pumpJob != null) {
-            updateSurface(surface)
-            return
+    private fun scheduleLauncherTimeout() {
+        launcherTimeoutJob?.cancel()
+        launcherTimeoutJob = scope.launch {
+            delay(LAUNCHER_TIMEOUT_MS)
+            if (launcherFlow.value == null && modeFlow.value == RemoteMode.LAUNCHER) {
+                launcherProblemFlow.value = LauncherProblem.UNAVAILABLE
+                modeFlow.value = RemoteMode.REMOTE
+            }
         }
+    }
+
+    /**
+     * Starts the session without a Surface. The launcher is drawn before any window is on the
+     * display, so the control session must begin before a video Surface exists.
+     */
+    fun start() {
+        if (terminal.get() || pumpJob != null) return
         val codecs = CodecCapabilities.videoCodecs()
         if (codecs.isEmpty()) {
             stateFlow.value = RemoteSessionState.Failed(
@@ -178,9 +363,18 @@ class RemoteSession(
             terminal.set(true)
             return
         }
-        this.surface = surface
         startAudio()
         pumpJob = scope.launch { pump(codecs) }
+    }
+
+    fun start(surface: Surface) {
+        if (terminal.get()) return
+        if (pumpJob != null) {
+            updateSurface(surface)
+            return
+        }
+        this.surface = surface
+        start()
     }
 
     private fun startAudio() {
@@ -215,6 +409,17 @@ class RemoteSession(
         requestKeyframe(force = true)
     }
 
+    /**
+     * Releases the decoder when the SurfaceView leaves the composition, as when the launcher is
+     * shown. The session keeps running; the next Surface restarts decoding with a fresh keyframe.
+     */
+    fun detachSurface(leaving: Surface) {
+        if (surface !== leaving) return
+        surface = null
+        decoder?.stop()
+        decoder = null
+    }
+
     fun stop() {
         if (!terminal.compareAndSet(false, true)) {
             connected.close()
@@ -222,6 +427,7 @@ class RemoteSession(
         }
         pumpJob?.cancel()
         reportJob?.cancel()
+        launcherTimeoutJob?.cancel()
         input.close()
         audioPlayer?.stop()
         audioPlayer = null
@@ -264,6 +470,7 @@ class RemoteSession(
                     Channel.VIDEO -> onVideo(frame)
                     Channel.CONTROL -> onControl(frame)
                     Channel.AUDIO -> audioPlayer?.feed(frame.payload)
+                    Channel.BLOB -> onBlob(frame)
                     else -> Unit
                 }
             }
@@ -303,6 +510,17 @@ class RemoteSession(
         decoder?.feed(packet, arrival)
     }
 
+    private fun onBlob(frame: Frame) {
+        when (val blob = decodeBlob(frame.payload)) {
+            is Blob.AppIcon -> iconsFlow.update { it + (blob.path to blob.png) }
+            is Blob.WindowThumbnail ->
+                thumbnailsFlow.update { it + (blob.id.toLong() to blob.jpeg) }
+
+            is Blob.Preview, is Blob.TouchBarPreview -> Unit
+            null -> Unit
+        }
+    }
+
     private suspend fun onControl(frame: Frame) {
         when (val response = decodeResponse(frame.payload)) {
             is ControlResponse.SessionReady -> {
@@ -322,10 +540,99 @@ class RemoteSession(
                     audioCodec = response.audioCodec,
                 )
                 startReports()
+
+                // The viewport may have been measured after beginSession was sent. Tell the host
+                // the size the picture is actually shown in before any window is launched.
+                if (display != response.display) {
+                    try {
+                        connected.connection.send(
+                            Frame(
+                                Channel.CONTROL,
+                                encodeRequest(ControlRequest.ResizeDisplay(display)),
+                            ),
+                        )
+                    } catch (_: PinnaceException) {
+                    }
+                    requestKeyframe(force = true)
+                }
+
+                if (HostFeature.LAUNCHER in connected.host.features) {
+                    modeFlow.value = RemoteMode.LAUNCHER
+                    fetchLauncher()
+                } else {
+                    modeFlow.value = RemoteMode.REMOTE
+                }
             }
 
             is ControlResponse.SessionFailed -> end(
                 RemoteSessionState.Failed(SessionFailure.HostFailed(response.failure)),
+            )
+
+            is ControlResponse.Display -> {
+                val current = stateFlow.value
+                if (current is RemoteSessionState.Streaming) {
+                    stateFlow.value = current.copy(display = response.v1)
+                }
+            }
+
+            is ControlResponse.Launcher -> {
+                launcherFlow.value = response.contents.toSnapshot()
+                launcherProblemFlow.value = null
+                launcherTimeoutJob?.cancel()
+            }
+
+            ControlResponse.Launched -> {
+                val launch = launchingFlow.value
+                activeWindowFlow.value = ActiveWindow(
+                    windowId = launch?.windowId,
+                    title = launch?.title ?: connected.host.computerName,
+                    appName = launch?.appName ?: connected.host.computerName,
+                    appPath = launch?.appPath,
+                )
+                launchingFlow.value = null
+                modeFlow.value = RemoteMode.REMOTE
+                fetchMenuBar()
+                requestKeyframe(force = true)
+            }
+
+            is ControlResponse.LaunchFailed -> {
+                launchingFlow.value = null
+                launcherProblemFlow.value = LauncherProblem.LAUNCH_FAILED
+                modeFlow.value = RemoteMode.LAUNCHER
+            }
+
+            is ControlResponse.AwaitingWindow -> launchingFlow.update {
+                it?.copy(appName = response.appName, awaitingWindow = true)
+            }
+
+            ControlResponse.NoWindowOpened -> {
+                launchingFlow.value = null
+                launcherProblemFlow.value = LauncherProblem.NO_WINDOW_OPENED
+                modeFlow.value = RemoteMode.LAUNCHER
+            }
+
+            ControlResponse.WindowClosed -> {
+                activeWindowFlow.value = null
+                menuBarFlow.value = null
+                menuFlow.value = null
+                modeFlow.value = RemoteMode.LAUNCHER
+                fetchLauncher()
+            }
+
+            is ControlResponse.CloseFailed ->
+                launcherProblemFlow.value = LauncherProblem.CLOSE_FAILED
+
+            is ControlResponse.MenuBar -> menuBarFlow.value = response.v1.toInfo()
+            is ControlResponse.Menu -> menuFlow.value = MenuInfo(
+                pid = response.pid,
+                index = response.index.toInt(),
+                items = response.items.toMenuItems(),
+            )
+
+            is ControlResponse.MenuFailed -> menuFailedFlow.value = true
+            is ControlResponse.DockMenu -> dockMenuFlow.value = DockMenuInfo(
+                path = response.path,
+                items = response.items.toMenuItems(),
             )
 
             is ControlResponse.Quality -> qualityFlow.value = response.v1
@@ -433,5 +740,6 @@ class RemoteSession(
         const val REPORT_INTERVAL_MS = 250L
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3
+        const val LAUNCHER_TIMEOUT_MS = 6_000L
     }
 }

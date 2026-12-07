@@ -112,6 +112,32 @@
     <string name="close_keyboard">Close keyboard</string>
     <string name="audio_unavailable">Sound is off: %1$s</string>
 
+    <string name="launcher_windows">Windows</string>
+    <string name="launcher_dock">Dock</string>
+    <string name="launcher_all_apps">All apps</string>
+    <string name="launcher_search_hint">Search apps and windows</string>
+    <string name="clear_search">Clear search</string>
+    <string name="launcher_loading">Reading the Mac’s launcher…</string>
+    <string name="launcher_unavailable">The Mac did not send its launcher. Showing the display instead.</string>
+    <string name="launcher_no_windows">No open windows.</string>
+    <string name="launcher_no_matches">No matches.</string>
+    <string name="launcher_notice_accessibility">Allow PinnaceHost in System Settings → Privacy &amp; Security → Accessibility to see windows and apps.</string>
+    <string name="launcher_notice_screen_recording">Allow Screen &amp; System Audio Recording for window previews.</string>
+    <string name="launcher_notice_other">The Mac’s launcher is incomplete.</string>
+    <string name="launcher_no_window">The app opened no window.</string>
+    <string name="launcher_launch_failed">The Mac could not open that window.</string>
+    <string name="launcher_close_failed">The Mac could not close that window.</string>
+    <string name="launcher_menu_failed">The Mac could not provide that menu.</string>
+    <string name="launcher_opening">Opening %1$s…</string>
+    <string name="launcher_waiting_window">Waiting for %1$s to open a window…</string>
+    <string name="launcher_open">Open</string>
+    <string name="launcher_close_window">Close window</string>
+    <string name="launcher_back_to_launcher">Back to launcher</string>
+    <string name="launcher_dock_menu">Dock menu</string>
+    <string name="launcher_no_menu">No menu available.</string>
+    <string name="launcher_actions">Actions</string>
+    <string name="launcher_more">More</string>
+
     <string name="settings_appearance">Appearance</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
