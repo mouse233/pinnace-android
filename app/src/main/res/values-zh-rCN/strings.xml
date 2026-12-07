@@ -89,6 +89,7 @@
     <string name="back_to_devices">返回设备列表</string>
     <string name="watching_hint">另一台设备正在操作此 Mac。</string>
     <string name="remote_disconnect">断开连接</string>
+    <string name="disconnect_body">远程会话将结束。你可以从设备列表重新连接。</string>
     <string name="remote_keyboard">键盘</string>
     <string name="take_control">接管控制</string>
     <string name="operating">正在操作</string>
