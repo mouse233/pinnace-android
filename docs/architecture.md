@@ -122,7 +122,8 @@ Rules enforced from the start:
   reveals the toolbar while it is hidden, so a stray tap never clicks on the Mac. The toolbar
   auto-hides after five idle seconds and carries disconnect, keyboard, sound, take-control and
   statistics. The IME row sends `Text` and `leaveTextInput`. Hardware keys are sent as X11 keysyms
-  except Back and volume.
+  except Back and volume. Back closes the IME, then the toolbar, and only then asks before ending
+  the session; the toolbar's disconnect action asks the same way.
 - The decoder is created from the host's `sessionReady` codec, not from our preference list, so a
   host that chooses H.264 still gets a working decoder. When the SurfaceView is recreated the
   decoder is rebuilt on the new `Surface` and a fresh keyframe is forced.

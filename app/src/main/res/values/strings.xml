@@ -89,6 +89,7 @@
     <string name="back_to_devices">Back to devices</string>
     <string name="watching_hint">Another device is operating this Mac.</string>
     <string name="remote_disconnect">Disconnect</string>
+    <string name="disconnect_body">The remote session will end. You can reconnect from the device list.</string>
     <string name="remote_keyboard">Keyboard</string>
     <string name="take_control">Take control</string>
     <string name="operating">Operating</string>

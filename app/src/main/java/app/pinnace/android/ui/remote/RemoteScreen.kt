@@ -2,6 +2,7 @@ package app.pinnace.android.ui.remote
 
 import android.view.KeyEvent
 import android.view.SurfaceHolder
+import androidx.activity.compose.BackHandler
 import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -28,11 +29,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -133,6 +136,7 @@ fun RemoteScreen(
     var soundOn by remember { mutableStateOf(true) }
     var draft by remember { mutableStateOf("") }
     var framesPerSecond by remember { mutableLongStateOf(0) }
+    var confirmLeave by remember { mutableStateOf(false) }
     val textField = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -145,6 +149,21 @@ fun RemoteScreen(
         if (draft.isEmpty()) return
         session.text(draft)
         draft = ""
+    }
+
+    // Back closes the IME, then the toolbar, and only then offers to end the session; it never
+    // drops a running session on one stray press.
+    BackHandler {
+        when {
+            keyboardOpen -> {
+                keyboardOpen = false
+                draft = ""
+                session.leaveTextInput()
+            }
+
+            toolbarVisible -> toolbarVisible = false
+            else -> confirmLeave = true
+        }
     }
 
     DisposableEffect(session) {
@@ -362,7 +381,7 @@ fun RemoteScreen(
                 isController = isController,
                 soundOn = soundOn,
                 statsVisible = statsVisible,
-                onLeave = ::leave,
+                onLeave = { confirmLeave = true },
                 onKeyboard = { keyboardOpen = !keyboardOpen },
                 onSound = {
                     soundOn = !soundOn
@@ -449,6 +468,27 @@ fun RemoteScreen(
                     .navigationBarsPadding()
                     .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
+        if (confirmLeave) {
+            AlertDialog(
+                onDismissRequest = { confirmLeave = false },
+                title = { Text(stringResource(R.string.remote_disconnect)) },
+                text = { Text(stringResource(R.string.disconnect_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmLeave = false
+                        leave()
+                    }) {
+                        Text(stringResource(R.string.remote_disconnect))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmLeave = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
             )
         }
 
@@ -541,7 +581,11 @@ private fun RemoteToolbar(
             }
             IconButton(onClick = onSound) {
                 Icon(
-                    if (soundOn) Icons.Default.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    if (soundOn) {
+                        Icons.AutoMirrored.Filled.VolumeUp
+                    } else {
+                        Icons.AutoMirrored.Filled.VolumeOff
+                    },
                     contentDescription = stringResource(
                         if (soundOn) R.string.sound_on else R.string.sound_off,
                     ),
