@@ -806,7 +806,11 @@ private fun DockMenuSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
             )
-            MenuItems(items = menu.items, onPress = onPress)
+            if (menu.items.isEmpty()) {
+                EmptyHint(stringResource(R.string.launcher_no_menu))
+            } else {
+                MenuItems(items = menu.items, onPress = onPress)
+            }
         }
     }
 }
