@@ -173,7 +173,9 @@ fun ConnectScreen(
         ConnectState(container, scope, profileId, onAdmitted)
     }
     var permissionDenied by remember { mutableStateOf(false) }
-    var awaitingPermission by remember { mutableStateOf(LocalNetworkPermission.isEnforced) }
+    var awaitingPermission by remember {
+        mutableStateOf(!LocalNetworkPermission.isGranted(context))
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
