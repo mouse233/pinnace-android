@@ -1,0 +1,148 @@
+package app.pinnace.android.session
+
+import app.pinnace.android.connection.DirectRouteProvider
+import app.pinnace.android.connection.RouteProvider
+import app.pinnace.android.connection.addTo
+import app.pinnace.android.data.HostRepository
+import app.pinnace.android.data.IdentityStorage
+import app.pinnace.core.ffi.Carrier
+import app.pinnace.core.ffi.Connection
+import app.pinnace.core.ffi.HostInfo
+import app.pinnace.core.ffi.Identity
+import app.pinnace.core.ffi.PathGroup
+import app.pinnace.core.ffi.PathKind
+import app.pinnace.core.ffi.PinnaceException
+
+/**
+ * Opens a direct connection to a saved host and drives it through admission. Trust is saved only when the
+ * code on the host's screen proved the host's key; a pinned key is never replaced by a different one.
+ */
+class HostConnector(
+    private val identityStorage: IdentityStorage,
+    private val hosts: HostRepository,
+    private val routeProvider: RouteProvider = DirectRouteProvider,
+    private val connectTimeoutMs: UInt = 8_000u,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+
+    suspend fun connect(
+        profileId: String,
+        clientName: String,
+        prompts: AdmissionPrompts,
+        onState: suspend (AdmissionState) -> Unit = {},
+    ): ConnectedHost {
+        val profile = hosts.get(profileId)
+            ?: throw SessionException(SessionFailure.Unknown("host profile $profileId is gone"))
+        if (routeProvider.routesFor(profile).isEmpty()) {
+            throw SessionException(SessionFailure.NoAddresses)
+        }
+
+        val identity = loadIdentity()
+        val group = try {
+            PathGroup(identity, profile.hostKey?.let { listOf(it) })
+        } catch (error: PinnaceException) {
+            identity.destroy()
+            throw SessionException(error.asSessionFailure(), error)
+        }
+
+        var connection: Connection? = null
+        try {
+            routeProvider.addTo(group, profile)
+
+            val confirmed = try {
+                group.confirmed(connectTimeoutMs)
+            } catch (error: PinnaceException) {
+                throw SessionException(error.asSessionFailure(), error)
+            }
+            if (!confirmed) {
+                val failure = if (group.refusedKey()) {
+                    SessionFailure.HostIdentityMismatch
+                } else {
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure)
+            }
+
+            val live = try {
+                group.connect()
+            } catch (error: PinnaceException) {
+                throw SessionException(error.asSessionFailure(), error)
+            }
+            connection = live
+            onState(AdmissionState.Connecting)
+
+            val outcome = try {
+                AdmissionClient(
+                    channel = ConnectionAdmissionChannel(live),
+                    hostName = profile.displayName,
+                    clientName = clientName,
+                    ownKey = identity.key(),
+                    trustedKey = profile.hostKey,
+                    prompts = prompts,
+                    listener = onState,
+                ).admit()
+            } catch (error: PinnaceException) {
+                throw SessionException(error.asSessionFailure(), error)
+            }
+
+            val now = clock()
+            if (outcome.pairedNow) {
+                hosts.setTrustedKey(profile.id, outcome.hostKey, outcome.host.computerName, now)
+            } else {
+                hosts.markSeen(profile.id, now)
+            }
+
+            return ConnectedHost(
+                profileId = profile.id,
+                host = outcome.host,
+                hostKey = outcome.hostKey,
+                connection = live,
+                group = group,
+                identity = identity,
+            )
+        } catch (error: Throwable) {
+            runCatching { connection?.close() }
+            runCatching { group.destroy() }
+            runCatching { identity.destroy() }
+            throw error
+        }
+    }
+
+    private suspend fun loadIdentity(): Identity = try {
+        identityStorage.loadOrCreate()
+    } catch (error: Exception) {
+        throw SessionException(
+            SessionFailure.IdentityUnavailable(
+                error.message ?: "The device identity could not be loaded.",
+            ),
+            error,
+        )
+    }
+
+    private fun unreachableDetail(hostName: String): String =
+        "No answer from $hostName. Check that the addresses are right and the host's pairing window is open."
+}
+
+/**
+ * An admitted connection at the `admitted` phase, ready for `beginSession` (media follows in M3).
+ * The path group must stay alive with the connection so the core can move it to a better path.
+ */
+class ConnectedHost internal constructor(
+    val profileId: String,
+    val host: HostInfo,
+    val hostKey: String,
+    val connection: Connection,
+    private val group: PathGroup,
+    private val identity: Identity,
+) {
+    val pathKind: PathKind get() = connection.pathKind()
+    val carrier: Carrier get() = connection.carrier()
+    val rttMs: UInt get() = connection.rttMs()
+
+    /** Ends the session and releases the Rust handles. Safe to call more than once. */
+    fun close() {
+        runCatching { connection.close() }
+        runCatching { group.destroy() }
+        runCatching { identity.destroy() }
+    }
+}

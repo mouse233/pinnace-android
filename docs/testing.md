@@ -53,6 +53,11 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
   does. The upstream file is not patched.
 - The instrumented smoke test proves the Rust library loads and the codec matches selected
   protocol vectors. It does not prove host interoperability.
+- `AdmissionClientTest` drives the client state machine against a fake host built from the
+  upstream passkey functions and the real control codec (encoding and decoding every message). It
+  covers pairing, password entry, retry after a wrong code or password, pairing an unexpectedly
+  known client, and refusal of a changed pinned key. It does **not** exercise TLS, QUIC/TCP, or a
+  real PinnaceHost.
 - No real PinnaceHost session has been established from Android yet. Until that happens,
   milestone claims stay "not tested".
 
