@@ -1,0 +1,27 @@
+# ADR 0001: Pin PinnaceHost v0.1.5 as a submodule
+
+- Status: accepted
+- Date: 2026-12-07
+
+## Context
+
+The Android client must speak the untouched Pinnace protocol v1 through upstream's Rust core.
+Upstream changes its wire format without negotiation, so an unpinned branch would silently break
+compatibility and make test results unreproducible.
+
+## Decision
+
+- Vendor https://github.com/hiouttime/PinnaceHost as the git submodule `native/PinnaceHost`.
+- Pin tag `v0.1.5`, commit `c8f41be784d338c547e313b4865409e49b37b8b5` (published 2026-12-06).
+- Keep upstream's `Core/vendor` patches and the `Cargo.lock` intact. Do not upgrade Quinn,
+  Rustls, Tokio, ring, UniFFI or WebRTC-ICE independently.
+- Pin the Rust toolchain to 1.98.1 in `rust-toolchain.toml`.
+
+## Consequences
+
+- Builds and protocol vectors are reproducible.
+- Moving to a new upstream release is a deliberate change: update the submodule, regenerate
+  bindings, rerun host tests and vectors, and record the new commit in
+  `docs/protocol-compatibility.md`.
+- If an upstream fix is required, it is proposed upstream or carried as a separate, documented
+  patch; the app does not fork the protocol core.

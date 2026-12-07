@@ -1,0 +1,3 @@
+[submodule "native/PinnaceHost"]
+	path = native/PinnaceHost
+	url = https://github.com/hiouttime/PinnaceHost.git

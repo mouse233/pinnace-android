@@ -1,0 +1,174 @@
+# Protocol and upstream compatibility (M0)
+
+Status as of 2026-12-07. This document records what was actually inspected and verified for
+milestone M0. It is evidence, not a claim that the Android client already interoperates with a
+host: no authenticated session has been established from this app yet.
+
+## 1. Pinned upstream
+
+| Item | Value |
+| --- | --- |
+| Repository | https://github.com/hiouttime/PinnaceHost |
+| Tag | `v0.1.5` (stable, published 2026-12-06) |
+| Commit | `c8f41be784d338c547e313b4865409e49b37b8b5` |
+| Protocol | Pinnace protocol v1 (`Protocol/v1.md`), no version negotiation |
+| License | Apache-2.0; no `NOTICE` file in the repository at this commit |
+| Vendored crates | `Core/vendor/nix` (MIT), `Core/vendor/webrtc-ice` (MIT / Apache-2.0) |
+| FFI crate | `pinnace-ffi` 0.1.0, UniFFI 0.33.0, crate types `lib`, `staticlib`, `cdylib` |
+| Rust edition | 2024; no `rust-toolchain.toml` or declared MSRV upstream |
+
+The submodule lives at `native/PinnaceHost` and is pinned to the commit above. It must not track
+upstream `main`. See `docs/adr/0001-pin-upstream.md`.
+
+## 2. Client-relevant protocol surface
+
+The client speaks the protocol only through `pinnace-core`/`pinnace-ffi`. The core owns TLS 1.3
+with ALPN `pinnace/1`, the hybrid `X25519MLKEM768` key exchange, P-256 device identities, the
+preamble, framing, deflate, the QUIC/TCP carrier race and liveness. Kotlin must not reimplement
+any of that.
+
+What the client app owns:
+
+- Admission state machine and user prompts (`pairingRequired`, `enterCode`, `passwordRequired`,
+  `hello`).
+- Pairing arithmetic wiring (the six-digit code, 20 commitment/reveal rounds) using the codec's
+  exported helpers.
+- `beginSession` options (display size, codecs, bitrate, audio) and media lifecycle.
+- Media packet handling: video header parsing, NAL-unit validation, keyframe recovery,
+  `report` frames; audio packets; blob/preview handling.
+- Input encoding and coordinate mapping; IME/key handling; control ownership UI.
+- Persistence of identity, trusted peer keys, host profiles and preferences.
+- UI and Android lifecycle.
+
+What the client deliberately does not use in the MVP: `Listener`, `IceAgent`, `Tailnet`,
+`TailnetLogin`, `AnswerOutcome`. Those are host-side or future-extension APIs. The bundled
+`Tailnet` code is compiled unconditionally into the shared library because upstream exposes no
+Cargo feature gate; the MVP never starts or configures it and does not request VPN permissions.
+
+## 3. FFI audit (pinnace-ffi v0.1.5)
+
+### Client path
+
+| API | Use in this app |
+| --- | --- |
+| `Identity.generate()` / `fromDer(certificate, privateKey)` / `key()` / `certificate()` / `privateKey()` | Generate once, persist protected by an Android Keystore-wrapped AES-GCM key (M2). |
+| `PathGroup(identity, hostKeys)` | One group per host. `hostKeys = nil` only during first pairing; otherwise the pinned host key. |
+| `PathGroup.addAddress(host, port)` / `keepAddresses` | Direct IP addresses only; Kotlin validates IPv4/IPv6 literals before calling. |
+| `PathGroup.confirmed(withinMs)` / `connect()` / `settled()` / `refresh()` / `networkChanged()` / `best()` / `active()` / `refusedKey()` | Connection racing, user-visible diagnostics, reconnect. `refusedKey` distinguishes a changed host identity from an unreachable host. |
+| `Connection.send(Frame)` / `recv()` | All protocol traffic. `recv` answers pings internally; the first frame is the host's `bottle`, then admission. |
+| `Connection.carrier()` / `pathKind()` / `rttMs()` / `peerKey()` / `peerIp()` / `videoBacklog()` | Diagnostics; `peerKey` is the host key used by pairing commitments. |
+| `Connection.admit()` | Host side only; not called by the client. |
+| `Connection.enterSession()` | Call after `sessionReady`, when the session phase begins, as the spec requires. |
+| `Connection.close()` | Idempotent teardown. |
+| `setLogSink` | Optional bridge for core/ICE logs; must be sanitized. |
+| `PinnaceError` | Kinds: `Protocol`, `Dead`, `Closed`, `Network`, `Identity`, `Tailnet`. Map to app error categories; never show raw `detail` to the user. |
+
+### Codec functions
+
+`encodeRequest`/`decodeResponse` for control messages, `encodeInput`/`decodeInput` (18-byte
+fixed layouts), `encodeBlob`/`decodeBlob`, `encodeVideoHeader`/`decodeVideoHeader` (only the
+13-byte header; the app validates NAL units itself), `encodeReceiverReport`/`decodeReceiverReport`,
+and the pairing helpers `pairingCode`, `passkeyBit`, `passkeyCommitment`, `passkeyOpens`,
+`deviceName`. `decode*` returns `null` for a payload the spec does not allow; treat that as a
+protocol error.
+
+The generated Kotlin types map `Integer` to `Long`, `CgRect` to `WireRect`, and enums to sealed
+classes / enum classes as documented in the generated file. Message fields keep protocol order.
+
+### Frames and phases
+
+- Client → host channels: `control` (CBOR), `input`, `video` (camera only, not in MVP), `ping`,
+  `pong`, `report`, `bottle`, `videoPart` (stream carrier framing handled by core).
+- Host → client: `control`, `video`, `audio`, `blob`, `ping`, `pong`, `bottle`, `videoPart`.
+- `beginSession` is sent in `admitted`; `sessionReady` moves the connection to `session`.
+  Input/report before `sessionReady` is a protocol error.
+- Control payloads ≥ 256 bytes may be deflated by the core; Kotlin only ever sees inflated
+  payloads.
+
+## 4. Android integration findings
+
+- **Cross-compilation works.** `pinnace-ffi` builds for `arm64-v8a` and `x86_64` with NDK r30
+  (`30.0.16248370`) and `cargo-ndk` 4.1.2. All produced `.so` files have `LOAD` alignment
+  `0x4000` (16 KB). The debug and release builds both succeeded.
+- **No platform-specific cfg breaks.** `Core/src` contains no `cfg(target_os = ...)` blocks; the
+  Apple-only `nix` and `webrtc-ice` vendored patches do not prevent Android builds.
+- **UniFFI Kotlin bindings compile** against Android with JNA (`net.java.dev.jna:jna:5.19.1@aar`)
+  and kotlinx-coroutines. JNA's `libjnidispatch.so` is 16 KB aligned for all ABIs.
+- **Codegen defect.** UniFFI 0.33.0 emits `AutoCloseable` on every object while the Rust API also
+  exports `close()`, producing duplicate JVM `close()` signatures. `scripts/generate-bindings.sh`
+  removes only the generated `AutoCloseable` plumbing after generation; `Disposable`/`destroy()`
+  remain. This is documented in `docs/adr/0003-uniffi-kotlin.md`.
+- **Compile SDK.** Compose BOM `2026.12.00` resolves Compose UI `1.13.1`, which requires
+  `compileSdk 37.1`. The project sets `compileSdk = 37`, `compileSdkMinor = 1`; `targetSdk` stays
+  37.
+- **ABI packaging.** The APK is restricted to `arm64-v8a` and `x86_64`; JNA's 32-bit dispatch
+  libraries are filtered out.
+- **Runtime load verified.** An instrumented test on an API 37 ARM64 emulator with 16 KB page
+  size loads `libpinnace_ffi.so`, generates an identity, round-trips control/input payloads and
+  exercises the pairing helpers: 4/4 tests pass.
+
+## 5. Toolchain verified
+
+| Component | Pinned | Evidence |
+| --- | --- | --- |
+| Android SDK platform | API 37.1 (`platforms;android-37.1`, revision 1) | installed and used by assembleDebug |
+| Build Tools | 36.0.0 | AGP 9.4.1 default; installed |
+| AGP | 9.4.1 | build succeeds; Kotlin 2.5.0 supports AGP ≤ 9.4.1 |
+| Gradle | 9.8.1 (wrapper) | Kotlin 2.5.0 supports Gradle ≤ 9.8.1; AGP requires ≥ 9.6.0 |
+| Kotlin / KGP | 2.5.0 (via Compose compiler plugin; AGP built-in Kotlin aligns KGP) | assembleDebug succeeds |
+| JDK | 21.0.11 for Gradle | AGP minimum 17; JDK 21 LTS is installed |
+| NDK | r30 `30.0.16248370` | cross-compile verified |
+| cargo-ndk | 4.1.2 | cross-compile verified |
+| Rust | 1.98.1 stable, edition 2024 | host tests + Android cross-compile |
+| UniFFI | 0.33.0 (must match upstream) | Kotlin bindings generated |
+
+AGP 9.5.3 was the whitepaper's first choice but is outside Kotlin 2.5.0's supported AGP range.
+Neither AGP 9.5.3 nor 9.6.0 has a KGP version that Kotlin documents as supporting it. The chosen
+combination is the newest officially supported one. See `docs/adr/0002-toolchain.md`.
+
+## 6. Upstream defects and deviations
+
+1. **Stale FFI test.** `Core/ffi/tests/bindings.rs` at v0.1.5 imports `pinnace_ffi::connect`,
+   which no longer exists (the API moved to `PathGroup`). Consequently `cargo test --workspace`
+   fails to compile that target. `cargo test` at `Core/` passes because it tests only the root
+   package; `cargo test -p pinnace-ffi --test vectors` passes (8 tests). The upstream file is not
+   modified; this is recorded for an upstream issue/patch.
+2. **No feature gating for Tailnet/ICE.** `pinnace-core` compiles the Tailnet, STUN, TURN and
+   WebRTC-ICE modules into the Android library unconditionally. The MVP does not call them and
+   requests no VPN permission. Residual binary size and dependency surface are documented.
+3. **NDK documentation drift.** The whitepaper lists NDK r30; it exists and is now pinned. AGP
+   9.4.1's default NDK is 28.2.13676358, which is irrelevant because Gradle does not drive the
+   Rust build.
+
+## 7. Open questions (must be resolved with a real host)
+
+- Actual video/audio capability negotiation on representative devices (HEVC Main SDR, H.264,
+  AAC-ELD vs Opus) via `MediaCodecList`.
+- Host-side behaviour for a first-time Android client: exact pairing window, password prompt,
+  identity persistence and reconnect after app restart.
+- TCP fallback timing and QUIC behaviour on Android emulators and real networks.
+- `ACCESS_LOCAL_NETWORK` runtime behaviour on Android 17 / target 37 (manifest plus runtime
+  request) — not yet implemented.
+- Keystore lifecycle and identity restore/rotation — not yet implemented.
+- 30-minute session stability, memory, thermals and end-to-end latency — not yet measured.
+
+## 8. Verification commands used
+
+```sh
+# upstream
+cd native/PinnaceHost/Core
+cargo test                                  # 97 tests pass (root package)
+cargo test -p pinnace-ffi --test vectors    # 8 vector tests pass
+
+# Android cross-compilation
+scripts/build-native.sh release             # arm64-v8a + x86_64, 16 KB aligned
+
+# bindings
+scripts/generate-bindings.sh                # Kotlin bindings into core/protocol
+
+# Android build
+JAVA_HOME=<jdk21> ./gradlew :app:assembleDebug
+
+# On-device smoke test (API 37 ARM64, 16 KB page size)
+JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 4/4 pass
+```
