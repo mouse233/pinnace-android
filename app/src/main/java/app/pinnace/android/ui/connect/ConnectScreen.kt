@@ -1,6 +1,12 @@
 package app.pinnace.android.ui.connect
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -38,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
+import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.session.AdmissionPrompts
 import app.pinnace.android.session.AdmissionState
@@ -45,6 +55,8 @@ import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.SessionException
 import app.pinnace.android.session.SessionFailure
 import app.pinnace.android.ui.sessionFailureText
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import app.pinnace.core.ffi.CodeRejection
 import app.pinnace.core.ffi.MacUser
 import kotlinx.coroutines.CancellationException
@@ -156,10 +168,54 @@ fun ConnectScreen(
     onAdmitted: (ConnectedHost) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val state = remember(profileId) {
         ConnectState(container, scope, profileId, onAdmitted)
     }
-    androidx.compose.runtime.LaunchedEffect(state) { state.start() }
+    var permissionDenied by remember { mutableStateOf(false) }
+    var awaitingPermission by remember { mutableStateOf(LocalNetworkPermission.isEnforced) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        awaitingPermission = false
+        if (granted) {
+            permissionDenied = false
+            state.start()
+        } else {
+            permissionDenied = true
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(state) {
+        if (LocalNetworkPermission.isGranted(context)) {
+            awaitingPermission = false
+            state.start()
+        } else {
+            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+
+    // Returning from app settings with the permission now granted should not make the person
+    // leave and reconnect by hand.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, state) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && LocalNetworkPermission.isGranted(context)) {
+                permissionDenied = false
+                awaitingPermission = false
+                state.start()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
 
     var codeText by remember { mutableStateOf("") }
     var passwordText by remember { mutableStateOf("") }
@@ -199,6 +255,27 @@ fun ConnectScreen(
             val password = state.passwordPrompt
 
             when {
+                awaitingPermission || permissionDenied -> {
+                    Text(
+                        text = stringResource(R.string.local_network_rationale),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (permissionDenied) {
+                        Text(
+                            text = stringResource(R.string.local_network_denied),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                        )
+                        // Android treats a denial of this permission as final for the session, so
+                        // the system dialog is not offered again; app settings is the way back.
+                        Button(onClick = ::openAppSettings) {
+                            Text(stringResource(R.string.local_network_open_settings))
+                        }
+                    }
+                }
+
                 failure != null -> {
                     Text(
                         text = sessionFailureText(failure),

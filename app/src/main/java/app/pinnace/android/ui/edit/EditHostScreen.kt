@@ -1,5 +1,8 @@
 package app.pinnace.android.ui.edit
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,7 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.ConnectionDiagnostics
+import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import java.util.UUID
@@ -64,6 +69,7 @@ fun EditHostScreen(
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val context = LocalContext.current
     var existing by remember { mutableStateOf<HostProfile?>(null) }
     var name by remember { mutableStateOf("") }
     val addresses = remember { mutableStateListOf(AddressField()) }
@@ -72,6 +78,16 @@ fun EditHostScreen(
     var noAddress by remember { mutableStateOf(false) }
     var forgetOpen by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    var permissionRetry by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            permissionRetry = true
+        } else {
+            testResult = resources.getString(R.string.local_network_denied)
+        }
+    }
 
     LaunchedEffect(profileId) {
         if (profileId == null) return@LaunchedEffect
@@ -130,6 +146,10 @@ fun EditHostScreen(
 
     fun test() {
         val field = addresses.firstOrNull() ?: return
+        if (!LocalNetworkPermission.isGranted(context)) {
+            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            return
+        }
         when (val result = Addresses.validate(field.host, field.port)) {
             is Addresses.Validation.Invalid -> testResult = result.reason
             is Addresses.Validation.Valid -> scope.launch {
@@ -148,6 +168,13 @@ fun EditHostScreen(
                         resources.getString(R.string.test_failed, Addresses.display(address), probe.detail)
                 }
             }
+        }
+    }
+
+    LaunchedEffect(permissionRetry) {
+        if (permissionRetry) {
+            permissionRetry = false
+            test()
         }
     }
 

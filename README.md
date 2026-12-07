@@ -90,6 +90,8 @@ attaches it to the workflow run. Release builds are unsigned; see
    open its pairing window.
 2. Add the Mac's IPv4/IPv6 address and port (default `5988`) in the app.
 3. Connect and enter the six-digit code; a Mac login password is asked only if the host wants one.
+   On Android 17 the system also asks to allow local network access; the connection needs it, and
+   after a denial the app offers a shortcut to its settings.
 
 - "No answer from the host": check the address, that both devices are on the same network, and
   that the host's pairing window is open. "Test connection" only proves the TCP port answers; it

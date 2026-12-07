@@ -1,5 +1,8 @@
 package app.pinnace.android.ui.devices
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +60,7 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.ConnectionDiagnostics
+import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostProfile
 import java.text.DateFormat
 import java.util.Date
@@ -75,11 +80,13 @@ fun DevicesScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val context = LocalContext.current
     var grid by remember { mutableStateOf(true) }
     var deleting by remember { mutableStateOf<HostProfile?>(null) }
+    var pendingTest by remember { mutableStateOf<HostProfile?>(null) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    fun test(profile: HostProfile) {
+    fun runTest(profile: HostProfile) {
         val address = profile.addresses.firstOrNull()
         if (address == null) {
             scope.launch { snackbar.showSnackbar(resources.getString(R.string.test_no_address)) }
@@ -101,6 +108,28 @@ fun DevicesScreen(
             }
             snackbar.showSnackbar(text)
         }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val profile = pendingTest
+        pendingTest = null
+        when {
+            granted && profile != null -> runTest(profile)
+            !granted -> scope.launch {
+                snackbar.showSnackbar(resources.getString(R.string.local_network_denied))
+            }
+        }
+    }
+
+    fun test(profile: HostProfile) {
+        if (!LocalNetworkPermission.isGranted(context)) {
+            pendingTest = profile
+            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            return
+        }
+        runTest(profile)
     }
 
     Scaffold(

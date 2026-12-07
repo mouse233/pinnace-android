@@ -48,6 +48,9 @@
     <string name="test_no_address">请先添加地址再测试</string>
 
     <string name="connect_title">连接</string>
+    <string name="local_network_rationale">Pinnace 需要直接连接本地网络中的 Mac。Android 17 要求授予该权限；除此之外不会向任何地方发送数据。</string>
+    <string name="local_network_open_settings">打开应用设置</string>
+    <string name="local_network_denied">未允许访问本地网络，无法连接 Mac。请在应用设置中开启该权限。</string>
     <string name="phase_connecting">正在连接 %1$s…</string>
     <string name="phase_waiting">正在等待主机…</string>
     <string name="phase_pairing">配对</string>

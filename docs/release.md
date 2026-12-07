@@ -34,7 +34,9 @@ paths:
 1. checkout with recursive submodules;
 2. JDK 21, Android SDK platform `android-37.1`, build tools `36.0.0`, NDK `30.0.16248370`;
 3. Rust `1.98.1` with the two Android targets, `cargo-ndk` 4.1.2;
-4. upstream core tests and the FFI protocol vectors;
+4. upstream core tests (single-threaded, retried once because the upstream
+   `a_session_pings_after_two_idle_seconds` test asserts a wall-clock pong and is load-sensitive)
+   and the FFI protocol vectors;
 5. `scripts/build-native.sh release` (also checks 16 KB `LOAD` alignment);
 6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
 
@@ -69,7 +71,7 @@ The generated UniFFI bindings are committed so the build needs no binding genera
 | Backups | `allowBackup=false` plus `data_extraction_rules.xml` exclude every app domain from cloud backup and device transfer. |
 | Cleartext | `android:usesCleartextTraffic="false"`; the app makes no HTTP requests and contains no WebView. |
 | Secrets | Pairing codes and passwords are never logged or persisted. No telemetry, analytics, ads or developer service. |
-| Permissions | `INTERNET` only. No VPN, overlay, notification, storage or location permission. |
+| Permissions | `INTERNET` plus Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for any LAN socket when targeting 37). No VPN, overlay, notification, storage or location permission. The prompt appears only when connecting or testing a host, with an explanation and an app-settings path after denial. |
 | Exported components | Only `MainActivity` with the launcher intent; no other exported receiver, service or provider. |
 | Native memory | UniFFI/JNA objects are `Disposable`; `ConnectedHost.close()` and `RemoteSession.stop()` release connection, path group and identity, and are idempotent. MediaCodec and AudioTrack are released on stop. |
 | 16 KB pages | Every packaged `.so`, including JNA's, is checked for `0x4000` `LOAD` alignment by `scripts/build-native.sh`; the emulator used for tests is a 16 KB image. |
@@ -93,6 +95,7 @@ today).
 | Audio path | Partly verified | `AudioEldSupportTest`: the device decoder accepts the AAC-ELD configuration. Real host packets, playback, mute and unlock **Not tested**. |
 | Input mapping | Verified (JVM) | `KeySymsTest`; pointer/scroll/magnify encoding is upstream code. End-to-end clicks on a Mac **Not tested**. |
 | UI startup, add, settings | Verified (emulator) | `AppUiSmokeTest` plus manual walkthrough of empty state, add/edit, saved card, connect failure and settings. |
+| Android 17 local-network permission | Verified (emulator) | The connect flow shows the system prompt, denial renders the explanation and an app-settings action, and granting starts the connection. Returning from settings with the permission enabled starts it automatically. Whether a stock host is reachable over a real LAN still depends on the unverified host tests below. |
 | Remote screen against a host | **Not tested** | The remote screen, toolbar, stats and IME have not received video from a real host. No screenshot is used as evidence. |
 | Rotation / Surface rebuild | Implemented, **Not tested** | `configChanges` keeps the activity alive; `RemoteSession.updateSurface` rebuilds the decoder and forces a keyframe, but no host stream exercised it. |
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |

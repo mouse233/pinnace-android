@@ -48,6 +48,9 @@
     <string name="test_no_address">Add an address to test</string>
 
     <string name="connect_title">Connect</string>
+    <string name="local_network_rationale">Pinnace connects directly to your Mac on the local network. Android 17 requires permission for that connection; nothing is sent anywhere else.</string>
+    <string name="local_network_open_settings">Open app settings</string>
+    <string name="local_network_denied">Local network access was not allowed, so the Mac can’t be reached. Enable it in the app’s settings.</string>
     <string name="phase_connecting">Connecting to %1$s…</string>
     <string name="phase_waiting">Waiting for the host…</string>
     <string name="phase_pairing">Pairing</string>
