@@ -136,6 +136,8 @@
     <string name="launcher_dock_menu">Dock menu</string>
     <string name="launcher_no_menu">No menu available.</string>
     <string name="launcher_actions">Actions</string>
+    <string name="launcher_menu_bar">Menu bar</string>
+    <string name="launcher_touch_bar_failed">The action failed.</string>
     <string name="launcher_more">More</string>
 
     <string name="settings_appearance">Appearance</string>

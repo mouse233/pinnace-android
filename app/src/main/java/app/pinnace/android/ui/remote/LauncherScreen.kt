@@ -8,10 +8,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
@@ -49,7 +52,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +61,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +79,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.pinnace.android.R
 import app.pinnace.android.session.DockMenuInfo
 import app.pinnace.android.session.Launching
@@ -89,7 +90,6 @@ import app.pinnace.android.session.LauncherSnapshot
 import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.session.MenuItemInfo
 import app.pinnace.android.session.filtered
-import app.pinnace.core.ffi.Controller
 
 /**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
@@ -98,9 +98,7 @@ import app.pinnace.core.ffi.Controller
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LauncherScreen(
-    hostName: String,
     isController: Boolean,
-    controller: Controller?,
     snapshot: LauncherSnapshot?,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
@@ -124,36 +122,12 @@ fun LauncherScreen(
     var overflowOpen by remember { mutableStateOf(false) }
     // While a launch is in flight every item is disabled, so a second request cannot race it.
     val busy = launching != null
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.fillMaxSize(),
         topBar = {
-            LargeTopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = hostName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                isController -> stringResource(R.string.operating)
-                                controller is Controller.Other ->
-                                    stringResource(R.string.watching_hint)
-
-                                else -> stringResource(R.string.watching)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
+            TopAppBar(
+                title = {},
                 actions = {
                     if (!isController) {
                         IconButton(onClick = onTakeControl) {
@@ -190,7 +164,6 @@ fun LauncherScreen(
                         }
                     }
                 },
-                scrollBehavior = scrollBehavior,
             )
         },
     ) { insets ->
@@ -310,11 +283,11 @@ private fun LauncherGrid(
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(88.dp),
+            columns = GridCells.Adaptive(80.dp),
             modifier = Modifier.fillMaxSize().widthIn(max = 1100.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedTextField(
@@ -365,19 +338,27 @@ private fun LauncherGrid(
                     }
                 } else {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(bottom = 4.dp),
-                        ) {
-                            rowItems(filtered.windows, key = { it.id }) { window ->
-                                WindowCard(
-                                    window = window,
-                                    thumbnail = thumbnails[window.id],
-                                    icon = window.appPath?.let { icons[it] },
-                                    enabled = itemsEnabled,
-                                    onClick = { onShowWindow(window) },
-                                    onLongClick = { onWindowLongPress(window) },
-                                )
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val gap = 8.dp
+                            val cardWidth = (maxWidth - gap * 3f) / 4f
+                            // Two fixed 100 dp rows plus the 8 dp gap between them.
+                            LazyHorizontalGrid(
+                                rows = GridCells.Fixed(2),
+                                modifier = Modifier.fillMaxWidth().height(208.dp),
+                                horizontalArrangement = Arrangement.spacedBy(gap),
+                                verticalArrangement = Arrangement.spacedBy(gap),
+                            ) {
+                                gridItems(filtered.windows, key = { it.id }) { window ->
+                                    WindowCard(
+                                        window = window,
+                                        thumbnail = thumbnails[window.id],
+                                        icon = window.appPath?.let { icons[it] },
+                                        enabled = itemsEnabled,
+                                        onClick = { onShowWindow(window) },
+                                        onLongClick = { onWindowLongPress(window) },
+                                        modifier = Modifier.width(cardWidth),
+                                    )
+                                }
                             }
                         }
                     }
@@ -429,12 +410,12 @@ private fun LauncherGrid(
 @Composable
 private fun SectionHeader(title: String, count: Int? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
         if (count != null) {
@@ -461,59 +442,69 @@ private fun WindowCard(
     enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val aspect = window.aspect?.takeIf { it.isFinite() }?.coerceIn(0.7f, 2.0f) ?: 1.6f
-    val width = 260.dp
-    val previewHeight = (width.value / aspect).coerceIn(140f, 210f).dp
     Card(
-        modifier = Modifier
-            .width(width)
+        modifier = modifier
+            .fillMaxHeight()
             .combinedClickable(
                 enabled = enabled,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(previewHeight)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            val image = rememberBlobImage(thumbnail)
-            if (image != null) {
-                Image(
-                    bitmap = image,
-                    contentDescription = window.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                AppAvatar(
-                    icon = icon,
-                    name = window.appName,
-                    size = 44.dp,
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppAvatar(icon = icon, name = window.appName, size = 14.dp)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = window.appName,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
-        }
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                val image = rememberBlobImage(thumbnail)
+                if (image != null) {
+                    Image(
+                        bitmap = image,
+                        contentDescription = window.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    AppAvatar(
+                        icon = icon,
+                        name = window.appName,
+                        size = 28.dp,
+                    )
+                }
+            }
             Text(
                 text = window.title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = window.appName,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
     }
@@ -534,46 +525,36 @@ private fun DockRow(
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             rowItems(apps, key = { it.path }) { app ->
-                Column(
+                Box(
                     modifier = Modifier
-                        .width(64.dp)
+                        .size(44.dp)
                         .combinedClickable(
                             enabled = enabled,
                             onClick = { onClick(app) },
                             onLongClick = { onLongClick(app.path) },
                         ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(modifier = Modifier.size(52.dp)) {
-                        AppAvatar(icon = icons[app.path], name = app.name, size = 52.dp)
-                        if (app.isRunning) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .offset(y = 5.dp)
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            )
-                        }
-                        app.badge?.takeIf { it.isNotBlank() }?.let { badge ->
-                            Badge(modifier = Modifier.align(Alignment.TopEnd)) {
-                                Text(badge, maxLines = 1)
-                            }
+                    AppAvatar(icon = icons[app.path], name = app.name, size = 44.dp)
+                    if (app.isRunning) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset(y = 3.dp)
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                    app.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                        Badge(modifier = Modifier.align(Alignment.TopEnd)) {
+                            Text(badge, maxLines = 1)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = app.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
                 }
             }
         }
@@ -597,18 +578,18 @@ private fun AppTile(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AppAvatar(icon = icon, name = app.name, size = 56.dp)
-        Spacer(Modifier.height(6.dp))
+        AppAvatar(icon = icon, name = app.name, size = 48.dp)
+        Spacer(Modifier.height(4.dp))
         Text(
             text = app.name,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 2,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.heightIn(min = 32.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
