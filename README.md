@@ -11,15 +11,22 @@ wire protocol.
 
 Milestones **M0** (upstream audit and toolchain) and **M1** (native core) are complete. **M2**
 (direct connection and authentication), the **M3** media pipeline, the **M4** input/audio layer,
-the **M5** product UI, and the **M6** release preparation are implemented but **not yet verified
-against a real, unmodified PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
+the **M5** product UI, the **M6** release preparation, and the **M7** launcher and display
+correctness work are implemented but **not yet verified against a real, unmodified
+PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
 Keystore-wrapped identity, strict IP parsing, the admission/pairing state machine, a
 `beginSession`/video decoder/receiver-report pipeline, pointer/scroll/magnify/key/text input with
 control ownership, an AAC-ELD audio path, and the Material 3 screens: device list with grid/list
 views, add/edit with address testing, the connect/pairing/password flow, a remote session with a
-SurfaceView, touch and trackpad gestures, IME text entry, toolbar, statistics, and settings.
-Claims stay at that level until they are true: **no authenticated session or remote desktop has
-been rendered from a real host yet**.
+SurfaceView, touch and trackpad gestures, IME text entry, statistics, and settings. After a
+session is ready, hosts that advertise the launcher feature show a Material 3 launcher built
+from the Mac's real windows, Dock and installed apps (with host-supplied icons and window
+thumbnails); choosing one opens it on the display with a persistent title bar carrying Actions
+and More. Hosts without the feature go straight to the display. The picture is fitted inside the
+safe drawing area above the bar, touches on black bars are ignored, and viewport changes send
+`resizeDisplay`. Claims stay at that level until they are true: **no authenticated session or
+remote desktop has been rendered from a real host yet**, and the launcher's real-host content,
+icons, thumbnails and launch results are equally unverified.
 
 Verified on 2026-12-07:
 
@@ -29,15 +36,17 @@ Verified on 2026-12-07:
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
 - Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
   API 37.1; `lintDebug` passes.
-- Unit tests pass 13/13: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
-  keysym mapping, and AAC-ELD AudioSpecificConfig generation.
-- Instrumented tests pass 16/16 on an API 37 ARM64 emulator with 16 KB page size: four
+- Unit tests pass 24/24: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
+  keysym mapping, AAC-ELD AudioSpecificConfig generation, launcher search/menu-path mapping, and
+  aspect-fit viewport math.
+- Instrumented tests pass 18/18 on an API 37 ARM64 emulator with 16 KB page size: four
   native-core codec/identity smoke tests, four admission tests against a fake host built from the
   upstream passkey functions, five video-packet validation tests, one end-to-end media test that
   encodes H.264 on the device, wraps it in the protocol's packet layout, parses it, and decodes all
   six frames through `VideoDecoder`, one check that the device AAC decoder accepts the AAC-ELD
-  configuration `AudioPlayer` uses, and one UI regression test that launches `MainActivity` and
-  opens the add-device and settings screens.
+  configuration `AudioPlayer` uses, one UI regression test that launches `MainActivity` and opens
+  the add-device and settings screens, and two launcher rendering tests (sections, search
+  filtering) against a synthetic snapshot.
 - On the same emulator the product UI renders and navigates: empty state, add/edit host, saved
   host card, connect failure to an unreachable address (which exercises identity creation, the
   native connector, and the failure path), and settings with theme selection and identity reset.
@@ -45,8 +54,10 @@ Verified on 2026-12-07:
   `scripts/build-native.sh release` (Rust and NDK), then `clean testDebugUnitTest lintDebug
   assembleDebug`. CI performs the same steps from the pinned submodule.
 - Not verified: a real TLS/QUIC/TCP connection to PinnaceHost, pairing against a Mac,
-  `beginSession`, HEVC on a real host, audio playback with real host packets, or any remote
-  desktop rendering.
+  `beginSession`, HEVC on a real host, audio playback with real host packets, any remote desktop
+  rendering, or the launcher (`fetchLauncher`, icons/thumbnails, `openApp`/`showWindow`,
+  `closeWindow`, menu bar/menu, Dock menu) against a Mac. The launcher also needs PinnaceHost's
+  Accessibility permission; without it the host returns a notice and the app shows it.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
 open questions, and [docs/release.md](docs/release.md) for the installable artifact, CI scope,
@@ -114,7 +125,11 @@ JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest
 - Tailscale, WireGuard, Cloudflare, ICE/STUN/TURN, relays.
 - mDNS/NSD discovery and network scanning.
 - Accounts, telemetry, ads, or developer-operated services.
-- Camera, HDR, 4:4:4, Conversations, window/Dock/Touch Bar UI.
+- Camera, HDR, 4:4:4, Conversations, Touch Bar UI.
+
+The native Mac window/Dock/menu-bar launcher is outside the whitepaper's MVP list (section 2);
+it was added as M7 at the product owner's request using only the pinned host's launcher messages.
+It is not a modification of PinnaceHost and does not invent protocol messages.
 
 ## License
 

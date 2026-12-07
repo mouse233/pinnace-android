@@ -1,13 +1,14 @@
 # Architecture
 
-Status: M0–M6 implemented; M6 is release preparation and is recorded in
-[release.md](release.md). The native core, identity storage, host profiles, direct route,
-admission/pairing state machine, `beginSession` → video decoder → receiver-report pipeline,
-input/audio layer, and the Material 3 product UI exist. Real-host acceptance is not yet verified:
-no unmodified PinnaceHost has been reachable from this Android build, so pairing is proven against
-a fake host that uses the upstream passkey functions, and the decoder is proven against H.264
-encoded on the same device and wrapped in the protocol's packet layout. The UI has been exercised
-on an emulator for every screen reachable without a host.
+Status: M0–M7 implemented; M6 is release preparation and is recorded in
+[release.md](release.md), M7 is the launcher and display-correctness work. The native core,
+identity storage, host profiles, direct route, admission/pairing state machine, `beginSession` →
+video decoder → receiver-report pipeline, input/audio layer, the Material 3 product UI, and the
+window/Dock/app launcher exist. Real-host acceptance is not yet verified: no unmodified
+PinnaceHost has been reachable from this Android build, so pairing is proven against a fake host
+that uses the upstream passkey functions, the decoder is proven against H.264 encoded on the same
+device and wrapped in the protocol's packet layout, and the launcher is proven against synthetic
+snapshots. The UI has been exercised on an emulator for every screen reachable without a host.
 
 ## Layers
 
@@ -118,12 +119,17 @@ Rules enforced from the start:
 - Connect: owns the admission coroutine, presents the six-digit code and password prompts from
   `AdmissionPrompts`, shows the real admission phase, and offers retry/cancel.
 - Remote: a `SurfaceView` under Compose overlays. One finger is a pointer click/drag; two fingers
-  pan (scroll phases) and pinch (magnify phases); a two-finger tap is a right click. A tap only
-  reveals the toolbar while it is hidden, so a stray tap never clicks on the Mac. The toolbar
-  auto-hides after five idle seconds and carries disconnect, keyboard, sound, take-control and
-  statistics. The IME row sends `Text` and `leaveTextInput`. Hardware keys are sent as X11 keysyms
-  except Back and volume. Back closes the IME, then the toolbar, and only then asks before ending
-  the session; the toolbar's disconnect action asks the same way.
+  pan (scroll phases) and pinch (magnify phases); a two-finger tap is a right click. A persistent
+  bottom bar carries the window title/app icon, Actions, and More (back to launcher, close window,
+  keyboard, sound, statistics, take control, disconnect). The IME row sends `Text` and
+  `leaveTextInput`. Hardware keys are sent as X11 keysyms except Back and volume. Back closes the
+  IME or a sheet, returns from a window to the launcher when the host supports it, and only then
+  asks before ending the session; the bar's disconnect action asks the same way.
+- The video is aspect-fitted inside the safe drawing area above the bottom bar; black bars are
+  outside the `SurfaceView`, so touches there never reach the host. The viewport reports its size
+  through `resizeDisplay`, including after rotation and when the IME opens or closes (the IME
+  state is not reported, to avoid resizing the Mac for the keyboard). Pointer coordinates are
+  normalized over the visible video rect only.
 - The decoder is created from the host's `sessionReady` codec, not from our preference list, so a
   host that chooses H.264 still gets a working decoder. When the SurfaceView is recreated the
   decoder is rebuilt on the new `Surface` and a fresh keyframe is forced.
@@ -134,6 +140,41 @@ Rules enforced from the start:
   deletes the Keystore-wrapped identity, creates a new one, and drops every saved host key: those
   keys were tied to the old identity and could never verify again, so the next connection must
   pair.
+
+## Launcher and display correctness (M7)
+
+This is the product owner's extension beyond the whitepaper's MVP list (section 2 lists native
+Dock/window thumbnails/menu bar as non-MVP). It uses only the pinned host's existing launcher
+messages and blobs; no wire message, host change or permission bypass was added.
+
+- The session starts before a `Surface` exists. `RemoteScreen` calls `RemoteSession.start()` with
+  a no-argument overload; the decoder pipeline is created when a `SurfaceView` later attaches.
+- On `sessionReady`, if the host advertises `HostFeature.LAUNCHER`, the mode becomes
+  `LAUNCHER` and the session sends `FetchLauncher(icons it already has)`. Otherwise it goes
+  straight to `REMOTE`. A six-second timeout falls back to `REMOTE` with
+  `LauncherProblem.UNAVAILABLE` rather than leaving the user on a spinner forever.
+- `LauncherContents` (`windows`, `dock`, `apps`, `notice`) is mapped to app-domain types in
+  `session/Launcher.kt`; the UI never touches generated UniFFI types. `Blob.AppIcon` and
+  `Blob.WindowThumbnail` are decoded off the main thread and cached by app path/window id.
+- `LauncherScreen` is Material 3 Expressive: a large top app bar, search, a horizontal window
+  card row with real aspect ratios and thumbnails, a Dock pill row with running dots and badges,
+  and an adaptive all-apps grid. Window long-press offers open/close; Dock long-press asks the
+  host for its Dock menu. Search matches localized names, English `fileName`, and window titles.
+- Selecting a window sends `ShowWindow`; selecting an app or Dock item sends `OpenApp`. The host
+  answers `Launched` (switches to the display), `AwaitingWindow` (keeps the overlay and waits),
+  `NoWindowOpened`, or `LaunchFailed`. Launcher actions are enabled only while this client owns
+  control (`Controller.You`).
+- The remote view's bottom bar opens Actions by sending `FetchMenuBar`; choosing a title sends
+  `FetchMenu(pid, index)` and choosing an item sends `PressMenuItem(pid, indexPath)`.
+  `MenuFailed` is shown with a retry.
+  Back to launcher sends a fresh `FetchLauncher`, which refreshes windows after a launch or close.
+- Display correctness: the safe content area (and, in the remote view, the area above the bar)
+  is reported with `ControlRequest.ResizeDisplay`; an incoming `Display` updates the encoded
+  size used for aspect fitting. `fitAspect` letterboxes instead of stretching, and touches on the
+  bars are outside the video pointer handler.
+- The host's launcher is permission-sensitive: without Accessibility it may return a
+  `notice`, which the UI renders with the exact System Settings path; without Screen Recording it
+  omits thumbnails. None of this was exercised against a Mac.
 
 ## Planned module split
 
@@ -156,7 +197,8 @@ errors, with Android backgrounding still leaving the session to the OS.
    - `passwordRequired` → `authenticate`.
 5. Save the host key only after a proven pairing (done). A changed key is rejected.
 6. Send `beginSession` with device-derived codec/display options.
-7. On `sessionReady`: call `Connection.enterSession`, start media pipelines and input.
+7. On `sessionReady`: call `Connection.enterSession`, start media pipelines and input; if the
+   host advertises `LAUNCHER`, fetch and show the launcher, otherwise show the display.
 8. Send `report` four times per second while video runs.
 9. Tear down idempotently on user disconnect, backgrounding or unrecoverable error.
 

@@ -15,8 +15,8 @@ android {
         applicationId = "app.pinnace.android"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0-m6"
+        versionCode = 2
+        versionName = "0.1.0-m7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // arm64-v8a is the shipping target; x86_64 exists for the emulator. No 32-bit ABIs.

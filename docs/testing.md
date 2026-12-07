@@ -71,12 +71,24 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
   speaker.
 - `KeySymsTest` covers the Android → X11 keysym mapping; `AacEldConfigTest` pins the
   AudioSpecificConfig bytes.
+- `LauncherTest` covers launcher search (localized name, English `fileName`, window titles) and
+  index paths for nested menus including separators. `VideoFitTest` covers aspect-fit and
+  letterbox math, including missing or invalid aspect ratios.
+- `LauncherScreenTest` renders `LauncherScreen` with a synthetic snapshot on the device and
+  asserts the window/Dock/all-apps sections and that search filters the app grid. It proves
+  layout and semantics only; it does not decode host icons/thumbnails or send launcher messages.
 - `AppUiSmokeTest` launches the real `MainActivity` and asserts the device list, add-device and
   settings screens. It needs no host and does not depend on saved profiles.
 - The product UI was exercised on the emulator by hand: empty devices, add/edit a host, saved
   grid card, a connect attempt to `127.0.0.1:5988` with no host (identity creation, native
   connector, failure rendering, retry), and settings. The remote screen itself has only been
   reached with a fake `ConnectedHost`, never with a host that streams video.
+- The launcher has not been reached through a real session. Its snapshot, window/aspect cards,
+  Dock row, app grid, search, notice/problem cards and action sheets were rendered from synthetic
+  data in `LauncherScreenTest`; the remote bottom bar was checked by compiling the real
+  `RemoteScreen` but was not rendered without a host.
+  Real `LauncherContents`, `.icns`/PNG icon blobs, JPEG thumbnails, `OpenApp`/`ShowWindow`
+  results, menu fetching and display resizing are **Not tested**.
 - No real PinnaceHost session has been established from Android yet. Until that happens,
   milestone claims stay "not tested".
 
