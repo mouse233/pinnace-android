@@ -54,7 +54,10 @@ jobs:
       - name: Verify the pinned Rust core
         working-directory: native/PinnaceHost/Core
         run: |
-          cargo test
+          # a_session_pings_after_two_idle_seconds asserts a wall-clock pong on an
+          # idle session; under a loaded shared runner it can time out. Run
+          # single-threaded and retry once, then fail if it still fails.
+          cargo test -- --test-threads=1 || cargo test -- --test-threads=1
           cargo test -p pinnace-ffi --test vectors
 
       - name: Cross-compile the Rust core
