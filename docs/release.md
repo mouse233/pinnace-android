@@ -1,8 +1,9 @@
-# Release preparation (M6)
+# Release preparation (M6) and launcher extension (M7)
 
 This document records what is ready to install, what CI guarantees, what the security review
 found, and what remains **Not tested** because no unmodified PinnaceHost was reachable from the
-Android build. Nothing here upgrades an unverified claim into a verified one.
+Android build. Nothing here upgrades an unverified claim into a verified one. M7 adds the
+launcher and display-correctness work; it changes no build inputs, permissions or signing.
 
 ## Installable artifact
 
@@ -18,8 +19,9 @@ Android build. Nothing here upgrades an unverified claim into a verified one.
 
 First run:
 
-1. Run PinnaceHost v0.1.5 on a Mac, grant Screen Recording (and Audio Recording for sound), and
-   open its pairing window.
+1. Run PinnaceHost v0.1.5 on a Mac, grant Screen Recording (and Audio Recording for sound),
+   grant Accessibility if you want the launcher to list windows and apps, and open its pairing
+   window.
 2. Add the Mac's IP and port (default `5988`) in the app. IPv4 and IPv6 literals are accepted;
    host names are not resolved.
 3. Connect and type the six-digit code the Mac shows. A Mac login password is asked only if the
@@ -41,7 +43,7 @@ paths:
 6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
 
 Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
-host and reported separately; CI does not claim them. A green CI run proves the repeatable build,
+host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 24/24. A green CI run proves the repeatable build,
 JVM tests, lint and APK packaging, not host interoperability.
 
 ### Clean checkout
@@ -96,7 +98,10 @@ today).
 | Input mapping | Verified (JVM) | `KeySymsTest`; pointer/scroll/magnify encoding is upstream code. End-to-end clicks on a Mac **Not tested**. |
 | UI startup, add, settings | Verified (emulator) | `AppUiSmokeTest` plus manual walkthrough of empty state, add/edit, saved card, connect failure and settings. |
 | Android 17 local-network permission | Verified (emulator) | The connect flow shows the system prompt, denial renders the explanation and an app-settings action, and granting starts the connection. Returning from settings with the permission enabled starts it automatically. Whether a stock host is reachable over a real LAN still depends on the unverified host tests below. |
-| Remote screen against a host | **Not tested** | The remote screen, toolbar, stats and IME have not received video from a real host. No screenshot is used as evidence. |
+| Remote screen against a host | **Not tested** | The remote screen, bottom bar, stats and IME have not received video from a real host. No screenshot is used as evidence. |
+| Launcher rendering (synthetic snapshot) | Verified (emulator) | `LauncherScreenTest` (2 tests): sections render, search filters. No host content or blobs. |
+| Launcher against a real host | **Not tested** | `FetchLauncher`, `LauncherContents`, icon/thumbnail blobs, `OpenApp`/`ShowWindow`, `CloseWindow`, menu bar/menu and Dock menu have not run against PinnaceHost. Accessibility/Screen Recording notices are untested. |
+| Display resize / aspect fit | Implemented, **Not tested** | `ResizeDisplay` is sent for the viewport (safe area above the bar) and on rotation; `fitAspect` is unit-tested. No host acknowledged a resize or streamed at the new size. |
 | Rotation / Surface rebuild | Implemented, **Not tested** | `configChanges` keeps the activity alive; `RemoteSession.updateSurface` rebuilds the decoder and forces a keyframe, but no host stream exercised it. |
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
 | TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |
@@ -114,8 +119,12 @@ today).
   seam exists but has one implementation.
 - Single foreground session. Android backgrounding is left to the OS; there is no background
   service or persistent notification.
-- The remote screen uses one requested display size per session (the screen's pixel size at
-  connect time); it does not yet send `resizeDisplay` after a rotation.
+- The remote screen requests the safe viewport size and sends `resizeDisplay` when it changes
+  (rotation, entering/leaving the remote view); the IME does not trigger a resize. Whether the
+  pinned host applies every requested size promptly is **Not tested**.
+- The launcher is an M7 extension beyond the whitepaper's MVP list. It depends on the host's
+  Accessibility permission for windows/apps and Screen Recording for thumbnails; without them the
+  launcher shows the host's notice and may be empty.
 - Host names are not resolved; only IPv4/IPv6 literals are accepted.
 - Start/stop of a session is not restored across process death; the app returns to the device
   list.

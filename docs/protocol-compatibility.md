@@ -37,6 +37,10 @@ What the client app owns:
 - Media packet handling: video header parsing, NAL-unit validation, keyframe recovery,
   `report` frames; audio packets; blob/preview handling.
 - Input encoding and coordinate mapping; IME/key handling; control ownership UI.
+- Launcher flow (M7 extension): `FetchLauncher`, `OpenApp`/`ShowWindow`, `CloseWindow`,
+  `FetchMenuBar`/`FetchMenu`/`PressMenuItem`, `FetchDockMenu`/`PressDockMenuItem`, and
+  `Blob.AppIcon`/`Blob.WindowThumbnail` decoding. This is beyond the whitepaper's MVP list but
+  uses only existing protocol messages; see section 3a.
 - Persistence of identity, trusted peer keys, host profiles and preferences.
 - UI and Android lifecycle.
 
@@ -84,6 +88,27 @@ classes / enum classes as documented in the generated file. Message fields keep 
   Input/report before `sessionReady` is a protocol error.
 - Control payloads ≥ 256 bytes may be deflated by the core; Kotlin only ever sees inflated
   payloads.
+
+### 3a. Launcher surface used by M7
+
+The pinned FFI at v0.1.5 already exposes the whole launcher flow, so no upstream change was made:
+
+| Message / API | Use |
+| --- | --- |
+| `ControlRequest.FetchLauncher(cachedIcons)` | Request windows, Dock, apps, notice; cached icon keys avoid re-sending unchanged icons. |
+| `ControlResponse.Launcher(LauncherContents)` | `windows`, `dock`, `apps`, `notice`. |
+| `LauncherWindow(id, pid, title, appName, appPath, width, height)` | Window cards; `width`/`height` drive the card aspect. |
+| `DockApp(path, name, isRunning, badge)` / `LauncherApp(path, name, fileName)` | Dock row and app grid; `fileName` is used for English-name search. |
+| `Blob.AppIcon(path, png)` / `Blob.WindowThumbnail(id, jpeg)` | Decoded off the main thread and cached. |
+| `ControlRequest.OpenApp(path)` / `ShowWindow(id)` | Launch from the Dock/app grid or a window card. |
+| `Launched` / `LaunchFailed` / `AwaitingWindow` / `NoWindowOpened` | Drive the launch overlay and switch to the display on `Launched`. |
+| `ControlRequest.CloseWindow(id?)` | From the window sheet or the remote More sheet; `WindowClosed` refreshes the launcher. |
+| `FetchMenuBar` / `MenuBar(pid, appName, titles)` / `FetchMenu(pid, index)` / `Menu(pid, index, items)` / `PressMenuItem(pid, path)` | The remote bottom bar's Actions sheet. Menu paths are index paths; separators keep their index. |
+| `FetchDockMenu(path)` / `DockMenu(path, items)` / `PressDockMenuItem(path, item)` | Dock long-press menu. |
+| `HostFeature.LAUNCHER` / `MENU_BAR` | Gate the launcher and the Actions sheet. `Controller.You` gates launch/close/menu actions. |
+
+`LauncherContents.notice` maps to Accessibility/Screen-Recording guidance. The UI does not
+invent content when the host sends none. All of this is **Not tested** against a real host.
 
 ## 4. Android integration findings
 
@@ -172,5 +197,5 @@ scripts/generate-bindings.sh                # Kotlin bindings into core/protocol
 JAVA_HOME=<jdk21> ./gradlew :app:assembleDebug
 
 # On-device tests (API 37 ARM64, 16 KB page size)
-JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 16/16 pass
+JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 18/18 pass at M7
 ```
