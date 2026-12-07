@@ -121,11 +121,18 @@ Rules enforced from the start:
   `AdmissionPrompts`, shows the real admission phase, and offers retry/cancel.
 - Remote: a `SurfaceView` under Compose overlays. One finger is a pointer click/drag; two fingers
   pan (scroll phases) and pinch (magnify phases); a two-finger tap is a right click. A persistent
-  bottom bar carries the window title/app icon, Actions, and More (back to launcher, close window,
-  keyboard, sound, statistics, take control, disconnect). The IME row sends `Text` and
-  `leaveTextInput`. Hardware keys are sent as X11 keysyms except Back and volume. Back closes the
-  IME or a sheet, returns from a window to the launcher when the host supports it, and only then
-  asks before ending the session; the bar's disconnect action asks the same way.
+  bottom bar carries the frontmost app's icon and name, Actions, and More. Tapping the app chip
+  opens the Mac menu bar (`FetchMenuBar` → `FetchMenu` → `PressMenuItem`); Actions is the app's
+  Touch Bar (`FetchTouchBar`), rendered as buttons, scrubbers and sliders and driven by
+  `PressTouchBarItem`/`SetTouchBarValue`, with `Blob.TouchBarPreview` images for scrubber tabs. The
+  Actions button is hidden while the host reports an empty Touch Bar, which is how apps without
+  one differ. More carries back to launcher, close window, keyboard, sound, statistics, take
+  control and disconnect. Swiping up on the bar returns to the launcher, mirroring the iOS
+  client's pull-up window picker; Android's system home-indicator gesture cannot be claimed by an
+  app, so the bar itself is the pull-up surface. The IME row sends `Text` and `leaveTextInput`.
+  Hardware keys are sent as X11 keysyms except Back and volume. Back closes the IME or a sheet,
+  returns from a window to the launcher when the host supports it, and only then asks before
+  ending the session; the bar's disconnect action asks the same way.
 - The video is aspect-fitted inside the safe drawing area above the bottom bar; black bars are
   outside the `SurfaceView`, so touches there never reach the host. The viewport reports its size
   through `resizeDisplay`, including after rotation and when the IME opens or closes (the IME
@@ -157,10 +164,11 @@ messages and blobs; no wire message, host change or permission bypass was added.
 - `LauncherContents` (`windows`, `dock`, `apps`, `notice`) is mapped to app-domain types in
   `session/Launcher.kt`; the UI never touches generated UniFFI types. `Blob.AppIcon` and
   `Blob.WindowThumbnail` are decoded off the main thread and cached by app path/window id.
-- `LauncherScreen` is Material 3 Expressive: a large top app bar, search, a horizontal window
-  card row with real aspect ratios and thumbnails, a Dock pill row with running dots and badges,
-  and an adaptive all-apps grid. Window long-press offers open/close; Dock long-press asks the
-  host for its Dock menu. Search matches localized names, English `fileName`, and window titles.
+- `LauncherScreen` is a dense, iOS-style launcher: a compact action bar without the host title,
+  search, a fixed-height two-row window grid whose cards show the app icon and name above the
+  thumbnail and the window title below, an icon-only Dock with running dots and badges, and an
+  adaptive all-apps grid. Window long-press offers open/close; Dock long-press asks the host for
+  its Dock menu. Search matches localized names, English `fileName`, and window titles.
 - Selecting a window sends `ShowWindow`; selecting an app or Dock item sends `OpenApp`. The host
   answers `Launched` (switches to the display), `AwaitingWindow` (keeps the overlay and waits),
   `NoWindowOpened`, or `LaunchFailed`. Launcher actions are enabled only while this client owns

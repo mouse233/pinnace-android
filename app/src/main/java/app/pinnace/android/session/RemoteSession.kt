@@ -144,6 +144,15 @@ class RemoteSession(
     private val menuFailedFlow = MutableStateFlow(false)
     val menuFailed: StateFlow<Boolean> = menuFailedFlow.asStateFlow()
 
+    private val touchBarFlow = MutableStateFlow<TouchBarInfo?>(null)
+    val touchBar: StateFlow<TouchBarInfo?> = touchBarFlow.asStateFlow()
+
+    private val touchBarPreviewsFlow = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val touchBarPreviews: StateFlow<Map<String, ByteArray>> = touchBarPreviewsFlow.asStateFlow()
+
+    private val touchBarFailedFlow = MutableStateFlow(false)
+    val touchBarFailed: StateFlow<Boolean> = touchBarFailedFlow.asStateFlow()
+
     @Volatile
     private var audioPlayer: AudioPlayer? = null
 
@@ -237,6 +246,8 @@ class RemoteSession(
         launchingFlow.value = null
         menuBarFlow.value = null
         menuFlow.value = null
+        touchBarFlow.value = null
+        touchBarFailedFlow.value = false
         modeFlow.value = RemoteMode.LAUNCHER
         fetchLauncher()
     }
@@ -290,6 +301,34 @@ class RemoteSession(
     fun pressMenuItem(pid: Int, path: List<Int>) {
         if (terminal.get()) return
         sendControl(ControlRequest.PressMenuItem(pid, path.map { it.toLong() }))
+    }
+
+    /** Asks for the frontmost app's Touch Bar; the host pushes a new one when the app changes. */
+    fun fetchTouchBar() {
+        if (terminal.get() || HostFeature.TOUCH_BAR !in connected.host.features) return
+        touchBarFailedFlow.value = false
+        sendControl(ControlRequest.FetchTouchBar)
+    }
+
+    fun pressTouchBarItem(pid: Int, path: List<Int>) {
+        if (terminal.get()) return
+        touchBarFailedFlow.value = false
+        sendControl(ControlRequest.PressTouchBarItem(pid, path.map { it.toLong() }))
+    }
+
+    fun setTouchBarValue(pid: Int, path: List<Int>, value: Double) {
+        if (terminal.get()) return
+        sendControl(
+            ControlRequest.SetTouchBarValue(
+                pid,
+                path.map { it.toLong() },
+                value.coerceIn(0.0, 1.0),
+            ),
+        )
+    }
+
+    fun clearTouchBarFailure() {
+        touchBarFailedFlow.value = false
     }
 
     fun fetchDockMenu(path: String) {
@@ -347,6 +386,8 @@ class RemoteSession(
             if (launcherFlow.value == null && modeFlow.value == RemoteMode.LAUNCHER) {
                 launcherProblemFlow.value = LauncherProblem.UNAVAILABLE
                 modeFlow.value = RemoteMode.REMOTE
+                fetchMenuBar()
+                fetchTouchBar()
             }
         }
     }
@@ -518,7 +559,10 @@ class RemoteSession(
             is Blob.WindowThumbnail ->
                 thumbnailsFlow.update { it + (blob.id.toLong() to blob.jpeg) }
 
-            is Blob.Preview, is Blob.TouchBarPreview -> Unit
+            is Blob.TouchBarPreview ->
+                touchBarPreviewsFlow.update { it + (blob.title to blob.jpeg) }
+
+            is Blob.Preview -> Unit
             null -> Unit
         }
     }
@@ -563,6 +607,8 @@ class RemoteSession(
                     fetchLauncher()
                 } else {
                     modeFlow.value = RemoteMode.REMOTE
+                    fetchMenuBar()
+                    fetchTouchBar()
                 }
             }
 
@@ -595,7 +641,9 @@ class RemoteSession(
                 modeFlow.value = RemoteMode.REMOTE
                 menuBarFlow.value = null
                 menuFlow.value = null
+                touchBarFlow.value = null
                 fetchMenuBar()
+                fetchTouchBar()
                 requestKeyframe(force = true)
             }
 
@@ -619,6 +667,7 @@ class RemoteSession(
                 activeWindowFlow.value = null
                 menuBarFlow.value = null
                 menuFlow.value = null
+                touchBarFlow.value = null
                 modeFlow.value = RemoteMode.LAUNCHER
                 fetchLauncher()
             }
@@ -626,7 +675,18 @@ class RemoteSession(
             is ControlResponse.CloseFailed ->
                 launcherProblemFlow.value = LauncherProblem.CLOSE_FAILED
 
-            is ControlResponse.MenuBar -> menuBarFlow.value = response.v1.toInfo()
+            is ControlResponse.MenuBar -> {
+                val info = response.v1.toInfo()
+                menuBarFlow.value = info
+                // The Touch Bar belongs to the same frontmost app; a new app means its controls
+                // may be entirely different, or absent.
+                if (touchBarFlow.value?.pid != info.pid) {
+                    touchBarFlow.value = null
+                    touchBarFailedFlow.value = false
+                    fetchTouchBar()
+                }
+            }
+
             is ControlResponse.Menu -> menuFlow.value = MenuInfo(
                 pid = response.pid,
                 index = response.index.toInt(),
@@ -634,6 +694,15 @@ class RemoteSession(
             )
 
             is ControlResponse.MenuFailed -> menuFailedFlow.value = true
+            is ControlResponse.TouchBar -> {
+                touchBarFlow.value = TouchBarInfo(
+                    pid = response.pid,
+                    items = response.items.toTouchBarEntries(),
+                )
+                touchBarFailedFlow.value = false
+            }
+
+            is ControlResponse.TouchBarFailed -> touchBarFailedFlow.value = true
             is ControlResponse.DockMenu -> dockMenuFlow.value = DockMenuInfo(
                 path = response.path,
                 items = response.items.toMenuItems(),

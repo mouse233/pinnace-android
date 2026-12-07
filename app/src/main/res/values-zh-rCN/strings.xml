@@ -136,6 +136,8 @@
     <string name="launcher_dock_menu">Dock 菜单</string>
     <string name="launcher_no_menu">没有可用菜单。</string>
     <string name="launcher_actions">操作</string>
+    <string name="launcher_menu_bar">菜单栏</string>
+    <string name="launcher_touch_bar_failed">操作失败。</string>
     <string name="launcher_more">更多</string>
 
     <string name="settings_appearance">外观</string>
