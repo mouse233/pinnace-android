@@ -45,7 +45,8 @@ Verified on 2026-12-07:
   desktop rendering.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
-open questions.
+open questions, and [docs/release.md](docs/release.md) for the installable artifact, CI scope,
+security review and the complete **Not tested** matrix.
 
 ## Documents
 
@@ -54,9 +55,10 @@ open questions.
   defects, unverified items.
 - [docs/architecture.md](docs/architecture.md) — module boundaries and session plan.
 - [docs/testing.md](docs/testing.md) — setup and commands.
+- [docs/release.md](docs/release.md) — APK, CI, security review, test matrix, limitations.
 - [docs/adr/](docs/adr/) — architecture decisions.
 
-## Planned requirements
+## Requirements
 
 - PinnaceHost running on a Mac reachable by IP address (default port `5988`).
 - Android 12 (API 31) or later; `arm64-v8a` as the shipping ABI.
@@ -74,7 +76,25 @@ scripts/generate-bindings.sh          # Kotlin UniFFI bindings (committed)
 JAVA_HOME=<jdk21> ./gradlew :app:assembleDebug
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. CI builds it on every push and
+attaches it to the workflow run. Release builds are unsigned; see
+[docs/release.md](docs/release.md) for signing and the security review.
+
+## First connection and troubleshooting
+
+1. Run PinnaceHost v0.1.5 on the Mac, grant Screen Recording (and Audio Recording for sound), and
+   open its pairing window.
+2. Add the Mac's IPv4/IPv6 address and port (default `5988`) in the app.
+3. Connect and enter the six-digit code; a Mac login password is asked only if the host wants one.
+
+- "No answer from the host": check the address, that both devices are on the same network, and
+  that the host's pairing window is open. "Test connection" only proves the TCP port answers; it
+  does not prove identity.
+- "A different device answered": the saved host key no longer matches. If you replaced the Mac or
+  reinstalled PinnaceHost, forget the pairing and pair again.
+- "Screen Recording permission": grant it in System Settings and restart PinnaceHost.
+- A host that chooses H.264 is supported; a compatible host normally sends HEVC, which every
+  API 31+ device with an HEVC decoder can play.
 
 Tests:
 
