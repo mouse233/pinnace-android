@@ -1,0 +1,38 @@
+package app.pinnace.android
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Regression test for the real composition root: the activity launches the product UI, the
+ * device list renders, and both the add-device and settings destinations open. It does not need a
+ * host, so it stays useful when no Mac is reachable.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppUiSmokeTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun deviceListOpensAddAndSettings() {
+        compose.onNodeWithText("Devices").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Add device").performClick()
+        compose.onNodeWithText("Pairing").assertIsDisplayed()
+
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Devices").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+        compose.onNodeWithText("Reset device identity").assertIsDisplayed()
+    }
+}

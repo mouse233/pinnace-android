@@ -1,0 +1,114 @@
+# Release preparation (M6)
+
+This document records what is ready to install, what CI guarantees, what the security review
+found, and what remains **Not tested** because no unmodified PinnaceHost was reachable from the
+Android build. Nothing here upgrades an unverified claim into a verified one.
+
+## Installable artifact
+
+- `./gradlew :app:assembleDebug` produces `app/build/outputs/apk/debug/app-debug.apk`.
+- It is installable on Android 12 (API 31) and later, `arm64-v8a` first; `x86_64` exists for the
+  emulator. There is no 32-bit ABI.
+- It is debuggable and signed with the local debug key, as every debug build is. It is not a store
+  release.
+- `assembleRelease` builds an **unsigned** release APK (`isMinifyEnabled = false`). Release signing
+  is deliberately unset: no keystore or password belongs in this repository. Configure signing
+  through a local, untracked `keystore.properties` before distributing a release build.
+- CI uploads the debug APK and the test/lint reports for every push and pull request.
+
+First run:
+
+1. Run PinnaceHost v0.1.5 on a Mac, grant Screen Recording (and Audio Recording for sound), and
+   open its pairing window.
+2. Add the Mac's IP and port (default `5988`) in the app. IPv4 and IPv6 literals are accepted;
+   host names are not resolved.
+3. Connect and type the six-digit code the Mac shows. A Mac login password is asked only if the
+   host requires one. After admission the host key is saved and later connections are pinned to
+   it.
+
+## CI
+
+`.github/workflows/ci.yml` runs on Ubuntu and does not use prebuilt native libraries or developer
+paths:
+
+1. checkout with recursive submodules;
+2. JDK 21, Android SDK platform `android-37.1`, build tools `36.0.0`, NDK `30.0.16248370`;
+3. Rust `1.98.1` with the two Android targets, `cargo-ndk` 4.1.2;
+4. upstream core tests and the FFI protocol vectors;
+5. `scripts/build-native.sh release` (also checks 16 KB `LOAD` alignment);
+6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
+
+Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
+host and reported separately; CI does not claim them. A green CI run proves the repeatable build,
+JVM tests, lint and APK packaging, not host interoperability.
+
+### Clean checkout
+
+Verified for this milestone by cloning the repository (with submodules) into an empty directory and
+running exactly:
+
+```sh
+scripts/build-native.sh release
+JAVA_HOME=<jdk21> ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+The generated UniFFI bindings are committed so the build needs no binding generator. The native
+`.so` files are not committed; `scripts/build-native.sh` is the required step.
+
+## Security review
+
+| Area | Finding |
+| --- | --- |
+| Transport | Rust core performs TLS 1.3 with ALPN `pinnace/1` and certificate pinning; Kotlin never implements or weakens TLS. |
+| Host identity | A saved host key is checked explicitly and by `PathGroup`; a mismatch is refused, never silently re-paired. The key is saved only after a proven pairing. |
+| Device identity | P-256 private key DER is encrypted with an AES-256-GCM key in Android Keystore, stored in app-private files. Reset deletes both. The Rust key is not hardware-backed; this is documented in `IdentityStorage`. |
+| Backups | `allowBackup=false` plus `data_extraction_rules.xml` exclude every app domain from cloud backup and device transfer. |
+| Cleartext | `android:usesCleartextTraffic="false"`; the app makes no HTTP requests and contains no WebView. |
+| Secrets | Pairing codes and passwords are never logged or persisted. No telemetry, analytics, ads or developer service. |
+| Permissions | `INTERNET` only. No VPN, overlay, notification, storage or location permission. |
+| Exported components | Only `MainActivity` with the launcher intent; no other exported receiver, service or provider. |
+| Native memory | UniFFI/JNA objects are `Disposable`; `ConnectedHost.close()` and `RemoteSession.stop()` release connection, path group and identity, and are idempotent. MediaCodec and AudioTrack are released on stop. |
+| 16 KB pages | Every packaged `.so`, including JNA's, is checked for `0x4000` `LOAD` alignment by `scripts/build-native.sh`; the emulator used for tests is a 16 KB image. |
+| Debuggability | `debuggable` only in the debug build; release builds are not debuggable. |
+| Logging | Production code uses no `Log` calls for protocol, identity or media data. |
+
+Open items before a signed public release: release signing configuration kept outside the repo, a
+machine-generated transitive-license report, and a release build size/R8 pass (`minify` is off
+today).
+
+## Test matrix status
+
+| Area | Status | Evidence / reason |
+| --- | --- | --- |
+| Rust core tests and protocol vectors | Verified | `cargo test` and `cargo test -p pinnace-ffi --test vectors` pass at the pinned commit. |
+| Rust Android cross-compile, 16 KB alignment | Verified | `scripts/build-native.sh release` for `arm64-v8a` and `x86_64`. |
+| FFI load and codec/identity smoke | Verified (emulator) | `NativeCoreSmokeTest`, 4 tests. |
+| Admission and pairing state machine | Verified against a fake host | `AdmissionClientTest`, 4 tests, using the real control codec and upstream passkey functions. TLS/QUIC are not involved. |
+| Real pairing with PinnaceHost | **Blocked** | No reachable Mac. Cannot claim first pairing, password, stale code, identity change or no-common-codec against a stock host. |
+| Video packet validation and decoder | Verified locally | `VideoPacketTest` (5) and `VideoDecoderTest` (1, H.264 encoded on device, 6/6 frames decoded). HEVC on a real host **Not tested**. |
+| Audio path | Partly verified | `AudioEldSupportTest`: the device decoder accepts the AAC-ELD configuration. Real host packets, playback, mute and unlock **Not tested**. |
+| Input mapping | Verified (JVM) | `KeySymsTest`; pointer/scroll/magnify encoding is upstream code. End-to-end clicks on a Mac **Not tested**. |
+| UI startup, add, settings | Verified (emulator) | `AppUiSmokeTest` plus manual walkthrough of empty state, add/edit, saved card, connect failure and settings. |
+| Remote screen against a host | **Not tested** | The remote screen, toolbar, stats and IME have not received video from a real host. No screenshot is used as evidence. |
+| Rotation / Surface rebuild | Implemented, **Not tested** | `configChanges` keeps the activity alive; `RemoteSession.updateSurface` rebuilds the decoder and forces a keyframe, but no host stream exercised it. |
+| Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
+| TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |
+| App restart / trusted reconnect | Implemented, **Not tested** | Host key is persisted and pinned; no host to reconnect to. |
+| Performance (1080p60, 30-minute run, p95 latency) | **Not tested** | Requires a real Mac and network; no numbers are claimed. |
+
+## Known limitations
+
+- **No real-host interoperability claim.** The MVP has not established an authenticated session
+  with an unmodified PinnaceHost or rendered its remote desktop. That remains the gate for calling
+  the client interoperable.
+- PinnaceHost v0.1.5 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
+  encodes those. A device without an HEVC decoder receives `unsupportedCodecs` from a stock host.
+- Direct IP only. No discovery, Tailscale, WireGuard, relay, ICE or accounts. The `RouteProvider`
+  seam exists but has one implementation.
+- Single foreground session. Android backgrounding is left to the OS; there is no background
+  service or persistent notification.
+- The remote screen uses one requested display size per session (the screen's pixel size at
+  connect time); it does not yet send `resizeDisplay` after a rotation.
+- Host names are not resolved; only IPv4/IPv6 literals are accepted.
+- Start/stop of a session is not restored across process death; the app returns to the device
+  list.

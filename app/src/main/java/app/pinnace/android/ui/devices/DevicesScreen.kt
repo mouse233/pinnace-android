@@ -123,7 +123,12 @@ fun DevicesScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAdd,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                icon = {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = stringResource(R.string.add_device),
+                    )
+                },
                 text = { Text(stringResource(R.string.add_device)) },
             )
         },
