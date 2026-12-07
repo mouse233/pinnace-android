@@ -4,16 +4,19 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.MoreVert
@@ -52,6 +59,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,9 +72,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -75,6 +85,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -83,6 +94,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -94,10 +106,13 @@ import app.pinnace.android.session.MenuInfo
 import app.pinnace.android.session.RemoteMode
 import app.pinnace.android.session.RemoteSession
 import app.pinnace.android.session.RemoteSessionState
+import app.pinnace.android.session.TouchBarButtonInfo
+import app.pinnace.android.session.TouchBarEntry
+import app.pinnace.android.session.TouchBarInfo
+import app.pinnace.android.session.TouchBarSliderInfo
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.core.ffi.AudioCodec
 import app.pinnace.core.ffi.Carrier
-import app.pinnace.core.ffi.Controller
 import app.pinnace.core.ffi.DisplaySize
 import app.pinnace.core.ffi.HostFeature
 import app.pinnace.core.ffi.MagnifyPhase
@@ -138,7 +153,8 @@ fun RemoteScreen(
         RemoteSession(
             connected = connected,
             scope = scope,
-            display = DisplaySize(initialWidth.toLong(), initialHeight.toLong()),
+            // The host's stage is measured in points; the phone measures in pixels.
+            display = viewportOf(initialWidth, initialHeight, density.density),
             audioEnabled = true,
         )
     }
@@ -146,7 +162,6 @@ fun RemoteScreen(
     val state by session.state.collectAsState()
     val quality by session.quality.collectAsState()
     val encodedSize by session.encodedSize.collectAsState()
-    val controller by session.controller.collectAsState()
     val isController by session.isController.collectAsState()
     val audioUnavailable by session.audioUnavailable.collectAsState()
     val mode by session.mode.collectAsState()
@@ -160,9 +175,13 @@ fun RemoteScreen(
     val menu by session.menu.collectAsState()
     val dockMenu by session.dockMenu.collectAsState()
     val menuFailed by session.menuFailed.collectAsState()
+    val touchBar by session.touchBar.collectAsState()
+    val touchBarPreviews by session.touchBarPreviews.collectAsState()
+    val touchBarFailed by session.touchBarFailed.collectAsState()
 
     val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
+    val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
 
     var keyboardOpen by remember { mutableStateOf(false) }
     var statsVisible by remember { mutableStateOf(false) }
@@ -171,7 +190,8 @@ fun RemoteScreen(
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
-    var actionsOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var touchBarOpen by remember { mutableStateOf(false) }
     var selectedMenu by remember { mutableStateOf<Int?>(null) }
     val textField = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -198,7 +218,8 @@ fun RemoteScreen(
     BackHandler {
         when {
             keyboardOpen -> closeKeyboard()
-            actionsOpen -> actionsOpen = false
+            touchBarOpen -> touchBarOpen = false
+            menuOpen -> menuOpen = false
             moreOpen -> moreOpen = false
             statsVisible -> statsVisible = false
             mode == RemoteMode.REMOTE && launcherSupported -> {
@@ -243,10 +264,16 @@ fun RemoteScreen(
         }
     }
 
-    LaunchedEffect(actionsOpen, menuSupported) {
-        if (actionsOpen) {
+    // If the frontmost app changes while the Actions sheet is open, its Touch Bar may disappear.
+    LaunchedEffect(touchBarOpen, touchBar) {
+        if (touchBarOpen && touchBar?.isEmpty == true) touchBarOpen = false
+    }
+
+    // A new frontmost app has a different menu bar; drop a submenu opened from the old one.
+    LaunchedEffect(menuBar?.pid) {
+        if (menuOpen) {
             selectedMenu = null
-            if (menuSupported) session.fetchMenuBar()
+            session.clearMenuFailure()
         }
     }
 
@@ -257,7 +284,9 @@ fun RemoteScreen(
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
-                if (mode != RemoteMode.REMOTE || keyboardOpen || actionsOpen || moreOpen) {
+                if (mode != RemoteMode.REMOTE || keyboardOpen || touchBarOpen || menuOpen ||
+                    moreOpen
+                ) {
                     return@onPreviewKeyEvent false
                 }
                 val native = event.nativeKeyEvent
@@ -285,7 +314,7 @@ fun RemoteScreen(
                     .onSizeChanged { size ->
                         if (!keyboardOpen) {
                             session.resizeDisplay(
-                                DisplaySize(size.width.toLong(), size.height.toLong()),
+                                viewportOf(size.width, size.height, density.density),
                             )
                         }
                     },
@@ -294,9 +323,7 @@ fun RemoteScreen(
 
         if (streaming != null && mode == RemoteMode.LAUNCHER) {
             LauncherScreen(
-                hostName = hostName,
                 isController = isController,
-                controller = controller,
                 snapshot = launcher,
                 icons = icons,
                 thumbnails = thumbnails,
@@ -325,7 +352,7 @@ fun RemoteScreen(
                         .onSizeChanged { size ->
                             if (!keyboardOpen) {
                                 session.resizeDisplay(
-                                    DisplaySize(size.width.toLong(), size.height.toLong()),
+                                    viewportOf(size.width, size.height, density.density),
                                 )
                             }
                         },
@@ -482,18 +509,44 @@ fun RemoteScreen(
                 }
 
                 if (!keyboardOpen) {
+                    val frontApp = menuBar?.appName ?: activeWindow?.appName ?: hostName
+                    // Only pair the active window's title and icon with the frontmost app when
+                    // they belong to it; the menu bar may have moved on to another app.
+                    val activeIsFront = activeWindow?.appName == frontApp
+                    val frontWindow = activeWindow?.title?.takeIf {
+                        activeIsFront && it.isNotBlank() && it != frontApp
+                    }
+                    val frontAppPath = activeWindow?.appPath?.takeIf { activeIsFront }
+                        ?: launcher?.windows?.firstOrNull { it.appName == frontApp }?.appPath
+                        ?: launcher?.apps?.firstOrNull { it.name == frontApp }?.path
+                    val frontIcon = frontAppPath?.let { icons[it] }
                     RemoteBottomBar(
-                        title = activeWindow?.title ?: hostName,
-                        subtitle = when {
-                            activeWindow != null && activeWindow?.title != activeWindow?.appName ->
-                                activeWindow?.appName
-
-                            isController -> stringResource(R.string.operating)
-                            else -> stringResource(R.string.watching)
+                        appName = frontApp,
+                        windowTitle = frontWindow,
+                        icon = frontIcon,
+                        menuEnabled = menuSupported,
+                        onMenu = {
+                            selectedMenu = null
+                            menuOpen = true
+                            if (menuSupported) session.fetchMenuBar()
                         },
-                        icon = activeWindow?.appPath?.let { icons[it] },
-                        onActions = { actionsOpen = true },
+                        onActions = if (
+                            touchBarSupported && touchBar?.items?.isNotEmpty() == true
+                        ) {
+                            {
+                                touchBarOpen = true
+                                session.clearTouchBarFailure()
+                                session.fetchTouchBar()
+                            }
+                        } else {
+                            null
+                        },
                         onMore = { moreOpen = true },
+                        onPullUp = if (launcherSupported) {
+                            { session.showLauncher() }
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -571,8 +624,8 @@ fun RemoteScreen(
             )
         }
 
-        if (actionsOpen) {
-            ActionsSheet(
+        if (menuOpen) {
+            MenuBarSheet(
                 menuBar = menuBar,
                 menu = menu,
                 menuFailed = menuFailed,
@@ -589,11 +642,29 @@ fun RemoteScreen(
                     if (index == null) session.fetchMenuBar() else session.fetchMenu(index)
                 },
                 onDismiss = {
-                    actionsOpen = false
+                    menuOpen = false
                     selectedMenu = null
                     session.clearMenuFailure()
                 },
             )
+        }
+
+        if (touchBarOpen) {
+            touchBar?.takeIf { it.items.isNotEmpty() }?.let { bar ->
+                TouchBarSheet(
+                    touchBar = bar,
+                    previews = touchBarPreviews,
+                    failed = touchBarFailed,
+                    onPress = { path -> session.pressTouchBarItem(bar.pid, path) },
+                    onSlide = { path, value ->
+                        session.setTouchBarValue(bar.pid, path, value)
+                    },
+                    onDismiss = {
+                        touchBarOpen = false
+                        session.clearTouchBarFailure()
+                    },
+                )
+            }
         }
 
         if (statsVisible) {
@@ -655,50 +726,105 @@ private fun StartingOverlay(hostName: String) {
 
 @Composable
 private fun RemoteBottomBar(
-    title: String,
-    subtitle: String?,
+    appName: String,
+    windowTitle: String?,
     icon: ByteArray?,
-    onActions: () -> Unit,
+    menuEnabled: Boolean,
+    onMenu: () -> Unit,
+    onActions: (() -> Unit)?,
     onMore: () -> Unit,
+    onPullUp: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    // The system owns the gesture area below this bar, so a home-indicator swipe cannot reach the
+    // app. Swiping up on the bar itself is the closest equivalent, and the pill advertises it.
+    val pullUpThreshold = with(LocalDensity.current) { 48.dp.toPx() }
+    val currentPullUp by rememberUpdatedState(onPullUp)
+    val barModifier = if (onPullUp == null) {
+        modifier
+    } else {
+        modifier.pointerInput(Unit) {
+            var distance = 0f
+            detectVerticalDragGestures(
+                onDragStart = { distance = 0f },
+                onDragCancel = { distance = 0f },
+                onDragEnd = {
+                    if (distance <= -pullUpThreshold) currentPullUp?.invoke()
+                    distance = 0f
+                },
+            ) { _, dragAmount ->
+                distance += dragAmount
+            }
+        }
+    }
     Surface(
-        modifier = modifier,
+        modifier = barModifier,
         shape = RoundedCornerShape(28.dp),
         tonalElevation = 3.dp,
         shadowElevation = 8.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppAvatar(icon = icon, name = title, size = 32.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (onPullUp != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
                 )
-                subtitle?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            }
+            Row(
+                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // The chip names the frontmost app and opens its Mac menu bar. The window title
+                // stays underneath so the bar still says which window is on screen.
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(enabled = menuEnabled, onClick = onMenu)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppAvatar(icon = icon, name = appName, size = 32.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = appName,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        windowTitle?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (menuEnabled) {
+                        Icon(
+                            Icons.Default.ExpandLess,
+                            contentDescription = stringResource(R.string.launcher_menu_bar),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (onActions != null) {
+                    TextButton(onClick = onActions) {
+                        Text(stringResource(R.string.launcher_actions))
+                    }
+                }
+                IconButton(onClick = onMore) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.launcher_more),
                     )
                 }
-            }
-            TextButton(onClick = onActions) {
-                Text(stringResource(R.string.launcher_actions))
-            }
-            IconButton(onClick = onMore) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.launcher_more),
-                )
             }
         }
     }
@@ -837,9 +963,213 @@ private fun MoreItem(
     )
 }
 
+/**
+ * The frontmost app's Touch Bar, which the iOS client calls Actions. Its content is app-specific,
+ * so the button that opens it only exists while [touchBar] has items.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ActionsSheet(
+private fun TouchBarSheet(
+    touchBar: TouchBarInfo,
+    previews: Map<String, ByteArray>,
+    failed: Boolean,
+    onPress: (List<Int>) -> Unit,
+    onSlide: (List<Int>, Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
+            if (failed) {
+                Text(
+                    text = stringResource(R.string.launcher_touch_bar_failed),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+            }
+            touchBar.items.forEach { entry ->
+                when (entry) {
+                    is TouchBarEntry.Buttons -> TouchBarButtons(
+                        buttons = entry.buttons,
+                        onPress = onPress,
+                    )
+
+                    is TouchBarEntry.Scrubber -> TouchBarScrubber(
+                        buttons = entry.items,
+                        previews = previews,
+                        onPress = onPress,
+                    )
+
+                    is TouchBarEntry.Slider -> TouchBarSliderRow(
+                        slider = entry.slider,
+                        onValueChange = { onSlide(entry.slider.path, it) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TouchBarButtons(
+    buttons: List<TouchBarButtonInfo>,
+    onPress: (List<Int>) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        buttons.chunked(3).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEach { button ->
+                    TouchBarButton(
+                        button = button,
+                        onClick = { onPress(button.path) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(3 - row.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TouchBarButton(
+    button: TouchBarButtonInfo,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selected = button.selected
+    Surface(
+        onClick = onClick,
+        enabled = button.enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = when {
+            !button.enabled -> MaterialTheme.colorScheme.surfaceContainerLow
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        modifier = modifier.heightIn(min = 56.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            button.color?.let { rgb ->
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF000000L or rgb)),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = button.title ?: button.symbol ?: "•",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TouchBarScrubber(
+    buttons: List<TouchBarButtonInfo>,
+    previews: Map<String, ByteArray>,
+    onPress: (List<Int>) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(buttons, key = { it.path.joinToString("/") }) { button ->
+            val preview = rememberBlobImage(button.title?.let { previews[it] })
+            val selected = button.selected
+            Surface(
+                onClick = { onPress(button.path) },
+                enabled = button.enabled,
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier.size(width = 132.dp, height = 72.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (preview != null) {
+                        Image(
+                            bitmap = preview,
+                            contentDescription = button.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Text(
+                            text = button.title ?: button.symbol ?: "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TouchBarSliderRow(
+    slider: TouchBarSliderInfo,
+    onValueChange: (Double) -> Unit,
+) {
+    var value by remember(slider.path, slider.value) {
+        mutableStateOf(slider.value.toFloat())
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = slider.title ?: slider.symbol ?: "",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Slider(
+            value = value,
+            onValueChange = { value = it },
+            onValueChangeFinished = { onValueChange(value.toDouble()) },
+            enabled = slider.enabled,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MenuBarSheet(
     menuBar: MenuBarInfo?,
     menu: MenuInfo?,
     menuFailed: Boolean,
@@ -873,7 +1203,8 @@ private fun ActionsSheet(
                 }
                 Text(
                     text = menuBar?.titles?.getOrNull(selected ?: -1)
-                        ?: stringResource(R.string.launcher_actions),
+                        ?: menuBar?.appName
+                        ?: stringResource(R.string.launcher_menu_bar),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
