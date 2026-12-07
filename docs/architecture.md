@@ -127,8 +127,9 @@ Rules enforced from the start:
   and the live path/carrier from the native connection; absent values read "N/A" rather than a
   fabricated number.
 - Settings: System/Light/Dark theme and device identity reset (with the re-pair warning). Reset
-  deletes the Keystore-wrapped identity and creates a new one; saved host keys remain until the
-  person forgets them.
+  deletes the Keystore-wrapped identity, creates a new one, and drops every saved host key: those
+  keys were tied to the old identity and could never verify again, so the next connection must
+  pair.
 
 ## Planned module split
 

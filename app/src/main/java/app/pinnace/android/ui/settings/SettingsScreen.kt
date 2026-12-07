@@ -152,6 +152,9 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                             resetting = true
                             message = try {
                                 container.identity.reset()
+                                // A host key was saved against the old device identity, so it can
+                                // never be used again; forgetting it lets the next connection pair.
+                                container.hosts.forgetAllTrust()
                                 resources.getString(R.string.identity_reset_done)
                             } catch (error: Exception) {
                                 resources.getString(

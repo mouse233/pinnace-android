@@ -71,6 +71,11 @@ class HostRepository(private val context: Context) {
         }
     }
 
+    /** Drops every saved host key, for when the device identity itself was replaced. */
+    suspend fun forgetAllTrust() {
+        mutate { current -> current.map { it.copy(hostKey = null) } }
+    }
+
     suspend fun markSeen(id: String, epochMs: Long) {
         mutate { current ->
             current.map { profile ->
