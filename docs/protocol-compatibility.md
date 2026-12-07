@@ -171,6 +171,6 @@ scripts/generate-bindings.sh                # Kotlin bindings into core/protocol
 # Android build
 JAVA_HOME=<jdk21> ./gradlew :app:assembleDebug
 
-# On-device smoke test (API 37 ARM64, 16 KB page size)
-JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 4/4 pass
+# On-device tests (API 37 ARM64, 16 KB page size)
+JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 16/16 pass
 ```
