@@ -44,13 +44,17 @@ JVM tests, lint and APK packaging, not host interoperability.
 
 ### Clean checkout
 
-Verified for this milestone by cloning the repository (with submodules) into an empty directory and
-running exactly:
+Verified at commit `52c9318` by cloning the repository (with submodules) into an empty directory
+and running exactly:
 
 ```sh
 scripts/build-native.sh release
-JAVA_HOME=<jdk21> ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+JAVA_HOME=<jdk21> ./gradlew clean :app:testDebugUnitTest :app:lintDebug :app:assembleDebug \
+  --no-build-cache
 ```
+
+The native build compiled the Rust core from scratch (48 s) and the Gradle build completed from
+scratch without a build cache (1 m 20 s), producing the debug APK.
 
 The generated UniFFI bindings are committed so the build needs no binding generator. The native
 `.so` files are not committed; `scripts/build-native.sh` is the required step.

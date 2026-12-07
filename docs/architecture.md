@@ -1,6 +1,7 @@
 # Architecture
 
-Status: M0–M5 implemented. The native core, identity storage, host profiles, direct route,
+Status: M0–M6 implemented; M6 is release preparation and is recorded in
+[release.md](release.md). The native core, identity storage, host profiles, direct route,
 admission/pairing state machine, `beginSession` → video decoder → receiver-report pipeline,
 input/audio layer, and the Material 3 product UI exist. Real-host acceptance is not yet verified:
 no unmodified PinnaceHost has been reachable from this Android build, so pairing is proven against
