@@ -11,8 +11,8 @@ wire protocol.
 
 Milestones **M0** (upstream audit and toolchain) and **M1** (native core) are complete. **M2**
 (direct connection and authentication), the **M3** media pipeline, the **M4** input/audio layer,
-and the **M5** product UI are implemented but **not yet verified against a real, unmodified
-PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
+the **M5** product UI, and the **M6** release preparation are implemented but **not yet verified
+against a real, unmodified PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
 Keystore-wrapped identity, strict IP parsing, the admission/pairing state machine, a
 `beginSession`/video decoder/receiver-report pipeline, pointer/scroll/magnify/key/text input with
 control ownership, an AAC-ELD audio path, and the Material 3 screens: device list with grid/list
@@ -31,15 +31,19 @@ Verified on 2026-12-07:
   API 37.1; `lintDebug` passes.
 - Unit tests pass 13/13: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
   keysym mapping, and AAC-ELD AudioSpecificConfig generation.
-- Instrumented tests pass 15/15 on an API 37 ARM64 emulator with 16 KB page size: four
+- Instrumented tests pass 16/16 on an API 37 ARM64 emulator with 16 KB page size: four
   native-core codec/identity smoke tests, four admission tests against a fake host built from the
   upstream passkey functions, five video-packet validation tests, one end-to-end media test that
   encodes H.264 on the device, wraps it in the protocol's packet layout, parses it, and decodes all
-  six frames through `VideoDecoder`, and one check that the device AAC decoder accepts the
-  AAC-ELD configuration `AudioPlayer` uses.
+  six frames through `VideoDecoder`, one check that the device AAC decoder accepts the AAC-ELD
+  configuration `AudioPlayer` uses, and one UI regression test that launches `MainActivity` and
+  opens the add-device and settings screens.
 - On the same emulator the product UI renders and navigates: empty state, add/edit host, saved
   host card, connect failure to an unreachable address (which exercises identity creation, the
   native connector, and the failure path), and settings with theme selection and identity reset.
+- A fresh clone of the committed tree builds without the Gradle build cache:
+  `scripts/build-native.sh release` (Rust and NDK), then `clean testDebugUnitTest lintDebug
+  assembleDebug`. CI performs the same steps from the pinned submodule.
 - Not verified: a real TLS/QUIC/TCP connection to PinnaceHost, pairing against a Mac,
   `beginSession`, HEVC on a real host, audio playback with real host packets, or any remote
   desktop rendering.

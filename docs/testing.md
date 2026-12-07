@@ -71,6 +71,8 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
   speaker.
 - `KeySymsTest` covers the Android → X11 keysym mapping; `AacEldConfigTest` pins the
   AudioSpecificConfig bytes.
+- `AppUiSmokeTest` launches the real `MainActivity` and asserts the device list, add-device and
+  settings screens. It needs no host and does not depend on saved profiles.
 - The product UI was exercised on the emulator by hand: empty devices, add/edit a host, saved
   grid card, a connect attempt to `127.0.0.1:5988` with no host (identity creation, native
   connector, failure rendering, retry), and settings. The remote screen itself has only been
