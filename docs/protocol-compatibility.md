@@ -147,8 +147,10 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
 - Host-side behaviour for a first-time Android client: exact pairing window, password prompt,
   identity persistence and reconnect after app restart.
 - TCP fallback timing and QUIC behaviour on Android emulators and real networks.
-- `ACCESS_LOCAL_NETWORK` runtime behaviour on Android 17 / target 37 (manifest plus runtime
-  request) — not yet implemented.
+- `ACCESS_LOCAL_NETWORK` runtime behaviour on Android 17 / target 37: the manifest entry, prompt,
+  denial UI and app-settings path are implemented and the prompt was verified on an API 37
+  emulator. Whether the OS actually blocks the Rust core's LAN sockets without the grant, and
+  whether a real host is reachable with it, is not tested.
 - Keystore lifecycle and identity restore/rotation — not yet implemented.
 - 30-minute session stability, memory, thermals and end-to-end latency — not yet measured.
 

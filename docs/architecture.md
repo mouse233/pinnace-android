@@ -49,6 +49,9 @@ Rules enforced from the start:
 
 ## Admission and trust (M2)
 
+- Android 17 gates LAN sockets behind `ACCESS_LOCAL_NETWORK`. The connect flow requests it before
+  `HostConnector` runs, explains why, and offers app settings after a denial; the TCP test action
+  requests it too. Below API 37 the permission does not exist and the check is a no-op.
 - `HostConnector` loads the identity, creates one `PathGroup` pinned to the profile's saved host
   key (nil during first pairing), adds the direct routes and waits for `confirmed` before
   `connect`. The group stays alive with the connection so the core can migrate paths.
