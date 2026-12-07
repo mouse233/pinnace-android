@@ -58,6 +58,11 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
   covers pairing, password entry, retry after a wrong code or password, pairing an unexpectedly
   known client, and refusal of a changed pinned key. It does **not** exercise TLS, QUIC/TCP, or a
   real PinnaceHost.
+- `VideoPacketTest` checks the section 7 packet rules (header, non-empty units, exact fill).
+- `VideoDecoderTest` encodes six H.264 frames with the device's `MediaCodec` encoder, wraps them
+  in the protocol packet layout, parses them, and requires the `VideoDecoder` to output all six.
+  It proves the NAL walk, `csd` configuration and decoder wiring; it says nothing about HEVC or a
+  real host's stream.
 - No real PinnaceHost session has been established from Android yet. Until that happens,
   milestone claims stay "not tested".
 
