@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,11 +21,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
@@ -57,16 +54,13 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,146 +86,382 @@ import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.session.MenuItemInfo
 import app.pinnace.android.session.filtered
 
+/** The three states the launcher drawer moves between. */
+internal enum class LauncherStage { Compact, Expanded }
+
+private const val DefaultWindowAspect = 1.6f
+private const val MinWindowAspect = 0.5f
+private const val MaxWindowAspect = 2.2f
+
+/**
+ * The height of one window card. It is derived from the drawer's width so the cards keep a
+ * readable size from a small phone to a tablet: roughly a third of the width, never under 148 dp.
+ */
+internal fun launcherCardHeight(width: Dp): Dp = (width * 0.34f).coerceIn(148.dp, 220.dp)
+
+/**
+ * The width of a window card whose height is [cardHeight]. The host gives each window its own
+ * width and height, so a tall window stays tall and a wide one stays wide instead of every card
+ * being forced into the same rectangle.
+ */
+internal fun launcherCardWidth(cardHeight: Dp, aspect: Float?): Dp {
+    val ratio = aspect?.takeIf { it.isFinite() && it > 0f } ?: DefaultWindowAspect
+    return cardHeight * ratio.coerceIn(MinWindowAspect, MaxWindowAspect)
+}
+
+/** Height of the compact drawer's content, without the drag handle or the navigation bar. */
+internal fun launcherCompactContentHeight(cardHeight: Dp): Dp = cardHeight + COMPACT_CHROME
+
+/** Height of the compact drawer including its drag handle and the bottom inset. */
+internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
+    launcherCompactContentHeight(cardHeight) + DRAG_HANDLE_HEIGHT + bottomInset
+
+internal val DRAG_HANDLE_HEIGHT = 30.dp
+
+// Section headers, the Dock row and the padding around them.
+private val COMPACT_CHROME = 160.dp
+
 /**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
- * can open. The client draws this with Material 3 Expressive; the host supplies all content.
+ * can open. The host supplies all content; the drawer draws the compact stage (one row of windows
+ * and the Dock) and the expanded stage (two rows, the Dock, search and every app).
+ *
+ * The two stages share this composable, so opening the drawer never loses the search text or the
+ * list it is filtering.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun LauncherScreen(
+internal fun LauncherContent(
+    stage: LauncherStage,
+    cardHeight: Dp,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    hostName: String,
     isController: Boolean,
     snapshot: LauncherSnapshot?,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
-    launching: Launching?,
     problem: LauncherProblem?,
-    dockMenu: DockMenuInfo?,
-    onOpenApp: (path: String, name: String) -> Unit,
+    isBusy: Boolean,
+    onOpenApp: (LauncherAppInfo) -> Unit,
     onShowWindow: (LauncherWindowInfo) -> Unit,
-    onCloseWindow: (LauncherWindowInfo) -> Unit,
-    onFetchDockMenu: (String) -> Unit,
-    onPressDockMenuItem: (String, List<Int>) -> Unit,
-    onDismissDockMenu: () -> Unit,
+    onWindowLongPress: (LauncherWindowInfo) -> Unit,
+    onAppLongPress: (String) -> Unit,
     onRetry: () -> Unit,
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var windowActions by remember { mutableStateOf<LauncherWindowInfo?>(null) }
-    var overflowOpen by remember { mutableStateOf(false) }
-    // While a launch is in flight every item is disabled, so a second request cannot race it.
-    val busy = launching != null
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {},
-                actions = {
-                    if (!isController) {
-                        IconButton(onClick = onTakeControl) {
-                            Icon(
-                                Icons.Default.TouchApp,
-                                contentDescription = stringResource(R.string.take_control),
-                            )
-                        }
-                    }
-                    IconButton(onClick = onStats) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = stringResource(R.string.show_stats),
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { overflowOpen = true }) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.more_actions),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = overflowOpen,
-                            onDismissRequest = { overflowOpen = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.remote_disconnect)) },
-                                onClick = {
-                                    overflowOpen = false
-                                    onDisconnect()
-                                },
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { insets ->
-        Box(modifier = Modifier.fillMaxSize().padding(insets)) {
-            if (snapshot == null) {
-                LauncherLoading(problem = problem, onRetry = onRetry)
-            } else {
-                LauncherGrid(
-                    snapshot = snapshot,
-                    query = query,
-                    onQueryChange = { query = it },
-                    icons = icons,
-                    thumbnails = thumbnails,
-                    isController = isController,
-                    problem = problem,
-                    launching = launching,
-                    onOpenApp = { app ->
-                        if (isController && !busy) {
-                            onOpenApp(app.path, app.name)
-                        }
-                    },
-                    onShowWindow = { window ->
-                        if (isController && !busy) onShowWindow(window)
-                    },
-                    onWindowLongPress = { windowActions = it },
-                    onAppLongPress = onFetchDockMenu,
-                    onRetry = onRetry,
-                )
-            }
-        }
+    if (snapshot == null) {
+        LauncherLoading(problem = problem, onRetry = onRetry, modifier = modifier)
+        return
     }
-
-    if (launching != null) {
-        LaunchingOverlay(launching = launching)
-    }
-
-    windowActions?.let { window ->
-        WindowActionsSheet(
-            window = window,
-            onDismiss = { windowActions = null },
-            onOpen = {
-                windowActions = null
-                onShowWindow(window)
-            },
-            onClose = {
-                windowActions = null
-                onCloseWindow(window)
-            },
+    val filtered = remember(snapshot, query) { snapshot.filtered(query) }
+    val itemsEnabled = isController && !isBusy
+    when (stage) {
+        LauncherStage.Compact -> CompactLauncher(
+            filtered = filtered,
+            query = query,
+            cardHeight = cardHeight,
+            icons = icons,
+            thumbnails = thumbnails,
+            problem = problem,
+            enabled = itemsEnabled,
+            onOpenApp = { onOpenApp(it) },
+            onShowWindow = onShowWindow,
+            onWindowLongPress = onWindowLongPress,
+            onAppLongPress = onAppLongPress,
+            onRetry = onRetry,
+            modifier = modifier,
         )
-    }
 
-    dockMenu?.let { menu ->
-        DockMenuSheet(
-            menu = menu,
-            onPress = { item ->
-                onPressDockMenuItem(menu.path, item.path)
-                onDismissDockMenu()
-            },
-            onDismiss = onDismissDockMenu,
+        LauncherStage.Expanded -> ExpandedLauncher(
+            filtered = filtered,
+            query = query,
+            onQueryChange = onQueryChange,
+            hostName = hostName,
+            isController = isController,
+            cardHeight = cardHeight,
+            icons = icons,
+            thumbnails = thumbnails,
+            problem = problem,
+            enabled = itemsEnabled,
+            onOpenApp = onOpenApp,
+            onShowWindow = onShowWindow,
+            onWindowLongPress = onWindowLongPress,
+            onAppLongPress = onAppLongPress,
+            onRetry = onRetry,
+            onTakeControl = onTakeControl,
+            onStats = onStats,
+            onDisconnect = onDisconnect,
+            modifier = modifier,
         )
     }
 }
 
 @Composable
-private fun LauncherLoading(problem: LauncherProblem?, onRetry: () -> Unit) {
+private fun CompactLauncher(
+    filtered: LauncherSnapshot,
+    query: String,
+    cardHeight: Dp,
+    icons: Map<String, ByteArray>,
+    thumbnails: Map<Long, ByteArray>,
+    problem: LauncherProblem?,
+    enabled: Boolean,
+    onOpenApp: (LauncherAppInfo) -> Unit,
+    onShowWindow: (LauncherWindowInfo) -> Unit,
+    onWindowLongPress: (LauncherWindowInfo) -> Unit,
+    onAppLongPress: (String) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
+            ProblemBanner(problem = it, onRetry = onRetry)
+            Spacer(Modifier.height(6.dp))
+        }
+        SectionHeader(
+            title = stringResource(R.string.launcher_windows),
+            count = filtered.windows.size,
+        )
+        if (filtered.windows.isEmpty()) {
+            EmptyHint(stringResource(R.string.launcher_no_windows))
+        } else {
+            // The row takes whatever the sheet has left, up to the size the drawer was sized for,
+            // so a problem banner above it never pushes the Dock out of the sheet.
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                WindowStrip(
+                    windows = filtered.windows,
+                    rows = 1,
+                    cardHeight = minOf(maxHeight, cardHeight),
+                    icons = icons,
+                    thumbnails = thumbnails,
+                    enabled = enabled,
+                    onShowWindow = onShowWindow,
+                    onWindowLongPress = onWindowLongPress,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SectionHeader(title = stringResource(R.string.launcher_dock))
+        DockRow(
+            apps = filtered.dock,
+            icons = icons,
+            enabled = enabled,
+            onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
+            onLongClick = onAppLongPress,
+        )
+        if (filtered.windows.isEmpty() && query.isNotBlank()) {
+            EmptyHint(stringResource(R.string.launcher_no_matches))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ExpandedLauncher(
+    filtered: LauncherSnapshot,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    hostName: String,
+    isController: Boolean,
+    cardHeight: Dp,
+    icons: Map<String, ByteArray>,
+    thumbnails: Map<Long, ByteArray>,
+    problem: LauncherProblem?,
+    enabled: Boolean,
+    onOpenApp: (LauncherAppInfo) -> Unit,
+    onShowWindow: (LauncherWindowInfo) -> Unit,
+    onWindowLongPress: (LauncherWindowInfo) -> Unit,
+    onAppLongPress: (String) -> Unit,
+    onRetry: () -> Unit,
+    onTakeControl: () -> Unit,
+    onStats: () -> Unit,
+    onDisconnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(80.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            LauncherHeader(
+                hostName = hostName,
+                isController = isController,
+                onTakeControl = onTakeControl,
+                onStats = onStats,
+                onDisconnect = onDisconnect,
+            )
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                Icons.Default.Clear,
+                                contentDescription = stringResource(R.string.clear_search),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+            )
+        }
+
+        problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ProblemBanner(problem = it, onRetry = onRetry)
+            }
+        }
+
+        filtered.notice?.let {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                NoticeCard(notice = it)
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            SectionHeader(
+                title = stringResource(R.string.launcher_windows),
+                count = filtered.windows.size,
+            )
+        }
+        if (filtered.windows.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyHint(stringResource(R.string.launcher_no_windows))
+            }
+        } else {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                WindowStrip(
+                    windows = filtered.windows,
+                    rows = 2,
+                    cardHeight = cardHeight,
+                    icons = icons,
+                    thumbnails = thumbnails,
+                    enabled = enabled,
+                    onShowWindow = onShowWindow,
+                    onWindowLongPress = onWindowLongPress,
+                )
+            }
+        }
+
+        if (filtered.dock.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SectionHeader(title = stringResource(R.string.launcher_dock))
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                DockRow(
+                    apps = filtered.dock,
+                    icons = icons,
+                    enabled = enabled,
+                    onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
+                    onLongClick = onAppLongPress,
+                )
+            }
+        }
+
+        if (filtered.apps.isNotEmpty() || query.isBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SectionHeader(
+                    title = stringResource(R.string.launcher_all_apps),
+                    count = filtered.apps.size,
+                )
+            }
+            gridItems(filtered.apps, key = { it.path }) { app ->
+                AppTile(
+                    app = app,
+                    icon = icons[app.path],
+                    enabled = enabled,
+                    onClick = { onOpenApp(app) },
+                    onLongClick = { onAppLongPress(app.path) },
+                )
+            }
+        }
+
+        if (filtered.isEmpty && query.isNotBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyHint(stringResource(R.string.launcher_no_matches))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherHeader(
+    hostName: String,
+    isController: Boolean,
+    onTakeControl: () -> Unit,
+    onStats: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    var overflowOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = hostName,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (!isController) {
+            IconButton(onClick = onTakeControl) {
+                Icon(
+                    Icons.Default.TouchApp,
+                    contentDescription = stringResource(R.string.take_control),
+                )
+            }
+        }
+        IconButton(onClick = onStats) {
+            Icon(
+                Icons.Default.Info,
+                contentDescription = stringResource(R.string.show_stats),
+            )
+        }
+        Box {
+            IconButton(onClick = { overflowOpen = true }) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.more_actions),
+                )
+            }
+            DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.remote_disconnect)) },
+                    onClick = {
+                        overflowOpen = false
+                        onDisconnect()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherLoading(
+    problem: LauncherProblem?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Box(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = modifier.fillMaxSize().padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -262,145 +493,57 @@ private fun LauncherLoading(problem: LauncherProblem?, onRetry: () -> Unit) {
     }
 }
 
+/**
+ * The host's windows as a horizontally scrolling strip. With one row each card keeps its own
+ * aspect ratio and fills the available height; with two rows the windows are paired into columns
+ * whose width is the wider of the two cards. Window aspect comes from `LauncherWindowInfo.aspect`,
+ * so a portrait window stays a portrait area.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LauncherGrid(
-    snapshot: LauncherSnapshot,
-    query: String,
-    onQueryChange: (String) -> Unit,
+private fun WindowStrip(
+    windows: List<LauncherWindowInfo>,
+    rows: Int,
+    cardHeight: Dp,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
-    isController: Boolean,
-    problem: LauncherProblem?,
-    launching: Launching?,
-    onOpenApp: (LauncherAppInfo) -> Unit,
+    enabled: Boolean,
     onShowWindow: (LauncherWindowInfo) -> Unit,
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
-    onAppLongPress: (String) -> Unit,
-    onRetry: () -> Unit,
 ) {
-    val filtered = remember(snapshot, query) { snapshot.filtered(query) }
-    val itemsEnabled = isController && launching == null
-
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(80.dp),
-            modifier = Modifier.fillMaxSize().widthIn(max = 1100.dp),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(
-                                    Icons.Default.Clear,
-                                    contentDescription = stringResource(R.string.clear_search),
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(28.dp),
-                )
+    val gap = 8.dp
+    val stripHeight = if (rows == 1) cardHeight else cardHeight * 2 + gap
+    val columns = remember(windows, rows) {
+        if (rows == 1) windows.map { listOf(it) } else windows.chunked(2)
+    }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().height(stripHeight),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        contentPadding = PaddingValues(end = 4.dp),
+    ) {
+        rowItems(columns, key = { column -> column.first().id }) { column ->
+            val widest = column.maxOf { window ->
+                launcherCardWidth(cardHeight, window.aspect).value
             }
-
-            problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ProblemBanner(problem = it, onRetry = onRetry)
-                }
-            }
-
-            snapshot.notice?.let {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    NoticeCard(notice = it)
-                }
-            }
-
-            if (snapshot.windows.isNotEmpty() || query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeader(
-                        title = stringResource(R.string.launcher_windows),
-                        count = filtered.windows.size,
+            Column(
+                modifier = Modifier.width(widest.dp).fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                column.forEach { window ->
+                    val width = launcherCardWidth(cardHeight, window.aspect)
+                    WindowCard(
+                        window = window,
+                        thumbnail = thumbnails[window.id],
+                        icon = window.appPath?.let { icons[it] },
+                        enabled = enabled,
+                        onClick = { onShowWindow(window) },
+                        onLongClick = { onWindowLongPress(window) },
+                        modifier = Modifier
+                            .width(width)
+                            .height(cardHeight)
+                            .testTag("window-${window.id}"),
                     )
-                }
-                if (filtered.windows.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        EmptyHint(stringResource(R.string.launcher_no_windows))
-                    }
-                } else {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val gap = 8.dp
-                            val cardWidth = (maxWidth - gap * 3f) / 4f
-                            // Two fixed 100 dp rows plus the 8 dp gap between them.
-                            LazyHorizontalGrid(
-                                rows = GridCells.Fixed(2),
-                                modifier = Modifier.fillMaxWidth().height(208.dp),
-                                horizontalArrangement = Arrangement.spacedBy(gap),
-                                verticalArrangement = Arrangement.spacedBy(gap),
-                            ) {
-                                gridItems(filtered.windows, key = { it.id }) { window ->
-                                    WindowCard(
-                                        window = window,
-                                        thumbnail = thumbnails[window.id],
-                                        icon = window.appPath?.let { icons[it] },
-                                        enabled = itemsEnabled,
-                                        onClick = { onShowWindow(window) },
-                                        onLongClick = { onWindowLongPress(window) },
-                                        modifier = Modifier.width(cardWidth),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (filtered.dock.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeader(title = stringResource(R.string.launcher_dock))
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    DockRow(
-                        apps = filtered.dock,
-                        icons = icons,
-                        enabled = itemsEnabled,
-                        onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
-                        onLongClick = onAppLongPress,
-                    )
-                }
-            }
-
-            if (snapshot.apps.isNotEmpty() || query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeader(
-                        title = stringResource(R.string.launcher_all_apps),
-                        count = filtered.apps.size,
-                    )
-                }
-                gridItems(filtered.apps, key = { it.path }) { app ->
-                    AppTile(
-                        app = app,
-                        icon = icons[app.path],
-                        enabled = itemsEnabled,
-                        onClick = { onOpenApp(app) },
-                        onLongClick = { onAppLongPress(app.path) },
-                    )
-                }
-            }
-
-            if (filtered.isEmpty && query.isNotBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyHint(stringResource(R.string.launcher_no_matches))
                 }
             }
         }
@@ -410,7 +553,7 @@ private fun LauncherGrid(
 @Composable
 private fun SectionHeader(title: String, count: Int? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -445,13 +588,11 @@ private fun WindowCard(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = modifier
-            .fillMaxHeight()
-            .combinedClickable(
-                enabled = enabled,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
+        modifier = modifier.combinedClickable(
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -490,11 +631,7 @@ private fun WindowCard(
                         contentScale = ContentScale.Fit,
                     )
                 } else {
-                    AppAvatar(
-                        icon = icon,
-                        name = window.appName,
-                        size = 28.dp,
-                    )
+                    AppAvatar(icon = icon, name = window.appName, size = 28.dp)
                 }
             }
             Text(
@@ -700,8 +837,8 @@ private fun EmptyHint(text: String) {
 }
 
 @Composable
-private fun LaunchingOverlay(launching: Launching) {
-    val interaction = remember { MutableInteractionSource() }
+internal fun LaunchingOverlay(launching: Launching) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -741,7 +878,7 @@ private fun LaunchingOverlay(launching: Launching) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WindowActionsSheet(
+internal fun WindowActionsSheet(
     window: LauncherWindowInfo,
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
@@ -769,7 +906,7 @@ private fun WindowActionsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DockMenuSheet(
+internal fun DockMenuSheet(
     menu: DockMenuInfo,
     onPress: (MenuItemInfo) -> Unit,
     onDismiss: () -> Unit,
