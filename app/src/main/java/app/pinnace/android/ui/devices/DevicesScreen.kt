@@ -47,6 +47,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,15 +66,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
+import app.pinnace.android.ui.remote.pathLabel
 import app.pinnace.android.ui.remote.rememberBlobImage
 import app.pinnace.android.connection.Addresses
-import app.pinnace.android.connection.ConnectionDiagnostics
+import app.pinnace.android.connection.HostReachability
 import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostProfile
 import java.text.DateFormat
 import java.util.Date
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,30 +102,75 @@ fun DevicesScreen(
     var grid by remember { mutableStateOf(true) }
     var deleting by remember { mutableStateOf<HostProfile?>(null) }
     var pendingTest by remember { mutableStateOf<HostProfile?>(null) }
+    var statuses by remember { mutableStateOf<Map<String, HostReachability>>(emptyMap()) }
+    var statusTick by remember { mutableStateOf(0) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     fun runTest(profile: HostProfile) {
-        val address = profile.addresses.firstOrNull()
-        if (address == null) {
+        if (profile.addresses.isEmpty()) {
             scope.launch { snackbar.showSnackbar(resources.getString(R.string.test_no_address)) }
             return
         }
         scope.launch {
-            val text = when (val probe = ConnectionDiagnostics.probeTcp(address)) {
-                is ConnectionDiagnostics.Probe.Reachable ->
-                    resources.getString(R.string.test_reachable, Addresses.display(address), probe.millis)
+            val text = when (val probe = container.probe.probe(profile)) {
+                is HostReachability.Online -> resources.getString(
+                    R.string.test_online,
+                    probe.kind?.let(::pathLabel) ?: resources.getString(R.string.status_online),
+                    probe.millis,
+                )
 
-                is ConnectionDiagnostics.Probe.Refused ->
-                    resources.getString(R.string.test_refused, Addresses.display(address))
+                is HostReachability.Reachable -> resources.getString(
+                    R.string.test_reachable_unpaired,
+                    Addresses.display(profile.addresses.first()),
+                    probe.millis,
+                )
 
-                is ConnectionDiagnostics.Probe.TimedOut ->
-                    resources.getString(R.string.test_timeout, Addresses.display(address))
+                HostReachability.IdentityChanged ->
+                    resources.getString(R.string.test_identity_changed)
 
-                is ConnectionDiagnostics.Probe.Failed ->
-                    resources.getString(R.string.test_failed, Addresses.display(address), probe.detail)
+                HostReachability.Unreachable ->
+                    resources.getString(R.string.test_unreachable)
+
+                is HostReachability.Failed ->
+                    resources.getString(R.string.test_probe_failed, probe.detail)
+
+                HostReachability.Checking, HostReachability.Unknown ->
+                    resources.getString(R.string.test_probe_failed, "unexpected state")
             }
             snackbar.showSnackbar(text)
         }
+    }
+
+    // Only foreground visits probe, as the whitepaper requires: on entry and on every resume
+    // (including returning from a session), never in the background.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) statusTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(hosts, statusTick) {
+        if (hosts.isEmpty()) {
+            statuses = emptyMap()
+            return@LaunchedEffect
+        }
+        if (!LocalNetworkPermission.isGranted(context)) {
+            statuses = hosts.associate { it.id to HostReachability.Unknown }
+            return@LaunchedEffect
+        }
+        statuses = hosts.associate { it.id to HostReachability.Checking }
+        val results = coroutineScope {
+            hosts.map { profile ->
+                async {
+                    profile.id to withTimeoutOrNull(5_000) {
+                        container.probe.probe(profile)
+                    }
+                }
+            }.awaitAll()
+        }
+        statuses = results.mapNotNull { (id, result) -> result?.let { id to it } }.toMap()
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -188,6 +243,7 @@ fun DevicesScreen(
                     HostCard(
                         profile = profile,
                         preview = previews[profile.id],
+                        status = statuses[profile.id],
                         grid = true,
                         onClick = { onOpen(profile.id) },
                         onEdit = { onEdit(profile.id) },
@@ -208,6 +264,7 @@ fun DevicesScreen(
                     HostCard(
                         profile = profile,
                         preview = previews[profile.id],
+                        status = statuses[profile.id],
                         grid = false,
                         onClick = { onOpen(profile.id) },
                         onEdit = { onEdit(profile.id) },
@@ -300,6 +357,7 @@ private fun HostPreview(bytes: ByteArray?, modifier: Modifier = Modifier) {
 private fun HostCard(
     profile: HostProfile,
     preview: ByteArray?,
+    status: HostReachability?,
     grid: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
@@ -380,6 +438,7 @@ private fun HostCard(
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
+            ReachabilityRow(status)
             profile.lastSeenEpochMs?.let { seen ->
                 Text(
                     text = stringResource(
@@ -391,5 +450,62 @@ private fun HostCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ReachabilityRow(status: HostReachability?) {
+    val text: String
+    val color: androidx.compose.ui.graphics.Color
+    when (status) {
+        null, HostReachability.Unknown -> {
+            text = stringResource(R.string.status_unknown)
+            color = MaterialTheme.colorScheme.outline
+        }
+
+        HostReachability.Checking -> {
+            text = stringResource(R.string.status_checking)
+            color = MaterialTheme.colorScheme.outline
+        }
+
+        is HostReachability.Online -> {
+            text = status.kind?.let {
+                stringResource(R.string.status_online_via, pathLabel(it), status.millis)
+            } ?: stringResource(R.string.status_online)
+            color = MaterialTheme.colorScheme.primary
+        }
+
+        is HostReachability.Reachable -> {
+            text = stringResource(R.string.status_reachable, status.millis)
+            color = MaterialTheme.colorScheme.primary
+        }
+
+        HostReachability.Unreachable -> {
+            text = stringResource(R.string.status_offline)
+            color = MaterialTheme.colorScheme.error
+        }
+
+        HostReachability.IdentityChanged -> {
+            text = stringResource(R.string.status_identity_changed)
+            color = MaterialTheme.colorScheme.error
+        }
+
+        is HostReachability.Failed -> {
+            text = stringResource(R.string.status_check_failed)
+            color = MaterialTheme.colorScheme.error
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(color, CircleShape),
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

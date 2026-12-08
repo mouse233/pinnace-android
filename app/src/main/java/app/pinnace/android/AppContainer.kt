@@ -4,6 +4,7 @@ import android.content.Context
 import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
+import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.SettingsRepository
 import app.pinnace.android.session.HostConnector
@@ -16,4 +17,5 @@ class AppContainer(context: Context) {
     val previews = PreviewCache()
     val credentials = CredentialStore(context)
     val connector = HostConnector(identityStorage = identity, hosts = hosts)
+    val probe = HostProbe(identityStorage = identity)
 }
