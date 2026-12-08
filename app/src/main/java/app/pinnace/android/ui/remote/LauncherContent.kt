@@ -1,5 +1,6 @@
 package app.pinnace.android.ui.remote
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -677,9 +678,12 @@ private fun DockRow(
     onClick: (LauncherDockInfo) -> Unit,
     onLongClick: (String) -> Unit,
 ) {
+    // One step further from the sheet's surface, plus a hairline, so the Dock reads as its own
+    // tray instead of blending into the launcher behind it.
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
