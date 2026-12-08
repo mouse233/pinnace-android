@@ -148,14 +148,42 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
         AuthenticationFailure.DENIED -> stringResource(R.string.failure_denied)
     }
 
-    is SessionFailure.HostFailed -> when (failure.failure) {
-        Failure.ScreenRecording, Failure.AudioRecording ->
-            stringResource(R.string.failure_screen_recording)
-
-        Failure.UnsupportedCodecs -> stringResource(R.string.failure_codecs)
-        else -> stringResource(R.string.failure_unknown, failure.failure.toString())
-    }
+    is SessionFailure.HostFailed -> failureText(failure.failure)
 
     is SessionFailure.VideoUnavailable -> stringResource(R.string.failure_video, failure.detail)
     is SessionFailure.Unknown -> stringResource(R.string.failure_unknown, failure.detail)
+}
+
+/**
+ * The host's own reason, worded so the person can act on it. Every protocol `Failure` case has a
+ * message; `Other` keeps the Mac's or a plugin's wording.
+ */
+@Composable
+fun failureText(failure: Failure): String = when (failure) {
+    Failure.Accessibility -> stringResource(R.string.failure_accessibility)
+    Failure.ScreenRecording, Failure.AudioRecording ->
+        stringResource(R.string.failure_screen_recording)
+
+    Failure.VirtualDisplay -> stringResource(R.string.failure_virtual_display)
+    Failure.UnsupportedCodecs -> stringResource(R.string.failure_codecs)
+    Failure.ScreenLocked -> stringResource(R.string.failure_screen_locked)
+    Failure.NoMenuBar -> stringResource(R.string.failure_no_menu_bar)
+    Failure.Changed -> stringResource(R.string.failure_changed)
+    Failure.NotInDock -> stringResource(R.string.failure_not_in_dock)
+    Failure.NotResponding -> stringResource(R.string.failure_not_responding)
+    Failure.NoWindow -> stringResource(R.string.failure_no_window)
+    Failure.WindowGone -> stringResource(R.string.failure_window_gone)
+    Failure.WindowUnreachable -> stringResource(R.string.failure_window_unreachable)
+    Failure.CannotMove -> stringResource(R.string.failure_cannot_move)
+    Failure.NoCloseButton -> stringResource(R.string.failure_no_close_button)
+    Failure.StillOpen -> stringResource(R.string.failure_still_open)
+    is Failure.OpenFailed -> stringResource(R.string.failure_open_failed, failure.detail)
+    is Failure.UnknownProvider ->
+        stringResource(R.string.failure_unknown_provider, failure.provider)
+
+    Failure.ThreadNotFound -> stringResource(R.string.failure_thread_not_found)
+    is Failure.AppNotInstalled ->
+        stringResource(R.string.failure_app_not_installed, failure.app)
+
+    is Failure.Other -> stringResource(R.string.failure_unknown, failure.detail)
 }

@@ -83,6 +83,23 @@
     <string name="failure_codecs">Mac 与此设备没有共同的视频和音频编解码器。</string>
     <string name="failure_video">视频无法启动：%1$s</string>
     <string name="failure_unknown">出现问题：%1$s</string>
+    <string name="failure_accessibility">Mac 尚未授予 PinnaceHost 辅助功能权限。请在系统设置 → 隐私与安全性 → 辅助功能中允许。</string>
+    <string name="failure_virtual_display">Mac 无法为此会话创建显示器。请断开后重试。</string>
+    <string name="failure_screen_locked">Mac 屏幕已锁定，且无法解锁。</string>
+    <string name="failure_no_menu_bar">Mac 上最前面的应用没有菜单栏。</string>
+    <string name="failure_changed">该项目在 Mac 上已发生变化，请重新打开菜单。</string>
+    <string name="failure_not_in_dock">该应用在 Mac 的 Dock 中没有图标。</string>
+    <string name="failure_not_responding">Mac 上的该应用没有响应。</string>
+    <string name="failure_no_window">该应用没有可显示的窗口。</string>
+    <string name="failure_window_gone">该窗口已在 Mac 上关闭。</string>
+    <string name="failure_window_unreachable">该窗口位于 Mac 无法切换到的空间。</string>
+    <string name="failure_cannot_move">该窗口无法移动到当前显示器。</string>
+    <string name="failure_no_close_button">该窗口没有关闭按钮。</string>
+    <string name="failure_still_open">窗口仍未关闭，可能是 Mac 正在询问是否保存更改。</string>
+    <string name="failure_open_failed">Mac 无法打开该应用：%1$s</string>
+    <string name="failure_unknown_provider">Mac 上没有名为 %1$s 的插件。</string>
+    <string name="failure_thread_not_found">该会话已不在 Mac 上。</string>
+    <string name="failure_app_not_installed">Mac 上没有安装 %1$s。</string>
     <string name="retry">重试</string>
 
     <string name="remote_starting">正在启动会话…</string>

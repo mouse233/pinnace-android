@@ -83,6 +83,23 @@
     <string name="failure_codecs">The Mac and this device share no video and audio codecs.</string>
     <string name="failure_video">Video could not start: %1$s</string>
     <string name="failure_unknown">Something went wrong: %1$s</string>
+    <string name="failure_accessibility">The Mac has not given PinnaceHost Accessibility permission. Allow it in System Settings → Privacy &amp; Security → Accessibility.</string>
+    <string name="failure_virtual_display">The Mac could not create a display for this session. Disconnect and try again.</string>
+    <string name="failure_screen_locked">The Mac’s screen is locked and could not be unlocked.</string>
+    <string name="failure_no_menu_bar">The frontmost app on the Mac has no menu bar.</string>
+    <string name="failure_changed">That item changed on the Mac. Open the menu again.</string>
+    <string name="failure_not_in_dock">That app has no tile in the Mac’s Dock.</string>
+    <string name="failure_not_responding">That app on the Mac is not responding.</string>
+    <string name="failure_no_window">That app has no window to show.</string>
+    <string name="failure_window_gone">That window closed on the Mac.</string>
+    <string name="failure_window_unreachable">That window is on a Space the Mac could not switch to.</string>
+    <string name="failure_cannot_move">That window cannot be moved to this display.</string>
+    <string name="failure_no_close_button">That window has no close button.</string>
+    <string name="failure_still_open">The window is still open, perhaps because the Mac is asking whether to save changes.</string>
+    <string name="failure_open_failed">The Mac could not open that app: %1$s</string>
+    <string name="failure_unknown_provider">The Mac has no plugin named %1$s.</string>
+    <string name="failure_thread_not_found">That conversation is no longer on the Mac.</string>
+    <string name="failure_app_not_installed">The Mac does not have %1$s installed.</string>
     <string name="retry">Retry</string>
 
     <string name="remote_starting">Starting the session…</string>
