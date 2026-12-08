@@ -109,6 +109,14 @@ class RemoteSession(
     /** The host's screen as a JPEG from `fetchPreview`, kept only in memory. */
     val preview: StateFlow<ByteArray?> = previewFlow.asStateFlow()
 
+    private val showsWindowFlow = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * Whether the operating session's display currently shows a window, as `controller` reports it
+     * for this session. Nil until the host says.
+     */
+    val showsWindow: StateFlow<Boolean?> = showsWindowFlow.asStateFlow()
+
     private val closeButtonFlow = MutableStateFlow<WireRect?>(null)
 
     /** Where the active window's traffic-light cluster is, in fractions of the display. */
@@ -828,6 +836,7 @@ class RemoteSession(
             is ControlResponse.Quality -> qualityFlow.value = response.v1
             is ControlResponse.Controller -> {
                 controllerFlow.value = response.controller
+                showsWindowFlow.value = response.showsWindow
                 val operates = response.controller == Controller.You
                 isControllerFlow.value = operates
                 input.enabled = operates
