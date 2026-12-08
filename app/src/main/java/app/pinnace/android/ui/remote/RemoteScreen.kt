@@ -118,6 +118,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.pinnace.android.R
 import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
+import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.security.BiometricGate
@@ -190,6 +191,8 @@ fun RemoteScreen(
     previews: PreviewCache,
     credentials: CredentialStore,
     onLeave: () -> Unit,
+    /** How large a logical desktop this session asks the host for. */
+    desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
     pip: PipController? = null,
     /** Rebuilds the connection after a transport failure; nil disables reconnection. */
     reconnect: (suspend () -> ConnectedHost)? = null,
@@ -224,7 +227,7 @@ fun RemoteScreen(
             connected = connected,
             scope = scope,
             // The host's stage is measured in points; the phone measures in pixels.
-            display = viewportOf(initialWidth, initialHeight, density.density),
+            display = viewportOf(initialWidth, initialHeight, density.density, desktopSize),
             audioEnabled = connected.audioEnabled &&
                 HostFeature.AUDIO in connected.host.features,
             initialMaxBitrate = limits.maxBitrateBps,
@@ -592,7 +595,9 @@ fun RemoteScreen(
                 delay(VIEWPORT_SETTLE_MS)
                 val size = latestViewport.value ?: return@LaunchedEffect
                 if (currentInPip.value || currentKeyboard.value) return@LaunchedEffect
-                session.resizeDisplay(viewportOf(size.width, size.height, density.density))
+                session.resizeDisplay(
+                    viewportOf(size.width, size.height, density.density, desktopSize),
+                )
             }
             Column(
                 modifier = Modifier

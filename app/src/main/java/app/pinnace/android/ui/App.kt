@@ -170,6 +170,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     previews = container.previews,
                                     credentials = container.credentials,
                                     onLeave = { navigator.goBack() },
+                                    desktopSize = settings.desktopSize,
                                     pip = pip,
                                     reconnect = reconnect,
                                 )
