@@ -309,7 +309,7 @@ class LauncherContentTest {
         // Dragging down walks back: expanded → lower detent → closed. The first drag starts on
         // the window strip, above the app grid, which would otherwise scroll instead.
         compose.onNodeWithTag("launcher-drawer").performTouchInput {
-            swipeDown(startY = height * 0.10f, endY = height * 0.40f)
+            swipeDown(startY = height * 0.10f, endY = height * 0.27f)
         }
         val lowerDrawer = compose.onNodeWithTag("launcher-drawer").getUnclippedBoundsInRoot()
         val lowerCard = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()

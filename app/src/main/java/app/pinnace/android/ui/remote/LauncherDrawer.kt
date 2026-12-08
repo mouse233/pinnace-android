@@ -461,7 +461,7 @@ private val BAR_SIDE_INSET = 12.dp
 private val SHEET_CORNER = 28.dp
 
 /** How much of the open launcher the lower detent reveals. */
-private const val LOWER_DETENT_FRACTION = 0.60f
+private const val LOWER_DETENT_FRACTION = 0.80f
 
 /** The bar's height before the caller has measured it; its real height replaces this. */
 internal val BAR_REST_HEIGHT = BAR_HANDLE_HEIGHT + 44.dp
