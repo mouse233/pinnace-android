@@ -212,7 +212,10 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
   denial UI and app-settings path are implemented and the prompt was verified on an API 37
   emulator. Whether the OS actually blocks the Rust core's LAN sockets without the grant, and
   whether a real host is reachable with it, is not tested.
-- Keystore lifecycle and identity restore/rotation — not yet implemented.
+- Keystore lifecycle and identity restore/rotation — the Keystore re-wrap and reset paths are
+  implemented, and the identity can be sealed under a passphrase and restored on another install
+  (`IdentityArchiveTest`). None of it has been exercised on a device whose Keystore entry was
+  actually lost.
 - 30-minute session stability, memory, thermals and end-to-end latency — not yet measured.
 
 ## 8. Verification commands used
