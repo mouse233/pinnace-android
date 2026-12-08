@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -235,6 +236,7 @@ class LauncherContentTest {
                     onTakeControl = {},
                     onStats = {},
                     onDisconnect = {},
+                    onOpen = { open = true },
                     onDismiss = {
                         open = false
                         dismissed = true
@@ -261,6 +263,14 @@ class LauncherContentTest {
         }
         compose.onNodeWithText("Windows").assertDoesNotExist()
         assertTrue(dismissed)
+
+        // A light swipe up from the closed bar reaches the compact stage, not the whole launcher.
+        compose.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.90f, endY = height * 0.75f)
+        }
+        compose.onNodeWithText("Windows").assertIsDisplayed()
+        compose.onNodeWithText("Dock").assertIsDisplayed()
+        compose.onNodeWithText("All apps").assertDoesNotExist()
     }
 
     private fun window(id: Long, title: String, aspect: Float) = LauncherWindowInfo(
