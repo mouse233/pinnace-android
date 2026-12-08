@@ -1666,6 +1666,10 @@ private fun MoreMenu(
         modifier = Modifier
             .widthIn(min = 300.dp, max = 360.dp)
             .testTag("more-menu"),
+        // Material's menu token is extraSmall (4 dp), which looks square beside this app's
+        // 16-32 dp cards and sheets. Keep the official component and transition, but use the
+        // theme's large shape so the menu belongs to the same surface family.
+        shape = MaterialTheme.shapes.large,
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                 tiles.chunked(3).forEach { row ->
