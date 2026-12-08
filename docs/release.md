@@ -43,7 +43,7 @@ paths:
 6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
 
 Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
-host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 53/53. A green CI run proves the repeatable build,
+host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 59/59. A green CI run proves the repeatable build,
 JVM tests, lint and APK packaging, not host interoperability.
 
 ### Clean checkout
@@ -105,6 +105,7 @@ today).
 | Display resize / aspect fit | Implemented, **Not tested** | `ResizeDisplay` is sent for the viewport (safe area above the bar) and on rotation; `fitAspect` is unit-tested. No host acknowledged a resize or streamed at the new size. |
 | Preview, bitrate, unlock, close control | Implemented, **Not tested** | `FetchPreview`/`Blob.Preview` (in-memory cache and starting overlay), `SetMaxBitrate` presets, `Unlock` with the platform biometric prompt and optional Keystore-encrypted password, and the two-step `CloseButton` control. `CloseControlTest` (8) covers the rectangle mapping and `PreviewCacheTest` (5) the memory-only cache. No host sent any of these messages yet. |
 | Rotation / Surface rebuild | Implemented, **Not tested** | `configChanges` keeps the activity alive; `RemoteSession.updateSurface` rebuilds the decoder and forces a keyframe, but no host stream exercised it. |
+| Picture-in-picture | Implemented, **Not tested** | `MainActivity` enables automatic PiP entry with a source-rect hint and aspect ratio while a display streams; the system animates the home gesture into the window, input is off and the viewport is held. `PipTest` (6) covers aspect capping. No device ran a live session into PiP. |
 | Controller ownership, IME positioning, network recovery (M9) | Implemented, **Not tested** | `Controller.Other`/`Controller.Nobody` show a banner with take-control; `textInputFocus`/`textInputMoved` place the IME row and caret, with `ImePlacementTest` (8) covering the pure placement; a debounced `ConnectivityManager` callback calls `PathGroup.networkChanged`. No host sent these states during a real session. |
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
 | TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |
@@ -121,8 +122,8 @@ today).
   The client advertises only decoders it can use: HEVC/H.264 video and AAC-ELD audio.
 - Direct IP only. No discovery, Tailscale, WireGuard, relay, ICE or accounts. The `RouteProvider`
   seam exists but has one implementation.
-- Single foreground session. Android backgrounding is left to the OS; there is no background
-  service or persistent notification.
+- Single session. A streaming display can continue in a native PiP window, but there is no
+  background service or persistent notification; leaving without PiP is left to the OS.
 - The remote screen requests the safe viewport size and sends `resizeDisplay` when it changes
   (rotation, entering/leaving the remote view); the IME does not trigger a resize. Whether the
   pinned host applies every requested size promptly is **Not tested**.

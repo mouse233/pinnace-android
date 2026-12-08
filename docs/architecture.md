@@ -244,6 +244,24 @@ The five MVP gaps recorded in [protocol-usage-audit.md](protocol-usage-audit.md)
   `CaretIndicator` draws the insertion point on the picture. The pure logic is covered by
   `ImePlacementTest` (8 tests).
 
+## Picture-in-picture
+
+The remote screen continues in a native PiP window when the person swipes home, with the system's
+own transition rather than a client animation.
+
+- `MainActivity` declares `supportsPictureInPicture` and implements `PipController`; its PiP
+  params enable `autoEnter` and `seamlessResize` (API 31 is the minimum), and carry a source-rect
+  hint for the visible picture plus its aspect ratio (capped to 1:2.39–2.39:1 by `pipAspect`).
+- `RemoteScreen` enables auto-enter only while a display streams, the launcher is not showing and
+  the Mac is not locked. The source rect is refreshed as the picture moves, so the enter animation
+  grows out of the video rather than the whole window.
+- In the PiP window the bottom bar, sheets, IME row, caret, close control and ownership banner are
+  hidden and pointer/key input is off: the window is for watching, and a stray tap should not
+  click into the Mac. Back belongs to the system, which closes the window.
+- The composition is not recreated, so the same `SurfaceView` keeps decoding. Viewport reports
+  wait for the window to settle and are skipped while in PiP, so the Mac's display keeps its
+  resolution; leaving PiP re-reports the full viewport.
+
 ## Planned module split
 
 The whitepaper's `core/session`, `core/connection`, `core/media`, `core/input`, `core/data` become
