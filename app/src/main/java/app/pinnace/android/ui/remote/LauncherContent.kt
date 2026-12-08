@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,9 +95,10 @@ private const val MaxWindowAspect = 2.2f
 
 /**
  * The height of one window card. It is derived from the drawer's width so the cards keep a
- * readable size from a small phone to a tablet: roughly a third of the width, never under 148 dp.
+ * readable size from a small phone to a tablet: roughly a third of the width, never under 128 dp.
+ * The cards sit beside their captions, so this stays the picture's own height.
  */
-internal fun launcherCardHeight(width: Dp): Dp = (width * 0.34f).coerceIn(148.dp, 220.dp)
+internal fun launcherCardHeight(width: Dp): Dp = (width * 0.30f).coerceIn(128.dp, 190.dp)
 
 /**
  * The width of a window card whose height is [cardHeight]. The host gives each window its own
@@ -113,17 +114,22 @@ internal fun launcherCardWidth(cardHeight: Dp, aspect: Float?): Dp {
 internal data class LauncherCardSize(val width: Dp, val height: Dp)
 
 /**
- * Packs the windows into columns of [rows] cards, filling each column top to bottom in list
- * order. More windows add another column to the right, so the strip grows sideways and scrolls
- * horizontally instead of turning into a taller and taller block.
+ * Splits the windows into up to [rows] rows of roughly equal length, in list order. Each row is
+ * laid out on its own, so a narrow card in one row never reserves space for a wide card above or
+ * below it: only the gap between neighbours inside a row is fixed.
  */
-internal fun windowColumns(
+internal fun windowRows(
     windows: List<LauncherWindowInfo>,
     rows: Int,
-): List<List<LauncherWindowInfo>> = windows.chunked(rows.coerceAtLeast(1))
+): List<List<LauncherWindowInfo>> {
+    if (windows.isEmpty()) return emptyList()
+    val count = rows.coerceAtLeast(1)
+    val perRow = (windows.size + count - 1) / count
+    return windows.chunked(perRow)
+}
 
 /** The app name and window title under each preview, outside the card's frame. */
-internal val WINDOW_CAPTION_HEIGHT = 40.dp
+internal val WINDOW_CAPTION_HEIGHT = 36.dp
 
 /** Height of the compact drawer's content, without the drag handle or the navigation bar. */
 internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
@@ -513,10 +519,10 @@ private fun LauncherLoading(
 }
 
 /**
- * The host's windows as a horizontally scrolling strip. The windows fill each column top to
- * bottom and further windows add another column to the right, so the strip grows sideways rather
- * than taller: one row in the compact stage, two in the expanded one. Every card keeps its
- * window's own width at [cardHeight], so a wide window stays wide and a portrait one narrow.
+ * The host's windows as a horizontally scrolling strip: one row in the compact stage, up to two
+ * in the expanded one. Every card keeps its window's own width at [cardHeight], so a wide window
+ * stays wide and a portrait one narrow. Rows are independent — only the gap between neighbours
+ * inside a row is fixed — so cards never line up in strict columns.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -531,44 +537,42 @@ private fun WindowStrip(
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
 ) {
     val gap = 8.dp
-    val columns = remember(windows, rows) { windowColumns(windows, rows) }
+    val rowsOfWindows = remember(windows, rows) { windowRows(windows, rows) }
     val sizes = remember(windows, cardHeight) {
         windows.associate {
             it.id to LauncherCardSize(launcherCardWidth(cardHeight, it.aspect), cardHeight)
         }
     }
-    val stripHeight = remember(columns, cardHeight, gap) {
+    val stripHeight = remember(rowsOfWindows, cardHeight, gap) {
         // Only as many rows as the windows actually fill, so two windows don't leave an empty
         // second row in the expanded stage.
-        val usedRows = columns.maxOfOrNull { it.size } ?: 1
-        cardHeight * usedRows + WINDOW_CAPTION_HEIGHT * usedRows + gap * (usedRows - 1)
+        val usedRows = rowsOfWindows.size.coerceAtLeast(1)
+        (cardHeight + WINDOW_CAPTION_HEIGHT) * usedRows + gap * (usedRows - 1)
     }
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().height(stripHeight),
-        horizontalArrangement = Arrangement.spacedBy(gap),
-        contentPadding = PaddingValues(end = 4.dp),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(stripHeight)
+            .horizontalScroll(rememberScrollState()),
     ) {
-        rowItems(columns, key = { column -> column.first().id }) { column ->
-            val widest = column.maxOf { window -> sizes.getValue(window.id).width }
-            Column(
-                modifier = Modifier.width(widest).fillMaxHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                column.forEach { window ->
-                    val size = sizes.getValue(window.id)
-                    WindowCard(
-                        window = window,
-                        size = size,
-                        thumbnail = thumbnails[window.id],
-                        icon = window.appPath?.let { icons[it] },
-                        enabled = enabled,
-                        onClick = { onShowWindow(window) },
-                        onLongClick = { onWindowLongPress(window) },
-                        modifier = Modifier
-                            .width(size.width)
-                            .testTag("window-${window.id}"),
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            rowsOfWindows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { window ->
+                        val size = sizes.getValue(window.id)
+                        WindowCard(
+                            window = window,
+                            size = size,
+                            thumbnail = thumbnails[window.id],
+                            icon = window.appPath?.let { icons[it] },
+                            enabled = enabled,
+                            onClick = { onShowWindow(window) },
+                            onLongClick = { onWindowLongPress(window) },
+                            modifier = Modifier
+                                .width(size.width)
+                                .testTag("window-${window.id}"),
+                        )
+                    }
                 }
             }
         }
