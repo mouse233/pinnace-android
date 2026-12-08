@@ -23,17 +23,19 @@ Google navigation and motion model:
    restored. `PinnaceNavigator` keeps it in snapshot state for as long as the Remote entry is
    composed, and drops it in `onDispose`, after the pop transition. A restored Remote key with no
    host falls back to the device list.
-3. `PinnaceTheme` installs `MotionScheme.expressive()`. Every navigation spec is derived from
-   `MaterialTheme.motionScheme`; no duration, easing, stiffness or damping is declared locally.
-   Compose applies the system animator-scale setting to these specs, including “remove
-   animations”.
-4. `PinnaceNavigationTransitions` is the only place navigation motion is defined:
-   - deeper/shallower destinations use the Material 3 horizontal shared axis with a 20% slide;
-   - peers use fade through;
-   - the slide axis is mirrored in right-to-left locales (`LocalLayoutDirection`), because
-     Compose's horizontal slide offsets are absolute;
-   - `predictivePopTransitionSpec` returns the same backward transform, and `NavDisplay` drives
-     it from the gesture and handles cancel/commit;
+3. `PinnaceTheme` retains `MotionScheme.expressive()` as the global motion scheme for components.
+   Navigation motion does not read `MaterialTheme.motionScheme`: the official navigation presets
+   below carry Google's own Material 3 specs, and this app declares no duration, easing, spring
+   stiffness, damping ratio, slide distance or scale locally.
+4. `PinnaceNavigationTransitions` only selects a preset by visual depth; it defines no animation:
+   - moving to a deeper level uses
+     `HorizontalSharedAxisNavigationTransitions.forwardTransform()`;
+   - moving back uses `HorizontalSharedAxisNavigationTransitions.backwardTransform()`;
+   - destinations on the same level use `FadeThroughNavigationTransitions.transform()`;
+   - `predictivePopTransitionSpec` is not overridden. Material 3's gesture phase returns a
+     `MutableContentTransform`, which NavDisplay 1.2.2 cannot consume, so NavDisplay keeps its own
+     official default predictive-back transform for gesture progress, cancel and commit
+     (b/561731740);
    - `NavDisplay` runs inside `SharedTransitionLayout`, so shared transitions between scenes are
      available to entry content through `LocalNavAnimatedContentScope`.
 5. `rememberSaveableStateHolderNavEntryDecorator` and
@@ -41,23 +43,27 @@ Google navigation and motion model:
    ViewModel store. `dropUnlessResumed` guards toolbar navigation, and `PinnaceNavigator` rejects
    duplicate pushes from rapid taps.
 
-### Why not the Material 3 navigation-transition objects yet
+### Dependency choice
 
-`HorizontalSharedAxisNavigationTransitions` and `FadeThroughNavigationTransitions` were added in
-**material3 1.6.0-alpha02** (2026-12-02). They are preview-only, and their gesture phase returns
-`MutableContentTransform`, which NavDisplay 1.2.2 cannot consume. Google's own sample still carries
-`TODO(b/561731740): Replace this manual navigation setup with NavDisplay once it adopts
-MutableContentTransform`. Adopting them today would mean replacing NavDisplay's predictive-back
-handling with hand-written `DeferredAnimatedContent`, i.e. leaving the required navigation
-architecture to use a preview API. Revisit when material3 1.6 is stable **and** NavDisplay accepts
-`MutableContentTransform`; at that point the transforms can replace the bodies of
-`PinnaceNavigationTransitions` without touching screens or routes.
+The navigation presets ship in **material3 1.6.0-alpha02**. Using an alpha artifact is accepted
+for navigation motion: the alternative is hand-copying Google's presets or hand-composing slide,
+fade and scale effects, which is exactly what this decision rejects. The Compose BOM
+(2026.12.00) stays in place for the rest of the stack; only material3 is overridden in the version
+catalog. Material 3's own POM requires Compose `1.14.0-alpha02`, so Gradle resolves those
+foundation/ui/animation/runtime artifacts to that compatible version while every other Compose
+artifact keeps its BOM version. Navigation 3 stays on the stable 1.2.2.
 
 ## Consequences
 
-- The dependency set stays on stable releases: Compose BOM 2026.12.00, material3 1.5.0,
-  navigation3 1.2.2, lifecycle 2.11.1.
+- Dependencies: Compose BOM 2026.12.00, material3 1.6.0-alpha02 (explicit override),
+  navigation3 1.2.2, lifecycle 2.11.1. Compose foundation/ui/animation/runtime resolve to the
+  `1.14.0-alpha02` that material3 requires.
+- No navigation animation code, constants or easing curves exist in this repository. The
+  navigation layer chooses a Google preset from entry depth metadata and nothing else.
 - Adding a destination means adding a `Route` subtype, an entry with its depth metadata, and a
   `PinnaceNavigator` action. It never means writing animation code in the screen.
 - The Remote screen keeps its own `BackHandler` for local layers (IME, sheets, window → launcher);
-  when it finally leaves, the back stack pop animates through the same shared-axis transition.
+  when it finally leaves, the back stack pop animates through the official backward transform.
+- Revisit the explicit material3 override when a stable material3 release exposes the same
+  navigation presets; removing the override restores the BOM's material3 version without touching
+  screens or routes.

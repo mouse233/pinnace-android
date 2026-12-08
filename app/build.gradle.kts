@@ -81,6 +81,12 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 
+    // AGP's consistent resolution copies the app runtime version into androidTest. Compose
+    // 1.14's ui-test needs concurrent-futures 1.2.0, so align both classpaths here.
+    constraints {
+        implementation(libs.androidx.concurrent.futures)
+    }
+
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(platform(libs.androidx.compose.bom))

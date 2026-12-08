@@ -119,8 +119,10 @@ Rules enforced from the start:
 
 - Navigation is one activity with Navigation 3 `NavDisplay` and a serializable sealed `Route` back
   stack. `PinnaceNavigator` owns the non-saveable live session; `PinnaceNavigationTransitions`
-  owns every transition and derives its specs from `MotionScheme.expressive()`. Predictive back
-  progress, cancel and commit are handled by `NavDisplay`. See ADR 0004.
+  selects the official Material 3 presets (`HorizontalSharedAxisNavigationTransitions` forward and
+  backward, `FadeThroughNavigationTransitions` for peers) from entry depth metadata and defines no
+  animation itself. Predictive back uses NavDisplay's official default because Material 3's
+  `MutableContentTransform` gesture phase is not consumable by NavDisplay 1.2.2. See ADR 0004.
 - Devices: adaptive grid or list, pairing/last-seen status, per-host overflow (edit, TCP test,
   delete), empty state, FAB. Add/edit validates strict IPv4/IPv6 and port, supports several
   addresses, tests the first one, and can forget the saved host key. The same `EditHostScreen`

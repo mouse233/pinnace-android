@@ -54,8 +54,8 @@ Verified on 2026-12-07 (M10/M11 unit tests on 2026-12-08):
 - `pinnace-ffi` cross-compiled for `arm64-v8a` and `x86_64` with NDK r30; every `.so` is 16 KB
   aligned.
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
-- Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
-  API 37.1; `lintDebug` passes.
+- Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 (Material 3
+  overridden to 1.6.0-alpha02) against API 37.2; `lintDebug` passes.
 - Unit tests pass 69/69: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
   keysym mapping, AAC-ELD AudioSpecificConfig generation, launcher search/menu-path mapping,
   aspect-fit viewport math, IME row placement, PiP aspect capping, close-control rectangle

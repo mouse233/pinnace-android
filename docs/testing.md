@@ -5,7 +5,7 @@
 - macOS on Apple Silicon (current development host), Linux should work for the Rust and Gradle
   parts.
 - JDK 21 for Gradle (`JAVA_HOME`). The machine default JDK 27 is not used.
-- Android SDK platform `android-37.1`, Build Tools 36.0.0.
+- Android SDK platform `android-37.2`, Build Tools 36.0.0.
 - Android NDK r30 `30.0.16248370`, located via `ANDROID_NDK_HOME` or one of the fallback paths in
   `scripts/build-native.sh`.
 - Rust 1.98.1 with `aarch64-linux-android` and `x86_64-linux-android` targets (`rust-toolchain.toml`).

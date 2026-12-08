@@ -34,7 +34,7 @@ First run:
 paths:
 
 1. checkout with recursive submodules;
-2. JDK 21, Android SDK platform `android-37.1`, build tools `36.0.0`, NDK `30.0.16248370`;
+2. JDK 21, Android SDK platform `android-37.2`, build tools `36.0.0`, NDK `30.0.16248370`;
 3. Rust `1.98.1` with the two Android targets, `cargo-ndk` 4.1.2;
 4. upstream core tests (single-threaded, retried once because the upstream
    `a_session_pings_after_two_idle_seconds` test asserts a wall-clock pong and is load-sensitive)
