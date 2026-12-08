@@ -83,8 +83,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -121,6 +121,7 @@ import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.VideoCodec
 import java.util.Locale
+import kotlin.math.hypot
 import kotlinx.coroutines.delay
 
 private const val BUTTON_LEFT = 1
@@ -404,14 +405,31 @@ fun RemoteScreen(
                                     fun fx(p: Offset) = (p.x / width).toDouble()
                                     fun fy(p: Offset) = (p.y / height).toDouble()
 
-                                    var acting = true
+                                    // A one-finger drag scrolls, as on a touchscreen Mac: it travels
+                                    // as a phased trackpad scroll, so AppKit adds the rubber-band
+                                    // bounce at the ends. A tap clicks where it landed, a
+                                    // two-finger tap right-clicks, and two fingers pan or pinch.
+                                    // A flick hands its velocity to the host, which glides it on.
+                                    val slop = viewConfiguration.touchSlop
+                                    val velocity = VelocityTracker()
+                                    velocity.addPosition(first.uptimeMillis, first.position)
+                                    // A new touch catches a glide the previous flick left running.
+                                    session.scroll(
+                                        fx(first.position),
+                                        fy(first.position),
+                                        0.0,
+                                        0.0,
+                                        ScrollGesturePhase.MOMENTUM_ENDED,
+                                    )
                                     var last = first.position
                                     var multi = false
                                     var multiMoved = false
+                                    var singleScrolled = false
                                     var scrollBegun = false
                                     var magnifyBegun = false
                                     var previousCentroid: Offset? = null
-                                    session.pointer(fx(last), fy(last), BUTTON_LEFT)
+                                    var previousPosition = first.position
+                                    var travel = Offset.Zero
 
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -419,12 +437,15 @@ fun RemoteScreen(
                                         if (pressed.isEmpty()) break
                                         if (pressed.size >= 2) {
                                             if (!multi) {
-                                                if (acting) session.pointer(fx(last), fy(last), 0)
-                                                acting = true
                                                 multi = true
                                                 previousCentroid = null
+                                                velocity.resetTracking()
                                             }
                                             val centroid = event.calculateCentroid(useCurrent = true)
+                                            velocity.addPosition(
+                                                event.changes.first().uptimeMillis,
+                                                centroid,
+                                            )
                                             val zoom = event.calculateZoom()
                                             if (!scrollBegun) {
                                                 session.scroll(
@@ -439,11 +460,14 @@ fun RemoteScreen(
                                                     val pan = centroid - previous
                                                     if (pan != Offset.Zero) {
                                                         multiMoved = true
+                                                        // Scroll deltas are fractions of the
+                                                        // displayed area, so a finger's travel maps
+                                                        // to the same distance on the Mac.
                                                         session.scroll(
                                                             fx(centroid),
                                                             fy(centroid),
-                                                            (pan.x / density.density).toDouble(),
-                                                            (pan.y / density.density).toDouble(),
+                                                            (pan.x / width).toDouble(),
+                                                            (pan.y / height).toDouble(),
                                                             ScrollGesturePhase.CHANGED,
                                                         )
                                                     }
@@ -470,14 +494,42 @@ fun RemoteScreen(
                                             pressed.forEach { it.consume() }
                                         } else if (!multi) {
                                             val change = pressed.first()
-                                            if (change.positionChanged()) {
-                                                session.pointer(
-                                                    fx(change.position),
-                                                    fy(change.position),
-                                                    BUTTON_LEFT,
-                                                )
-                                                last = change.position
+                                            velocity.addPosition(change.uptimeMillis, change.position)
+                                            if (!singleScrolled) {
+                                                travel += change.position - previousPosition
+                                                if (travel.getDistance() > slop) {
+                                                    singleScrolled = true
+                                                    scrollBegun = true
+                                                    session.scroll(
+                                                        fx(change.position),
+                                                        fy(change.position),
+                                                        0.0,
+                                                        0.0,
+                                                        ScrollGesturePhase.BEGAN,
+                                                    )
+                                                    session.scroll(
+                                                        fx(change.position),
+                                                        fy(change.position),
+                                                        (travel.x / width).toDouble(),
+                                                        (travel.y / height).toDouble(),
+                                                        ScrollGesturePhase.CHANGED,
+                                                    )
+                                                    travel = Offset.Zero
+                                                }
+                                            } else {
+                                                val pan = change.position - previousPosition
+                                                if (pan != Offset.Zero) {
+                                                    session.scroll(
+                                                        fx(change.position),
+                                                        fy(change.position),
+                                                        (pan.x / width).toDouble(),
+                                                        (pan.y / height).toDouble(),
+                                                        ScrollGesturePhase.CHANGED,
+                                                    )
+                                                }
                                             }
+                                            previousPosition = change.position
+                                            last = change.position
                                             change.consume()
                                         } else {
                                             break
@@ -488,19 +540,47 @@ fun RemoteScreen(
                                         session.scroll(
                                             fx(last), fy(last), 0.0, 0.0, ScrollGesturePhase.ENDED,
                                         )
+                                        // Hand the flick's velocity to the host, which glides it
+                                        // on with the same decay as a trackpad's momentum.
+                                        val fling = velocity.calculateVelocity()
+                                        val flingSpeed = hypot(
+                                            fling.x.toDouble(),
+                                            fling.y.toDouble(),
+                                        )
+                                        if (flingSpeed >= viewConfiguration.minimumFlingVelocity) {
+                                            session.scroll(
+                                                fx(last),
+                                                fy(last),
+                                                (fling.x / width).toDouble(),
+                                                (fling.y / height).toDouble(),
+                                                ScrollGesturePhase.MOMENTUM_BEGAN,
+                                            )
+                                        }
                                     }
                                     if (magnifyBegun) {
                                         session.magnify(
                                             fx(last), fy(last), 0.0, MagnifyPhase.ENDED,
                                         )
                                     }
-                                    if (acting) {
-                                        session.pointer(fx(last), fy(last), 0)
-                                        // A two-finger tap with no motion is a right click, as on a
-                                        // trackpad.
-                                        if (multi && !multiMoved) {
+                                    when {
+                                        // A two-finger tap with no motion is a right click, as on
+                                        // a trackpad.
+                                        multi && !multiMoved && !singleScrolled -> {
                                             session.pointer(fx(last), fy(last), BUTTON_RIGHT)
                                             session.pointer(fx(last), fy(last), 0)
+                                        }
+                                        // A tap presses and releases where it landed.
+                                        !multi && !singleScrolled -> {
+                                            session.pointer(
+                                                fx(first.position),
+                                                fy(first.position),
+                                                BUTTON_LEFT,
+                                            )
+                                            session.pointer(
+                                                fx(first.position),
+                                                fy(first.position),
+                                                0,
+                                            )
                                         }
                                     }
                                 }
