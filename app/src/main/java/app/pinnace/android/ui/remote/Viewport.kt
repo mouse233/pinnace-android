@@ -1,18 +1,50 @@
 package app.pinnace.android.ui.remote
 
+import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.core.ffi.DisplaySize
 import kotlin.math.roundToInt
+
+/** The width of the [DesktopSizeMode.Large] desktop, chosen for common 500–660 pt windows. */
+private const val LARGE_DESKTOP_WIDTH = 660f
 
 /**
  * The session viewport the host lays its display out in. The protocol's `DisplaySize` is in
  * points, the unit macOS sizes windows and text in; Compose measures in physical pixels, which
  * are 2.75–3× larger on a phone. Reporting pixels as points made the Mac host a stage that many
  * times too wide, so its text reached the phone at a fraction of the intended size.
+ *
+ * [DesktopSizeMode] can ask for a larger logical desktop. A larger desktop keeps big-minimum
+ * windows (QQ, Photos, Music) from growing the whole stage, at the cost of smaller Mac text.
  */
-internal fun viewportOf(widthPx: Int, heightPx: Int, density: Float): DisplaySize {
+internal fun viewportOf(
+    widthPx: Int,
+    heightPx: Int,
+    density: Float,
+    desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
+): DisplaySize {
+    if (widthPx <= 0 || heightPx <= 0) return DisplaySize(width = 1L, height = 1L)
     val scale = density.takeIf { it.isFinite() && it > 0f } ?: 1f
-    return DisplaySize(
-        width = (widthPx / scale).roundToInt().coerceAtLeast(1).toLong(),
-        height = (heightPx / scale).roundToInt().coerceAtLeast(1).toLong(),
-    )
+    val nativeWidth = widthPx / scale
+    val nativeHeight = heightPx / scale
+    return when (desktopSize) {
+        DesktopSizeMode.Native -> displaySize(nativeWidth, nativeHeight)
+
+        DesktopSizeMode.PixelPerfect -> {
+            // The host's virtual display is HiDPI @2x, so half the picture's pixels is the size
+            // that maps one stream pixel to one screen pixel. Never go below the native size:
+            // that would grow the host's stage and shrink its text without gaining sharpness.
+            val factor = (scale / 2f).coerceAtLeast(1f)
+            displaySize(nativeWidth * factor, nativeHeight * factor)
+        }
+
+        DesktopSizeMode.Large -> {
+            val width = nativeWidth.coerceAtLeast(LARGE_DESKTOP_WIDTH)
+            displaySize(width, width * (heightPx.toFloat() / widthPx))
+        }
+    }
 }
+
+private fun displaySize(width: Float, height: Float): DisplaySize = DisplaySize(
+    width = width.roundToInt().coerceAtLeast(1).toLong(),
+    height = height.roundToInt().coerceAtLeast(1).toLong(),
+)

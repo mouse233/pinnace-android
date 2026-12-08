@@ -237,6 +237,11 @@
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
+    <string name="settings_display">远程桌面</string>
+    <string name="desktop_size_body">选择向 Mac 申请多大的逻辑桌面。原生让 Mac 的文字按 1:1 显示；1:1 按宿主 2× 像素输出，让串流与屏幕对齐；大桌面至少 660 点宽，减少窗口被整体放大，但文字会更小。</string>
+    <string name="desktop_size_native">原生</string>
+    <string name="desktop_size_pixel_perfect">1:1</string>
+    <string name="desktop_size_large">大桌面</string>
     <string name="settings_security">安全</string>
     <string name="identity_title">设备身份</string>
     <string name="identity_body">配对时，Mac 通过设备身份记住此手机。你可以用口令备份身份，让重装或更换手机后仍保留这些配对。只有文件没有口令无法使用；同时拿到两者的人可以冒充此设备。</string>
