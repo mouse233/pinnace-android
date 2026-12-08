@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
+import app.pinnace.android.ui.MacUserAvatar
 import app.pinnace.core.ffi.MacUser
 import app.pinnace.core.ffi.UnlockFailure
 
@@ -84,12 +85,16 @@ internal fun UnlockOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp),
-                )
+                if (user.picture != null) {
+                    MacUserAvatar(user, size = 64.dp)
+                } else {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.unlock_title),
                     style = MaterialTheme.typography.headlineSmall,

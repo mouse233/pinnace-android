@@ -104,10 +104,10 @@
 
     <string name="remote_starting">Starting the session…</string>
     <string name="remote_ended_title">Session ended</string>
-    <string name="remote_ended_body">The Mac stopped sharing, or the connection closed.</string>
+    <string name="remote_ended_body">The %1$s stopped sharing, or the connection closed.</string>
     <string name="back_to_devices">Back to devices</string>
     <string name="watching_hint">Another device is operating this Mac.</string>
-    <string name="watching_other">%1$s is operating this Mac.</string>
+    <string name="watching_other">%1$s is operating this %2$s.</string>
     <string name="watching_nobody">No device is operating this Mac.</string>
     <string name="remote_disconnect">Disconnect</string>
     <string name="disconnect_body">The remote session will end. You can reconnect from the device list.</string>
@@ -127,6 +127,13 @@
     <string name="stats_path">Path</string>
     <string name="stats_bitrate">Bitrate</string>
     <string name="stats_fps">Frames/s</string>
+    <string name="stats_host">Host</string>
+    <string name="stats_display">Display</string>
+    <string name="stats_display_window">A window</string>
+    <string name="stats_display_desktop">The desktop</string>
+    <string name="host_noun_macos">Mac</string>
+    <string name="host_noun_windows">PC</string>
+    <string name="host_noun_linux">computer</string>
     <string name="not_available">N/A</string>
     <string name="ime_hint">Type text for the Mac</string>
     <string name="send">Send</string>
