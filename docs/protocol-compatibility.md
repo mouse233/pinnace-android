@@ -121,7 +121,7 @@ invent content when the host sends none. All of this is **Not tested** against a
 | Message / API | Use |
 | --- | --- |
 | `ControlRequest.FetchPreview` / `Blob.Preview(jpeg)` | Sent in `admitted` just before `beginSession`. The JPEG is decoded for the starting overlay and the device cards, and kept only in memory by `PreviewCache`; an empty capture never replaces a picture and nothing is written to disk. |
-| `ControlRequest.SetMaxBitrate(bitrate)` | Session-only. More → Stream quality offers 3/5/10/20/50 Mbit/s and clamps to 0.5–100 Mbit/s; the current value also seeds `SessionOptions.maxBitrate`. |
+| `ControlRequest.SetMaxBitrate(bitrate)` | Session-only. More → Stream quality and the per-host maximum bitrate both offer 3/5/10/20/50/100 Mbit/s and clamp to 0.5–100 Mbit/s; the value also seeds `SessionOptions.maxBitrate`. In automatic performance mode a metered network re-sends 5 Mbit/s when the network changes. |
 | `HostInfo.locked`, `HostFeature.UNLOCK`, `ControlRequest.Unlock(password)`, `ControlResponse.ScreenLocked` / `ScreenUnlocked` / `UnlockFailed` | A locked Mac covers the session with an unlock overlay. A Mac login password saved at admission with explicit opt-in (AES-GCM under a non-exportable Android Keystore key) is released only after the platform `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; otherwise the person types it. A saved password the host rejects is deleted instead of being offered again. |
 | `ControlResponse.CloseButton(rect)` / `ControlRequest.CloseWindow(id?)` | The host sends the active window's normalized traffic-light cluster only to the controlling session. The client blocks that area, and tapping it opens a 56 dp client-drawn close button; a second tap sends `CloseWindow` (nil id = the active window on the display), a tap elsewhere or a 4 s timeout dismisses it. The cluster itself is never sent as pointer input; the host already keeps every window button clear of pointer moves and clicks. |
 
@@ -137,7 +137,7 @@ against a real host.
 | --- | --- |
 | `ControlRequest.SetFitsContent(fits)` / `SessionOptions.fitsContent` | More → Layout offers "Fit to screen" and "Original size"; the choice is sent while the session runs and followed by `requestKeyframe`. The per-host profile supplies the starting value (`HostProfile.fitsContent`) instead of a hard-coded `true`. |
 | `SessionRole.OBSERVE` | A per-host "Watch only by default" setting (`HostProfile.observeOnly`) makes `beginSession` ask for `OBSERVE`. The host keeps this session out of the operating role; `takeControl` moves it in. |
-| `SessionOptions.fullChroma` / `hdr` | `CodecCapabilities` queries the device's HEVC decoders for 4:4:4 color formats/profiles and HDR10/HDR10+ profiles, and each flag is set only when a decoder reports it. H.264-only offers keep both off. Splitting the decision from `MediaCodecList` made it JVM-testable. |
+| `SessionOptions.fullChroma` / `hdr` | `CodecCapabilities` queries the device's HEVC decoders for 4:4:4 color formats/profiles and HDR10/HDR10+ profiles, and each flag is set only when a decoder reports it. HDR additionally needs the profile's `hdrEnabled`, and automatic performance mode turns it off on a metered network. H.264-only offers keep both off. Splitting the decision from `MediaCodecList` made it JVM-testable. |
 | `HostFeature.TEXT_INPUT` | The More sheet's Keyboard item (and therefore the IME row) appears only when the host advertises the feature. |
 
 Full camera capture is deliberately out of scope by product decision (2026-12-08). The client

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
@@ -115,7 +116,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.pinnace.android.R
+import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
+import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.security.BiometricGate
 import app.pinnace.android.session.ActiveWindow
@@ -129,6 +132,8 @@ import app.pinnace.android.session.TouchBarButtonInfo
 import app.pinnace.android.session.TouchBarEntry
 import app.pinnace.android.session.TouchBarInfo
 import app.pinnace.android.session.TouchBarSliderInfo
+import app.pinnace.android.session.streamLimits
+import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.core.ffi.AudioCodec
 import app.pinnace.core.ffi.Carrier
@@ -179,6 +184,7 @@ private val BITRATE_OPTIONS = listOf(
 fun RemoteScreen(
     connected: ConnectedHost,
     hostName: String,
+    hosts: HostRepository,
     previews: PreviewCache,
     credentials: CredentialStore,
     onLeave: () -> Unit,
@@ -198,6 +204,17 @@ fun RemoteScreen(
     val audioSupported = connected.audioEnabled && HostFeature.AUDIO in connected.host.features
     // The profile's stream settings are fixed for the life of the connection the host admitted,
     // so they are read once rather than re-keying the session (and leaking it) on recomposition.
+    // Automatic mode follows the metering of the network the person is on right now.
+    val metered = remember(connected) { isMeteredNetwork(context) }
+    val limits = remember(connected, metered) {
+        streamLimits(
+            automatic = connected.automaticPerformance,
+            customMaxBitrateBps = connected.maxBitrate,
+            customMaxFps = connected.maxFps,
+            hdrPreferred = connected.hdrEnabled,
+            metered = metered,
+        )
+    }
     val session = remember(connected) {
         RemoteSession(
             connected = connected,
@@ -206,8 +223,9 @@ fun RemoteScreen(
             display = viewportOf(initialWidth, initialHeight, density.density),
             audioEnabled = connected.audioEnabled &&
                 HostFeature.AUDIO in connected.host.features,
-            initialMaxBitrate = connected.maxBitrate?.toLong(),
-            maxFps = connected.maxFps?.toLong(),
+            initialMaxBitrate = limits.maxBitrateBps,
+            maxFps = limits.maxFps,
+            hdrAllowed = limits.hdrAllowed,
             initialFitsContent = connected.fitsContent,
             role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
         )
@@ -262,6 +280,7 @@ fun RemoteScreen(
     var moreOpen by remember { mutableStateOf(false) }
     var bitrateOpen by remember { mutableStateOf(false) }
     var fitOpen by remember { mutableStateOf(false) }
+    var editingHost by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var touchBarOpen by remember { mutableStateOf(false) }
     var selectedMenu by remember { mutableStateOf<Int?>(null) }
@@ -347,6 +366,9 @@ fun RemoteScreen(
         }
     }
 
+    // While the embedded editor is open, Back closes it instead of leaving the session.
+    BackHandler(enabled = editingHost) { editingHost = false }
+
     DisposableEffect(session) {
         view.keepScreenOn = true
         onDispose {
@@ -369,6 +391,18 @@ fun RemoteScreen(
                 if (now - lastAt < NETWORK_CHANGE_DEBOUNCE_MS) return
                 lastAt = now
                 connected.networkChanged()
+                // Automatic quality follows the network: a metered switch lowers the cap, and
+                // going back to Wi-Fi raises it. The frame rate and HDR are fixed at beginSession.
+                if (connected.automaticPerformance) {
+                    val next = streamLimits(
+                        automatic = true,
+                        customMaxBitrateBps = null,
+                        customMaxFps = null,
+                        hdrPreferred = connected.hdrEnabled,
+                        metered = isMeteredNetwork(context),
+                    )
+                    session.setMaxBitrate(next.maxBitrateBps)
+                }
             }
 
             override fun onAvailable(network: Network) {
@@ -1006,6 +1040,7 @@ fun RemoteScreen(
                 },
                 onBitrate = { moreOpen = false; bitrateOpen = true },
                 onFit = { moreOpen = false; fitOpen = true },
+                onEdit = { moreOpen = false; editingHost = true },
                 onStats = { moreOpen = false; statsVisible = true },
                 onTakeControl = { moreOpen = false; session.takeControl() },
                 onDisconnect = { moreOpen = false; confirmLeave = true },
@@ -1118,6 +1153,23 @@ fun RemoteScreen(
                     message = unlockMessage,
                     onBiometric = ::startBiometricUnlock,
                     onSubmitPassword = ::submitUnlock,
+                )
+            }
+        }
+
+        // The same host editor as the device list's menu, opened without leaving the session.
+        // RemoteScreen stays composed behind it, so the stream keeps running; the new settings
+        // apply from the next connection.
+        if (editingHost) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                EditHostScreen(
+                    hosts = hosts,
+                    profileId = connected.profileId,
+                    onBack = { editingHost = false },
+                    onSaved = { editingHost = false },
                 )
             }
         }
@@ -1408,6 +1460,7 @@ private fun MoreSheet(
     onSound: () -> Unit,
     onBitrate: () -> Unit,
     onFit: () -> Unit,
+    onEdit: () -> Unit,
     onStats: () -> Unit,
     onTakeControl: () -> Unit,
     onDisconnect: () -> Unit,
@@ -1469,6 +1522,11 @@ private fun MoreSheet(
                 icon = Icons.Default.Info,
                 label = stringResource(R.string.stats_title),
                 onClick = onStats,
+            )
+            MoreItem(
+                icon = Icons.Default.Settings,
+                label = stringResource(R.string.remote_edit_host),
+                onClick = onEdit,
             )
             if (!isController) {
                 MoreItem(

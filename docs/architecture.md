@@ -76,9 +76,9 @@ Rules enforced from the start:
 - `RemoteSession` sends `beginSession` with `SessionRole.CONTROL` (or `OBSERVE` for a host whose
   profile says "watch only"), the screen's density-independent size (dp, which the host's protocol
   calls points) as the session display (the host fits content into it, per the profile's
-  `fitsContent`), the profile's bitrate ceiling (20 Mbit/s when unset) and frame limit, and the
-  device's decoder list. `fullChroma` and `hdr` come from what an offered HEVC decoder reports,
-  not from constants. PinnaceHost v0.1.5 only encodes HEVC and refuses a session unless AAC-ELD
+  `fitsContent`), the limits chosen by `streamLimits` (see "Connection settings" below) and the
+  device's decoder list. `fullChroma` comes from what an offered HEVC decoder reports, and `hdr`
+  from that capability plus the profile's `hdrEnabled`, not from constants. PinnaceHost v0.1.5 only encodes HEVC and refuses a session unless AAC-ELD
   is listed, so HEVC and AAC-ELD alone are advertised; Opus is not advertised because
   `AudioPlayer` cannot decode it. A device without an HEVC decoder will get
   `sessionFailed(unsupportedCodecs)` from a stock host.
@@ -123,7 +123,10 @@ Rules enforced from the start:
   progress, cancel and commit are handled by `NavDisplay`. See ADR 0004.
 - Devices: adaptive grid or list, pairing/last-seen status, per-host overflow (edit, TCP test,
   delete), empty state, FAB. Add/edit validates strict IPv4/IPv6 and port, supports several
-  addresses, tests the first one, and can forget the saved host key.
+  addresses, tests the first one, and can forget the saved host key. The same `EditHostScreen`
+  also opens as a full-size overlay from the session's More sheet, without leaving the remote
+  route, so editing a host never disposes the live `RemoteSession`; saved changes apply to the
+  next connection.
 - Connect: owns the admission coroutine, presents the six-digit code and password prompts from
   `AdmissionPrompts`, shows the real admission phase, and offers retry/cancel.
 - Remote: a `SurfaceView` under Compose overlays. A one-finger tap clicks where it landed and a
@@ -238,13 +241,32 @@ The five MVP gaps recorded in [protocol-usage-audit.md](protocol-usage-audit.md)
   `SessionOptions.audio`, and `HostFeature.AUDIO` gates both `beginSession`'s audio request and
   the More sheet's sound item. The `AudioPlayer` is created on demand, so turning sound on in a
   session that started muted does not need a reconnect.
-- **Per-host limits.** `HostConnector` carries the profile's `audioEnabled`, `maxBitrate` and
-  `maxFps` on `ConnectedHost`; `RemoteScreen` seeds the session from them, and the bitrate is
-  clamped to 0.5–100 Mbit/s.
+- **Per-host limits.** `HostConnector` carries the profile's `audioEnabled`, `automaticPerformance`,
+  `maxBitrate`, `maxFps` and `hdrEnabled` on `ConnectedHost`; `RemoteScreen` turns them into
+  session limits with `streamLimits` (0.5–100 Mbit/s clamp). In automatic mode a metered network
+  (`isMeteredNetwork`, from `NET_CAPABILITY_NOT_METERED`) lowers the bitrate to 5 Mbit/s, caps the
+  frame rate at 30 and turns HDR off; on an unmetered network only the decoder capability bounds
+  quality. See "Connection settings" below.
 - **IME positioning.** `imeRowPlacement` maps the host's normalized field and caret into the
   window and chooses below/above the field, clamped to the keyboard and the safe area;
   `CaretIndicator` draws the insertion point on the picture. The pure logic is covered by
   `ImePlacementTest` (8 tests).
+
+## Connection settings
+
+The per-host Edit page carries the iOS-style connection preferences; the same page opens from the
+Devices menu and, as an overlay, from a live session's More sheet.
+
+- **Sound.** `audioEnabled` seeds `SessionOptions.audio`, still gated by `HostFeature.AUDIO`.
+- **Connection performance.** Automatic (default) or Custom. Automatic derives the session limits
+  from whether the active network is metered, and follows the network while the session runs: a
+  network change re-evaluates `streamLimits` and sends `SetMaxBitrate` on the live session. The
+  frame rate and HDR are fixed in `beginSession`, so a change in metering affects bitrate
+  immediately and the rest on the next connection.
+- **Custom limits.** Maximum frame rate (host default, 30, 60 or 120 fps), maximum bitrate (3, 5,
+  10, 20, 50 or 100 Mbit/s), and HDR on/off. HDR still needs a decoder that reports HDR support.
+- **Selection logic.** `streamLimits` is pure and unit-tested (`StreamLimitsTest`, 6 tests), so the
+  metered defaults and the custom-bitrate clamp are verified without a device.
 
 ## Picture-in-picture
 

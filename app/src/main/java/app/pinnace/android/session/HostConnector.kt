@@ -100,8 +100,10 @@ class HostConnector(
                 group = group,
                 identity = identity,
                 audioEnabled = profile.audioEnabled,
+                automaticPerformance = profile.automaticPerformance,
                 maxBitrate = profile.maxBitrate,
                 maxFps = profile.maxFps,
+                hdrEnabled = profile.hdrEnabled,
                 fitsContent = profile.fitsContent,
                 observeOnly = profile.observeOnly,
             )
@@ -150,10 +152,14 @@ class ConnectedHost internal constructor(
     private val identity: Identity,
     /** The saved profile's sound preference; the host must also advertise `HostFeature.AUDIO`. */
     val audioEnabled: Boolean = true,
-    /** The saved profile's bitrate ceiling in bits per second, when the person set one. */
+    /** Derive the session's limits from whether the current network is metered. */
+    val automaticPerformance: Boolean = true,
+    /** The saved profile's custom bitrate ceiling in bits per second, when the person set one. */
     val maxBitrate: Int? = null,
-    /** The saved profile's frame-rate ceiling, when the person set one. */
+    /** The saved profile's custom frame-rate ceiling, when the person set one. */
     val maxFps: Int? = null,
+    /** The saved profile's HDR preference, before the decoder's capability is considered. */
+    val hdrEnabled: Boolean = true,
     /** The saved profile's layout preference; `beginSession` seeds `SessionOptions.fitsContent`. */
     val fitsContent: Boolean = true,
     /** Start as `SessionRole.OBSERVE` so this phone watches until it sends `takeControl`. */
