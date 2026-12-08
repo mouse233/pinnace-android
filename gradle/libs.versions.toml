@@ -3,12 +3,18 @@
 agp = "9.4.1"
 kotlin = "2.5.0"
 compileSdk = "37"
-compileSdkMinor = "1"
+# material3 1.6.0-alpha02 requires minCompileSdk 37.2; the rest of the stack still uses API 37.
+compileSdkMinor = "2"
 minSdk = "31"
 targetSdk = "37"
 ndk = "30.0.16248370"
 
 composeBom = "2026.12.00"
+# The BOM still pins every other Compose artifact. Material 3 is overridden on purpose because the
+# official navigation transition presets only ship in the 1.6 alpha line; see ADR 0004.
+material3 = "1.6.0-alpha02"
+# Compose 1.14's ui-test pulls androidx.test:core 1.7.0, which needs this newer minor version.
+concurrentFutures = "1.2.0"
 activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
@@ -39,11 +45,12 @@ androidx-compose-animation = { module = "androidx.compose.animation:animation" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
-androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 androidx-compose-material-icons-core = { module = "androidx.compose.material:material-icons-core" }
 androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-concurrent-futures = { module = "androidx.concurrent:concurrent-futures", version.ref = "concurrentFutures" }
 
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

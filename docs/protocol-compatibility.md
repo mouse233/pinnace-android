@@ -160,8 +160,8 @@ real host or an HDR display.
   removes only the generated `AutoCloseable` plumbing after generation; `Disposable`/`destroy()`
   remain. This is documented in `docs/adr/0003-uniffi-kotlin.md`.
 - **Compile SDK.** Compose BOM `2026.12.00` resolves Compose UI `1.13.1`, which requires
-  `compileSdk 37.1`. The project sets `compileSdk = 37`, `compileSdkMinor = 1`; `targetSdk` stays
-  37.
+  `compileSdk 37.1`; the explicitly overridden Material 3 `1.6.0-alpha02` requires `37.2`. The
+  project sets `compileSdk = 37`, `compileSdkMinor = 2`; `targetSdk` stays 37.
 - **ABI packaging.** The APK is restricted to `arm64-v8a` and `x86_64`; JNA's 32-bit dispatch
   libraries are filtered out.
 - **Runtime load verified.** An instrumented test on an API 37 ARM64 emulator with 16 KB page
@@ -172,7 +172,7 @@ real host or an HDR display.
 
 | Component | Pinned | Evidence |
 | --- | --- | --- |
-| Android SDK platform | API 37.1 (`platforms;android-37.1`, revision 1) | installed and used by assembleDebug |
+| Android SDK platform | API 37.2 (`platforms;android-37.2`, revision 2) | installed and used by assembleDebug |
 | Build Tools | 36.0.0 | AGP 9.4.1 default; installed |
 | AGP | 9.4.1 | build succeeds; Kotlin 2.5.0 supports AGP ≤ 9.4.1 |
 | Gradle | 9.8.1 (wrapper) | Kotlin 2.5.0 supports Gradle ≤ 9.8.1; AGP requires ≥ 9.6.0 |

@@ -2,14 +2,12 @@ package app.pinnace.android.ui
 
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -53,11 +51,6 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
         // the navigator (see PinnaceNavigator.discardRestoredRemote).
         val backStack = rememberNavBackStack(Route.Devices)
         val navigator = remember(backStack) { PinnaceNavigator(backStack) }
-        val motionScheme = MaterialTheme.motionScheme
-        val layoutDirection = LocalLayoutDirection.current
-        val transitions = remember(motionScheme, layoutDirection) {
-            PinnaceNavigationTransitions(motionScheme, layoutDirection)
-        }
 
         SharedTransitionLayout {
             NavDisplay(
@@ -68,10 +61,11 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
                 sharedTransitionScope = this,
-                transitionSpec = { transitions.enter(initialState, targetState) },
-                popTransitionSpec = { transitions.pop(initialState, targetState) },
-                predictivePopTransitionSpec = {
-                    transitions.predictivePop(initialState, targetState)
+                transitionSpec = {
+                    PinnaceNavigationTransitions.forward(initialState, targetState)
+                },
+                popTransitionSpec = {
+                    PinnaceNavigationTransitions.backward(initialState, targetState)
                 },
                 entryProvider = entryProvider {
                     entry<Route.Devices>(metadata = routeDepthMetadata(DepthRoot)) {
