@@ -104,10 +104,10 @@
 
     <string name="remote_starting">正在启动会话…</string>
     <string name="remote_ended_title">会话已结束</string>
-    <string name="remote_ended_body">Mac 停止了共享，或连接已关闭。</string>
+    <string name="remote_ended_body">%1$s 停止了共享，或连接已关闭。</string>
     <string name="back_to_devices">返回设备列表</string>
     <string name="watching_hint">另一台设备正在操作此 Mac。</string>
-    <string name="watching_other">%1$s 正在操作此 Mac。</string>
+    <string name="watching_other">%1$s 正在操作此 %2$s。</string>
     <string name="watching_nobody">当前没有设备在操作此 Mac。</string>
     <string name="remote_disconnect">断开连接</string>
     <string name="disconnect_body">远程会话将结束。你可以从设备列表重新连接。</string>
@@ -127,6 +127,13 @@
     <string name="stats_path">路径</string>
     <string name="stats_bitrate">比特率</string>
     <string name="stats_fps">帧/秒</string>
+    <string name="stats_host">主机</string>
+    <string name="stats_display">显示内容</string>
+    <string name="stats_display_window">一个窗口</string>
+    <string name="stats_display_desktop">桌面</string>
+    <string name="host_noun_macos">Mac</string>
+    <string name="host_noun_windows">PC</string>
+    <string name="host_noun_linux">电脑</string>
     <string name="not_available">不可用</string>
     <string name="ime_hint">输入要发送到 Mac 的文字</string>
     <string name="send">发送</string>

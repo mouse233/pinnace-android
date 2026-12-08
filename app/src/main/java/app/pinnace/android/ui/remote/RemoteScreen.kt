@@ -141,6 +141,7 @@ import app.pinnace.core.ffi.CgRect
 import app.pinnace.core.ffi.Controller
 import app.pinnace.core.ffi.DisplaySize
 import app.pinnace.core.ffi.HostFeature
+import app.pinnace.core.ffi.HostPlatform
 import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.ScrollGesturePhase
@@ -236,6 +237,7 @@ fun RemoteScreen(
     val encodedSize by session.encodedSize.collectAsState()
     val isController by session.isController.collectAsState()
     val controller by session.controller.collectAsState()
+    val showsWindow by session.showsWindow.collectAsState()
     val textInput by session.textInput.collectAsState()
     val audioUnavailable by session.audioUnavailable.collectAsState()
     val mode by session.mode.collectAsState()
@@ -1000,6 +1002,7 @@ fun RemoteScreen(
         if (!inPip && streaming != null && watching != null && watching != Controller.You) {
             ControlBanner(
                 controller = watching,
+                hostNoun = stringResource(hostNounRes(connected.host.platform)),
                 onTakeControl = session::takeControl,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1049,7 +1052,10 @@ fun RemoteScreen(
 
             RemoteSessionState.Ended -> EndedOverlay(
                 title = stringResource(R.string.remote_ended_title),
-                body = stringResource(R.string.remote_ended_body),
+                body = stringResource(
+                    R.string.remote_ended_body,
+                    stringResource(hostNounRes(connected.host.platform)),
+                ),
                 onLeave = ::leave,
             )
 
@@ -1133,6 +1139,7 @@ fun RemoteScreen(
                 quality = quality,
                 encodedSize = encodedSize,
                 connected = connected,
+                showsWindow = showsWindow,
                 frames = session.framesRendered,
                 framesPerSecond = framesPerSecond,
                 onDismiss = { statsVisible = false },
@@ -1250,6 +1257,7 @@ private fun CaretIndicator(caret: CgRect, modifier: Modifier = Modifier) {
 @Composable
 private fun ControlBanner(
     controller: Controller,
+    hostNoun: String,
     onTakeControl: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1257,7 +1265,7 @@ private fun ControlBanner(
         is Controller.Other -> if (controller.name.isBlank()) {
             stringResource(R.string.watching_hint)
         } else {
-            stringResource(R.string.watching_other, controller.name)
+            stringResource(R.string.watching_other, controller.name, hostNoun)
         }
 
         Controller.Nobody -> stringResource(R.string.watching_nobody)
@@ -2024,6 +2032,7 @@ private fun StatsSheet(
     quality: StreamQuality?,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
+    showsWindow: Boolean?,
     frames: Long,
     framesPerSecond: Long,
     onDismiss: () -> Unit,
@@ -2034,6 +2043,7 @@ private fun StatsSheet(
             quality = quality,
             encodedSize = encodedSize,
             connected = connected,
+            showsWindow = showsWindow,
             frames = frames,
             framesPerSecond = framesPerSecond,
             modifier = Modifier.padding(24.dp),
@@ -2047,6 +2057,7 @@ private fun StatsContent(
     quality: StreamQuality?,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
+    showsWindow: Boolean?,
     frames: Long,
     framesPerSecond: Long,
     modifier: Modifier = Modifier,
@@ -2092,6 +2103,18 @@ private fun StatsContent(
             stringResource(R.string.stats_path),
             pathLabel(connected.pathKind) + " · " + carrierLabel(connected.carrier),
         )
+        StatsRow(
+            stringResource(R.string.stats_host),
+            platformLabel(connected.host.platform),
+        )
+        StatsRow(
+            stringResource(R.string.stats_display),
+            showsWindow?.let { shown ->
+                stringResource(
+                    if (shown) R.string.stats_display_window else R.string.stats_display_desktop,
+                )
+            },
+        )
     }
 }
 
@@ -2132,6 +2155,20 @@ private fun pathLabel(path: PathKind): String = when (path) {
 private fun carrierLabel(carrier: Carrier): String = when (carrier) {
     Carrier.STREAM -> "TCP"
     Carrier.QUIC -> "QUIC"
+}
+
+/** The protocol's host platform, for diagnostics. */
+internal fun platformLabel(platform: HostPlatform): String = when (platform) {
+    HostPlatform.MACOS -> "macOS"
+    HostPlatform.WINDOWS -> "Windows"
+    HostPlatform.LINUX -> "Linux"
+}
+
+/** What the session copy calls the host: a Mac, a PC, or a computer. */
+internal fun hostNounRes(platform: HostPlatform): Int = when (platform) {
+    HostPlatform.MACOS -> R.string.host_noun_macos
+    HostPlatform.WINDOWS -> R.string.host_noun_windows
+    HostPlatform.LINUX -> R.string.host_noun_linux
 }
 
 @Composable

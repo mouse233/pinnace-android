@@ -56,6 +56,7 @@ import app.pinnace.android.session.AdmissionState
 import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.SessionException
 import app.pinnace.android.session.SessionFailure
+import app.pinnace.android.ui.MacUserAvatar
 import app.pinnace.android.ui.sessionFailureText
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -368,6 +369,7 @@ fun ConnectScreen(
                 }
 
                 password != null -> {
+                    MacUserAvatar(password.user, size = 48.dp)
                     Text(
                         text = stringResource(
                             R.string.password_for,
