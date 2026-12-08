@@ -41,10 +41,11 @@ Rules enforced from the start:
 | Module | Contents |
 | --- | --- |
 | `core:protocol` | Generated UniFFI Kotlin bindings, JNA runtime, prebuilt `libpinnace_ffi.so` per ABI |
-| `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage` (Keystore-wrapped P-256 identity) |
-| `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute`, TCP reachability probe |
-| `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, failure and state types |
-| `app/media` | `VideoPacket` validation, `VideoDecoder`, `AudioPlayer`, `AacEldConfig`, `ReceiverStats`, codec capability probe |
+| `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage` (Keystore-wrapped P-256 identity) and `IdentityArchive` (passphrase-sealed backup) |
+| `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute`, TCP reachability probe, `NearbyDiscovery` (DNS-SD), `HostProbe` (authenticated reachability) |
+| `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, `ReconnectPolicy`, failure and state types |
+| `app/media` | `VideoPacket` validation, `VideoDecoder`, `AudioPlayer`, `AudioCodecs`, `AacEldConfig`, `OpusConfig`, `ReceiverStats`, codec capability probe |
+| `app/diagnostics` | `CoreLog` (redacted in-memory ring fed by the core's log sink) |
 | `app/input` | `InputSender` (pointer/scroll/magnify/key/text), `KeySyms` (Android → X11 keysyms) |
 | `app/ui` | Compose screens: devices, add/edit, connect, remote session, settings; theme |
 
@@ -338,5 +339,7 @@ app does not create a VPN.
 
 - `ConnectionRoute` / future route providers.
 - Session options derive from real `MediaCodecList` / audio capability probes, not constants.
-- Search, discovery, Conversations and camera capture remain out of the MVP; no placeholder UI.
-  The client answers a host's camera request with `captureFailed(off)` instead of ignoring it.
+- Search, Conversations and camera capture remain out of the MVP; no placeholder UI. Discovery
+  does not add a route: the device list browses the host's `_pinnace._tcp` advertisement and saves
+  the address it names. The client answers a host's camera request with `captureFailed(off)`
+  instead of ignoring it.
