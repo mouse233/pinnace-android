@@ -952,7 +952,7 @@ fun RemoteScreen(
                                 }
                             },
                         )
-                        if (isController && !inPip) {
+                        if (isController && !inPip && mode == RemoteMode.REMOTE) {
                             CloseButtonOverlay(
                                 rect = closeButton,
                                 onClose = session::closeWindowFromButton,
