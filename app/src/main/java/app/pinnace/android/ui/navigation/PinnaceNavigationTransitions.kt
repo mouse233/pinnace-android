@@ -34,8 +34,10 @@ private fun Scene<*>.isPeerOf(other: Scene<*>): Boolean {
  * - Destinations on the same visual level use [FadeThroughNavigationTransitions.transform].
  *
  * Predictive back is deliberately not specified here. Material 3's gesture phase returns
- * `MutableContentTransform`, which NavDisplay 1.2.2 cannot consume, so NavDisplay's own official
- * default predictive-back transform handles the gesture, its cancel and its commit (b/561731740).
+ * `MutableContentTransform`, and NavDisplay 1.3.0-alpha06's predictive-pop spec still takes a
+ * `ContentTransform`, so the preset still cannot be supplied directly. NavDisplay's own official
+ * default predictive-back transform handles the gesture; its `DeferredAnimatedContent` handoff
+ * then carries that progress into the cancel and commit animations (b/430807423).
  */
 internal object PinnaceNavigationTransitions {
 
