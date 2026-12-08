@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark counterpart of the system neutral tone used by the platform window surface. The
+         high tone stays a neutral dark grey rather than pure black, so a moving or fading scene
+         never exposes a black window layer. -->
+    <color name="window_background">@android:color/system_neutral1_900</color>
+</resources>
