@@ -4,19 +4,16 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
 import app.pinnace.core.ffi.AudioCodec
-import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Plays the host's audio (protocol v1, section 7): 48 kHz stereo, 10 ms frames, AAC-ELD. A new
- * decoder and track are made per session; an empty packet flushes the decoder, because the host
- * starts afresh after digital silence.
+ * Plays the host's audio (protocol v1, section 7): 48 kHz stereo, 10 ms frames, AAC-ELD or Opus.
+ * A new decoder and track are made per session; an empty packet flushes the decoder, because the
+ * host starts afresh after digital silence.
  *
- * PinnaceHost v0.1.5 encodes AAC-ELD only. If this device has no AAC decoder that takes the ELD
- * config, [start] returns false and the session runs without sound; that is reported, not hidden.
+ * [AudioCodecs.available] decides which codecs are offered; a device without a usable decoder
+ * simply does not offer that codec, and the session says why when the host picks something else.
  */
 class AudioPlayer(
     private val codec: AudioCodec,
@@ -32,18 +29,10 @@ class AudioPlayer(
     private val running = AtomicBoolean(false)
     private var thread: Thread? = null
 
-    private val mime: String = when (codec) {
-        AudioCodec.AAC_ELD -> MediaFormat.MIMETYPE_AUDIO_AAC
-        AudioCodec.OPUS -> MediaFormat.MIMETYPE_AUDIO_OPUS
-    }
+    private val mime: String = AudioFormats.mime(codec)
 
-    /** Whether a decoder of this kind can be created at all. */
-    fun canStart(): Boolean = try {
-        MediaCodec.createDecoderByType(mime).release()
-        true
-    } catch (_: Exception) {
-        false
-    }
+    /** Whether this device has a decoder that accepts the codec's configuration. */
+    fun canStart(): Boolean = AudioFormats.canConfigure(codec)
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
@@ -73,7 +62,7 @@ class AudioPlayer(
         val info = MediaCodec.BufferInfo()
         try {
             decoder = MediaCodec.createDecoderByType(mime)
-            decoder.configure(format(), null, null, 0)
+            decoder.configure(AudioFormats.format(codec), null, null, 0)
             decoder.start()
             track = createTrack()?.also { it.play() }
 
@@ -113,15 +102,6 @@ class AudioPlayer(
             } catch (_: Exception) {
             }
         }
-    }
-
-    private fun format(): MediaFormat {
-        val format = MediaFormat.createAudioFormat(mime, SAMPLE_RATE, CHANNELS)
-        if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
-            format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectELD)
-            format.setByteBuffer("csd-0", ByteBuffer.wrap(AacEldConfig.stereo48k()))
-        }
-        return format
     }
 
     private fun createTrack(): AudioTrack? {
