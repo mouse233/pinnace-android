@@ -150,6 +150,7 @@ internal fun staggeredWindowColumns(
     windows: List<LauncherWindowInfo>,
     cardHeight: Dp,
     gap: Dp = 8.dp,
+    captionHeight: Dp = 0.dp,
 ): List<List<LauncherWindowInfo>> {
     if (windows.isEmpty()) return emptyList()
     val columns: List<MutableList<LauncherWindowInfo>> =
@@ -159,14 +160,18 @@ internal fun staggeredWindowColumns(
         val target = if (heights[0] <= heights[1]) 0 else 1
         val size = launcherCardSize(cardHeight, window.aspect, staggered = true)
         columns[target].add(window)
-        heights[target] = heights[target] + size.height +
+        heights[target] = heights[target] + size.height + captionHeight +
             (if (columns[target].size > 1) gap else 0.dp)
     }
     return columns.filter { it.isNotEmpty() }
 }
 
+/** The app name and window title under each preview, outside the card's frame. */
+internal val WINDOW_CAPTION_HEIGHT = 40.dp
+
 /** Height of the compact drawer's content, without the drag handle or the navigation bar. */
-internal fun launcherCompactContentHeight(cardHeight: Dp): Dp = cardHeight + COMPACT_CHROME
+internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
+    cardHeight + WINDOW_CAPTION_HEIGHT + COMPACT_CHROME
 
 /** Height of the compact drawer including its drag handle and the bottom inset. */
 internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
@@ -290,7 +295,9 @@ private fun CompactLauncher(
                 WindowStrip(
                     windows = filtered.windows,
                     rows = 1,
-                    cardHeight = minOf(maxHeight, cardHeight),
+                    // The strip also shows the caption under each preview.
+                    cardHeight = (maxHeight - WINDOW_CAPTION_HEIGHT)
+                        .coerceIn(0.dp, cardHeight),
                     icons = icons,
                     thumbnails = thumbnails,
                     enabled = enabled,
@@ -572,7 +579,7 @@ private fun WindowStrip(
     val staggered = rows > 1
     val columns = remember(windows, rows, cardHeight) {
         if (staggered) {
-            staggeredWindowColumns(windows, cardHeight, gap)
+            staggeredWindowColumns(windows, cardHeight, gap, WINDOW_CAPTION_HEIGHT)
         } else {
             windows.map { listOf(it) }
         }
@@ -582,11 +589,12 @@ private fun WindowStrip(
     }
     val stripHeight = remember(columns, sizes, gap, staggered) {
         if (!staggered) {
-            cardHeight
+            cardHeight + WINDOW_CAPTION_HEIGHT
         } else {
             val tallest = columns.maxOfOrNull { column ->
-                column.fold(0.dp) { sum, window -> sum + sizes.getValue(window.id).height } +
-                    gap * (column.size - 1).coerceAtLeast(0).toFloat()
+                column.fold(0.dp) { sum, window ->
+                    sum + sizes.getValue(window.id).height + WINDOW_CAPTION_HEIGHT
+                } + gap * (column.size - 1).coerceAtLeast(0).toFloat()
             } ?: cardHeight
             // The extra gap is the alternate columns' lower start.
             tallest + gap
@@ -611,6 +619,7 @@ private fun WindowStrip(
                     val size = sizes.getValue(window.id)
                     WindowCard(
                         window = window,
+                        size = size,
                         thumbnail = thumbnails[window.id],
                         icon = window.appPath?.let { icons[it] },
                         enabled = enabled,
@@ -618,7 +627,6 @@ private fun WindowStrip(
                         onLongClick = { onWindowLongPress(window) },
                         modifier = Modifier
                             .width(size.width)
-                            .height(size.height)
                             .testTag("window-${window.id}"),
                     )
                 }
@@ -657,6 +665,7 @@ private fun SectionHeader(title: String, count: Int? = null) {
 @Composable
 private fun WindowCard(
     window: LauncherWindowInfo,
+    size: LauncherCardSize,
     thumbnail: ByteArray?,
     icon: ByteArray?,
     enabled: Boolean,
@@ -664,38 +673,25 @@ private fun WindowCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
+    // The card is the window's picture alone, at the window's own shape, so it fills without the
+    // side bars a header and title used to force. The name and title sit underneath instead.
+    Column(
         modifier = modifier.combinedClickable(
             enabled = enabled,
             onClick = onClick,
             onLongClick = onLongClick,
         ),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppAvatar(icon = icon, name = window.appName, size = 14.dp)
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = window.appName,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+        Card(
+            modifier = Modifier.fillMaxWidth().height(size.height),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -705,20 +701,37 @@ private fun WindowCard(
                         bitmap = image,
                         contentDescription = window.title,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.Crop,
                     )
                 } else {
                     AppAvatar(icon = icon, name = window.appName, size = 28.dp)
                 }
             }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(WINDOW_CAPTION_HEIGHT)
+                .padding(top = 4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppAvatar(icon = icon, name = window.appName, size = 12.dp)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = window.appName,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Text(
                 text = window.title,
                 style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
