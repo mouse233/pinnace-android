@@ -2,6 +2,6 @@
 <resources>
     <!-- Compose supplies the real Material 3 theme; this platform theme only avoids an ActionBar. -->
     <style name="Theme.Pinnace" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

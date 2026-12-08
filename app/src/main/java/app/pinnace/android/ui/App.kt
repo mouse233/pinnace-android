@@ -3,12 +3,16 @@ package app.pinnace.android.ui
 import android.os.Build
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -58,114 +62,122 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
         val backStack = rememberNavBackStack(Route.Devices)
         val navigator = remember(backStack) { PinnaceNavigator(backStack) }
 
-        SharedTransitionLayout {
-            NavDisplay(
-                backStack = backStack,
-                onBack = { navigator.goBack() },
-                entryDecorators = listOf(
-                    rememberSaveableStateHolderNavEntryDecorator(),
-                    rememberViewModelStoreNavEntryDecorator(),
-                ),
-                sharedTransitionScope = this,
-                transitionSpec = {
-                    PinnaceNavigationTransitions.forward(initialState, targetState)
-                },
-                popTransitionSpec = {
-                    PinnaceNavigationTransitions.backward(initialState, targetState)
-                },
-                entryProvider = entryProvider {
-                    entry<Route.Devices>(metadata = routeDepthMetadata(DepthRoot)) {
-                        DevicesScreen(
-                            container = container,
-                            onAdd = { navigator.editHost(null) },
-                            onOpen = { navigator.connect(it) },
-                            onEdit = { navigator.editHost(it) },
-                            onSettings = { navigator.openSettings() },
-                        )
-                    }
-
-                    entry<Route.Settings>(metadata = routeDepthMetadata(DepthChild)) {
-                        SettingsScreen(
-                            container = container,
-                            onBack = dropUnlessResumed { navigator.goBack() },
-                        )
-                    }
-
-                    entry<Route.EditHost>(metadata = routeDepthMetadata(DepthChild)) { route ->
-                        EditHostScreen(
-                            hosts = container.hosts,
-                            profileId = route.profileId,
-                            onBack = dropUnlessResumed { navigator.goBack() },
-                            onSaved = dropUnlessResumed { navigator.goBack() },
-                        )
-                    }
-
-                    entry<Route.Connect>(metadata = routeDepthMetadata(DepthChild)) { route ->
-                        ConnectScreen(
-                            container = container,
-                            profileId = route.profileId,
-                            onCancel = dropUnlessResumed { navigator.goBack() },
-                            onAdmitted = { navigator.onAdmitted(it) },
-                        )
-                    }
-
-                    entry<Route.Remote>(metadata = routeDepthMetadata(DepthSession)) { route ->
-                        val host = navigator.hostFor(route.profileId)
-                        if (host == null) {
-                            // Restored from process death: the session did not survive.
-                            LaunchedEffect(route) { navigator.discardRestoredRemote() }
-                        } else {
-                            // Release after the pop transition, never before it: the outgoing
-                            // Remote entry keeps rendering (and streaming) while it fades out.
-                            DisposableEffect(host) {
-                                onDispose { navigator.releaseHost(route.profileId, host) }
-                            }
-                            // A session cannot answer a pairing code or a password prompt in
-                            // place, so a reconnect only works when admission needs neither. The
-                            // saved credential covers a host that asks for its password again.
-                            val reconnect: suspend () -> ConnectedHost = remember(host.profileId) {
-                                suspend {
-                                    container.connector.connect(
-                                        profileId = host.profileId,
-                                        clientName = Build.MODEL?.takeIf { it.isNotBlank() }
-                                            ?: "Android",
-                                        prompts = object : AdmissionPrompts {
-                                            override suspend fun enterCode(
-                                                hostName: String,
-                                                previous: CodeRejection?,
-                                            ): String? = null
-
-                                            override suspend fun enterPassword(
-                                                user: MacUser,
-                                                rejected: Boolean,
-                                            ): String? =
-                                                container.credentials.load(host.profileId)
-                                                    ?: throw SessionException(
-                                                        SessionFailure.Unknown(
-                                                            "the host asks for its password before " +
-                                                                "each connection; save it for " +
-                                                                "biometric unlock to reconnect " +
-                                                                "automatically.",
-                                                        ),
-                                                    )
-                                        },
-                                    )
-                                }
-                            }
-                            RemoteScreen(
-                                connected = host,
-                                hostName = host.host.computerName,
-                                hosts = container.hosts,
-                                previews = container.previews,
-                                credentials = container.credentials,
-                                onLeave = { navigator.goBack() },
-                                pip = pip,
-                                reconnect = reconnect,
+        // Scenes are translucent while they move and fade, so the window surface behind them shows
+        // through. This fixed, opaque layer sits outside every navigation transition and keeps the
+        // background stable; only the scenes animate above it.
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            SharedTransitionLayout {
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = { navigator.goBack() },
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator(),
+                    ),
+                    sharedTransitionScope = this,
+                    transitionSpec = {
+                        PinnaceNavigationTransitions.forward(initialState, targetState)
+                    },
+                    popTransitionSpec = {
+                        PinnaceNavigationTransitions.backward(initialState, targetState)
+                    },
+                    entryProvider = entryProvider {
+                        entry<Route.Devices>(metadata = routeDepthMetadata(DepthRoot)) {
+                            DevicesScreen(
+                                container = container,
+                                onAdd = { navigator.editHost(null) },
+                                onOpen = { navigator.connect(it) },
+                                onEdit = { navigator.editHost(it) },
+                                onSettings = { navigator.openSettings() },
                             )
                         }
-                    }
-                },
-            )
+
+                        entry<Route.Settings>(metadata = routeDepthMetadata(DepthChild)) {
+                            SettingsScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                            )
+                        }
+
+                        entry<Route.EditHost>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                            EditHostScreen(
+                                hosts = container.hosts,
+                                profileId = route.profileId,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                                onSaved = dropUnlessResumed { navigator.goBack() },
+                            )
+                        }
+
+                        entry<Route.Connect>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                            ConnectScreen(
+                                container = container,
+                                profileId = route.profileId,
+                                onCancel = dropUnlessResumed { navigator.goBack() },
+                                onAdmitted = { navigator.onAdmitted(it) },
+                            )
+                        }
+
+                        entry<Route.Remote>(metadata = routeDepthMetadata(DepthSession)) { route ->
+                            val host = navigator.hostFor(route.profileId)
+                            if (host == null) {
+                                // Restored from process death: the session did not survive.
+                                LaunchedEffect(route) { navigator.discardRestoredRemote() }
+                            } else {
+                                // Release after the pop transition, never before it: the outgoing
+                                // Remote entry keeps rendering (and streaming) while it fades out.
+                                DisposableEffect(host) {
+                                    onDispose { navigator.releaseHost(route.profileId, host) }
+                                }
+                                // A session cannot answer a pairing code or a password prompt in
+                                // place, so a reconnect only works when admission needs neither. The
+                                // saved credential covers a host that asks for its password again.
+                                val reconnect: suspend () -> ConnectedHost = remember(host.profileId) {
+                                    suspend {
+                                        container.connector.connect(
+                                            profileId = host.profileId,
+                                            clientName = Build.MODEL?.takeIf { it.isNotBlank() }
+                                                ?: "Android",
+                                            prompts = object : AdmissionPrompts {
+                                                override suspend fun enterCode(
+                                                    hostName: String,
+                                                    previous: CodeRejection?,
+                                                ): String? = null
+
+                                                override suspend fun enterPassword(
+                                                    user: MacUser,
+                                                    rejected: Boolean,
+                                                ): String? =
+                                                    container.credentials.load(host.profileId)
+                                                        ?: throw SessionException(
+                                                            SessionFailure.Unknown(
+                                                                "the host asks for its password before " +
+                                                                    "each connection; save it for " +
+                                                                    "biometric unlock to reconnect " +
+                                                                    "automatically.",
+                                                            ),
+                                                        )
+                                            },
+                                        )
+                                    }
+                                }
+                                RemoteScreen(
+                                    connected = host,
+                                    hostName = host.host.computerName,
+                                    hosts = container.hosts,
+                                    previews = container.previews,
+                                    credentials = container.credentials,
+                                    onLeave = { navigator.goBack() },
+                                    pip = pip,
+                                    reconnect = reconnect,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }
