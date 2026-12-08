@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -68,6 +70,11 @@ import kotlinx.coroutines.launch
  *
  * The sheet is drawn over the remote view rather than replacing it, and the session viewport is
  * reported by the picture alone, so opening and closing it never resizes the host's display.
+ *
+ * Opening is a fade through, not a container transform: the bar and the launcher are each laid
+ * out at their final size and only their opacity follows the drag. The surface around them grows
+ * with the finger and reveals more of the launcher, but the cards, icons and text inside never
+ * rescale or reflow. Closing runs the same motion backwards.
  */
 @Composable
 internal fun LauncherDrawer(
@@ -231,6 +238,19 @@ internal fun LauncherDrawer(
         val horizontalInset = BAR_SIDE_INSET * (1f - fade)
 
         val showLauncher = open || heightPx > closedPx + 1f
+
+        // The two launcher stages laid out at the size they have when the sheet is fully open.
+        // The sheet only reveals more of them as it grows; requiredHeight keeps the content at
+        // that final size even while the surface around it is still short, so nothing inside is
+        // remeasured or reflowed by the finger.
+        val openHandlePx = with(density) { DRAG_HANDLE_HEIGHT.toPx() }
+        val compactContentHeight = with(density) {
+            (compactPx - openHandlePx).coerceAtLeast(0f).toDp()
+        }
+        val expandedContentHeight = with(density) {
+            (expandedPx - openHandlePx).coerceAtLeast(0f).toDp()
+        }
+
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -275,13 +295,37 @@ internal fun LauncherDrawer(
                             ),
                     )
                 }
-                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        // The fixed-size content is taller than this area while the sheet is
+                        // part-way open; clip it at the content edge so it never paints over
+                        // the handle above.
+                        .clipToBounds(),
+                ) {
+                    // The bar keeps its size and its place at the bottom of the surface while it
+                    // fades out, so the crossfade moves nothing but opacity.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .alpha(1f - fade),
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
-                        bar()
+                        // The surface around the bar grows wider and taller as it opens. These
+                        // insets cancel that growth, so the bar keeps the exact size and place
+                        // it had at rest and only its opacity changes.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = BAR_SIDE_INSET * fade,
+                                    end = BAR_SIDE_INSET * fade,
+                                    bottom = (BAR_BOTTOM_GAP + bottomInset) * fade,
+                                ),
+                        ) {
+                            bar()
+                        }
                     }
                     if (showLauncher) {
                         Crossfade(
@@ -289,34 +333,49 @@ internal fun LauncherDrawer(
                             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                             modifier = Modifier.fillMaxSize().alpha(fade),
                         ) { isExpanded ->
-                            LauncherContent(
-                                stage = if (isExpanded) {
-                                    LauncherStage.Expanded
-                                } else {
-                                    LauncherStage.Compact
-                                },
-                                cardHeight = cardHeight,
-                                query = query,
-                                onQueryChange = { query = it },
-                                hostName = hostName,
-                                isController = isController,
-                                snapshot = snapshot,
-                                icons = icons,
-                                thumbnails = thumbnails,
-                                problem = problem,
-                                isBusy = isBusy,
-                                onOpenApp = { app -> onOpenApp(app.path, app.name) },
-                                onShowWindow = onShowWindow,
-                                onWindowLongPress = { windowActions = it },
-                                onAppLongPress = onFetchDockMenu,
-                                onRetry = onRetry,
-                                onTakeControl = onTakeControl,
-                                onStats = onStats,
-                                onMore = onMore,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = bottomInset),
-                            )
+                            // Each stage is composed once at its final size and bottom-aligned
+                            // in the surface. The surface grows to reveal it; the content is
+                            // never squeezed, scaled, or re-laid out by the drag.
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                LauncherContent(
+                                    stage = if (isExpanded) {
+                                        LauncherStage.Expanded
+                                    } else {
+                                        LauncherStage.Compact
+                                    },
+                                    cardHeight = cardHeight,
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    hostName = hostName,
+                                    isController = isController,
+                                    snapshot = snapshot,
+                                    icons = icons,
+                                    thumbnails = thumbnails,
+                                    problem = problem,
+                                    isBusy = isBusy,
+                                    onOpenApp = { app -> onOpenApp(app.path, app.name) },
+                                    onShowWindow = onShowWindow,
+                                    onWindowLongPress = { windowActions = it },
+                                    onAppLongPress = onFetchDockMenu,
+                                    onRetry = onRetry,
+                                    onTakeControl = onTakeControl,
+                                    onStats = onStats,
+                                    onMore = onMore,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .requiredHeight(
+                                            if (isExpanded) {
+                                                expandedContentHeight
+                                            } else {
+                                                compactContentHeight
+                                            },
+                                        )
+                                        .padding(bottom = bottomInset),
+                                )
+                            }
                         }
                     }
                 }
