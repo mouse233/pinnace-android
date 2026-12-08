@@ -49,34 +49,23 @@ class LauncherLayoutTest {
     }
 
     @Test
-    fun `the expanded strip gives each window its shape`() {
-        val wide = launcherCardSize(150.dp, 2.2f, staggered = true)
-        val square = launcherCardSize(150.dp, 1.6f, staggered = true)
-        val tall = launcherCardSize(150.dp, 0.5f, staggered = true)
-        assertEquals(150f, square.height.value, 0.01f)
-        assertEquals(240f, square.width.value, 0.01f)
-        assertTrue("a wide window is shorter", wide.height < square.height)
-        assertTrue("a portrait window is taller", tall.height > square.height)
-        assertTrue("a portrait window is narrower", tall.width < square.width)
-    }
-
-    @Test
-    fun `the compact strip keeps one height for every window`() {
-        assertEquals(150f, launcherCardSize(150.dp, 2.2f, staggered = false).height.value, 0.01f)
-        assertEquals(150f, launcherCardSize(150.dp, 0.5f, staggered = false).height.value, 0.01f)
-    }
-
-    @Test
-    fun `windows are packed into the shorter column`() {
-        val windows = listOf(
-            window(id = 1, aspect = 1.6f),
-            window(id = 2, aspect = 0.75f),
-            window(id = 3, aspect = 1.6f),
+    fun `the expanded strip fills two rows then adds a column to the right`() {
+        val windows = (1L..5L).map { window(id = it, aspect = 1.6f) }
+        val columns = windowColumns(windows, rows = 2)
+        assertEquals(
+            listOf(listOf(1L, 2L), listOf(3L, 4L), listOf(5L)),
+            columns.map { column -> column.map { it.id } },
         )
-        val columns = staggeredWindowColumns(windows, 150.dp)
-        assertEquals(2, columns.size)
-        assertEquals(listOf(1L, 3L), columns[0].map { it.id })
-        assertEquals(listOf(2L), columns[1].map { it.id })
+    }
+
+    @Test
+    fun `the compact strip keeps one window per column`() {
+        val windows = (1L..3L).map { window(id = it, aspect = 1.6f) }
+        val columns = windowColumns(windows, rows = 1)
+        assertEquals(
+            listOf(listOf(1L), listOf(2L), listOf(3L)),
+            columns.map { column -> column.map { it.id } },
+        )
     }
 
     private fun window(id: Long, aspect: Float) = LauncherWindowInfo(
