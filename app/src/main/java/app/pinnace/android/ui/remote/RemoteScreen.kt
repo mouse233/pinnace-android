@@ -247,6 +247,7 @@ fun RemoteScreen(
 
     val state by session.state.collectAsState()
     val quality by session.quality.collectAsState()
+    val liveBitrate by session.liveBitrate.collectAsState()
     val encodedSize by session.encodedSize.collectAsState()
     val isController by session.isController.collectAsState()
     val controller by session.controller.collectAsState()
@@ -1212,9 +1213,10 @@ fun RemoteScreen(
         }
 
         if (statsVisible) {
-            StatsSheet(
+            StatsOverlay(
                 state = streaming,
                 quality = quality,
+                liveBitrate = liveBitrate,
                 encodedSize = encodedSize,
                 connected = link,
                 showsWindow = showsWindow,
@@ -1229,6 +1231,10 @@ fun RemoteScreen(
                     }
                 },
                 onDismiss = { statsVisible = false },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .safeDrawingPadding()
+                    .padding(12.dp),
             )
         }
 
@@ -2210,11 +2216,16 @@ private fun MenuBarSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The statistics as a floating card over the picture. The remote view stays visible and usable
+ * around it; only the card's own bounds take touches. It scrolls on short screens instead of
+ * becoming a sheet that hides what is being measured.
+ */
 @Composable
-private fun StatsSheet(
+private fun StatsOverlay(
     state: RemoteSessionState.Streaming?,
     quality: StreamQuality?,
+    liveBitrate: Long,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
     showsWindow: Boolean?,
@@ -2223,11 +2234,21 @@ private fun StatsSheet(
     framesPerSecond: Long,
     onRefreshPaths: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Surface(
+        modifier = modifier
+            .widthIn(max = 380.dp)
+            .testTag("stats-overlay"),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        tonalElevation = 6.dp,
+        shadowElevation = 16.dp,
+    ) {
         StatsContent(
             state = state,
             quality = quality,
+            liveBitrate = liveBitrate,
             encodedSize = encodedSize,
             connected = connected,
             showsWindow = showsWindow,
@@ -2235,7 +2256,11 @@ private fun StatsSheet(
             frames = frames,
             framesPerSecond = framesPerSecond,
             onRefreshPaths = onRefreshPaths,
-            modifier = Modifier.padding(24.dp),
+            onDismiss = onDismiss,
+            modifier = Modifier
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
 }
@@ -2244,6 +2269,7 @@ private fun StatsSheet(
 private fun StatsContent(
     state: RemoteSessionState.Streaming?,
     quality: StreamQuality?,
+    liveBitrate: Long,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
     showsWindow: Boolean?,
@@ -2251,6 +2277,7 @@ private fun StatsContent(
     frames: Long,
     framesPerSecond: Long,
     onRefreshPaths: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val size = encodedSize ?: quality?.size ?: state?.display
@@ -2271,11 +2298,20 @@ private fun StatsContent(
         }
     }
     Column(modifier = modifier) {
-        Text(
-            text = stringResource(R.string.stats_title),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.stats_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = stringResource(R.string.hide_stats),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         StatsRow(stringResource(R.string.stats_codec), codec?.let { video ->
             if (audio != null) "$video / $audio" else video
         })
@@ -2285,9 +2321,10 @@ private fun StatsContent(
         )
         StatsRow(stringResource(R.string.stats_fps), framesPerSecond.toString())
         StatsRow(stringResource(R.string.stats_frames), frames.toString())
+        // What the link delivers right now, not the cap the host is aiming for.
         StatsRow(
             stringResource(R.string.stats_bitrate),
-            quality?.let { formatBitrate(it.bitrate) },
+            liveBitrate.takeIf { it > 0 }?.let(::formatBitrate),
         )
         StatsRow(
             stringResource(R.string.stats_rtt),
