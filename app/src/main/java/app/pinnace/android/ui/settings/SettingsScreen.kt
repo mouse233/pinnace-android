@@ -2,6 +2,7 @@ package app.pinnace.android.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,7 +41,11 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
 import app.pinnace.android.data.ThemeMode
+import app.pinnace.android.diagnostics.CoreLog
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.text.font.FontFamily
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,6 +58,8 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     var resetOpen by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    // Re-reading the ring buffer is manual: logs are for support, not a live console.
+    var logTick by remember { mutableStateOf(0) }
     val versionName = remember {
         try {
             @Suppress("DEPRECATION")
@@ -119,6 +126,51 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             }
             message?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                stringResource(R.string.settings_diagnostics),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                stringResource(R.string.settings_core_log_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val logEntries = remember(logTick) { CoreLog.snapshot() }
+            if (logEntries.isEmpty()) {
+                Text(
+                    stringResource(R.string.settings_core_log_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                val time = remember { DateFormat.getTimeInstance(DateFormat.MEDIUM) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    logEntries.takeLast(8).forEach { entry ->
+                        Text(
+                            text = "${time.format(Date(entry.atMillis))} ${entry.level} " +
+                                "${entry.target}: ${entry.message}",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { logTick++ }) {
+                    Text(stringResource(R.string.settings_core_log_refresh))
+                }
+                TextButton(
+                    onClick = {
+                        CoreLog.clear()
+                        logTick++
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_core_log_clear))
+                }
             }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
