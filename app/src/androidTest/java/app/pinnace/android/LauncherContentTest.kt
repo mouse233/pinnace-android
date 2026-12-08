@@ -13,9 +13,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -52,6 +54,7 @@ class LauncherContentTest {
     private fun show(
         snapshot: LauncherSnapshot,
         stage: LauncherStage = LauncherStage.Expanded,
+        onMore: () -> Unit = {},
     ) {
         compose.setContent {
             PinnaceTheme {
@@ -76,7 +79,7 @@ class LauncherContentTest {
                         onRetry = {},
                         onTakeControl = {},
                         onStats = {},
-                        onDisconnect = {},
+                        onMore = onMore,
                     )
                 }
             }
@@ -147,6 +150,22 @@ class LauncherContentTest {
         compose.onNodeWithText("Dock").assertIsDisplayed()
         compose.onNodeWithText("All apps").assertDoesNotExist()
         compose.onNodeWithText("Search apps and windows").assertDoesNotExist()
+    }
+
+    @Test
+    fun launcherMoreOpensTheSharedPanel() {
+        var morePressed = false
+        show(
+            LauncherSnapshot(
+                windows = emptyList(),
+                dock = emptyList(),
+                apps = emptyList(),
+            ),
+            onMore = { morePressed = true },
+        )
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        assertTrue(morePressed)
     }
 
     @Test
@@ -240,7 +259,7 @@ class LauncherContentTest {
                     onRetry = {},
                     onTakeControl = {},
                     onStats = {},
-                    onDisconnect = {},
+                    onMore = {},
                     onOpen = { open = true },
                     onDismiss = {
                         open = false

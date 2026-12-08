@@ -89,7 +89,7 @@ internal fun LauncherDrawer(
     onRetry: () -> Unit,
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
-    onDisconnect: () -> Unit,
+    onMore: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     launcherEnabled: Boolean = true,
@@ -312,7 +312,7 @@ internal fun LauncherDrawer(
                                 onRetry = onRetry,
                                 onTakeControl = onTakeControl,
                                 onStats = onStats,
-                                onDisconnect = onDisconnect,
+                                onMore = onMore,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(bottom = bottomInset),
