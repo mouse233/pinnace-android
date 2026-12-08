@@ -96,6 +96,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -109,6 +110,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.pinnace.android.R
@@ -150,6 +152,7 @@ import kotlinx.coroutines.withContext
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
 private const val NETWORK_CHANGE_DEBOUNCE_MS = 1_000L
+private const val VIEWPORT_SETTLE_MS = 120L
 private const val IME_ROW_HEIGHT_DP = 72
 private const val IME_ROW_MAX_WIDTH_DP = 420
 
@@ -177,6 +180,7 @@ fun RemoteScreen(
     previews: PreviewCache,
     credentials: CredentialStore,
     onLeave: () -> Unit,
+    pip: PipController? = null,
 ) {
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -236,11 +240,16 @@ fun RemoteScreen(
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
     val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
 
+    val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
     var statsVisible by remember { mutableStateOf(false) }
     var soundOn by remember { mutableStateOf(audioSupported) }
-    // Where the fitted picture sits in the window, so the text row can follow the host's field.
+    // Where the fitted picture sits, for the text row (root) and the PiP transition (window).
     var videoBounds by remember { mutableStateOf(Rect.Zero) }
+    var videoWindowBounds by remember { mutableStateOf(Rect.Zero) }
+    // The remote viewport before the PiP window shrank it; the Mac's display keeps its size while
+    // the phone is a small PiP window, and returns to this size afterwards.
+    var remoteViewport by remember { mutableStateOf<IntSize?>(null) }
     var draft by remember { mutableStateOf("") }
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -313,7 +322,8 @@ fun RemoteScreen(
 
     // Back never drops a running session on one stray press: it closes the IME or a sheet, then
     // returns from a window to the launcher, and only then asks before disconnecting.
-    BackHandler {
+    // In the PiP window Back belongs to the system, which closes the window and finishes.
+    BackHandler(enabled = !inPip) {
         when {
             keyboardOpen -> closeKeyboard()
             touchBarOpen -> touchBarOpen = false
@@ -454,13 +464,46 @@ fun RemoteScreen(
 
     val streaming = state as? RemoteSessionState.Streaming
 
+    // A streaming display can become a PiP window when the person swipes home. The launcher is
+    // drawn by this client and has no video to keep, a locked Mac needs the unlock overlay, and no
+    // session means nothing to watch.
+    val pipWanted = streaming != null && mode == RemoteMode.REMOTE && lockedUser == null
+    LaunchedEffect(pip, pipWanted, videoWindowBounds, inPip) {
+        when {
+            !pipWanted -> pip?.setPictureInPicture(false, null)
+            // The PiP window already exists; changing its params mid-flight would fight the
+            // system's transition.
+            inPip -> Unit
+            else -> pip?.setPictureInPicture(
+                enabled = true,
+                sourceRect = videoWindowBounds.takeIf { it.width >= 1f && it.height >= 1f },
+            )
+        }
+    }
+    DisposableEffect(pip) {
+        onDispose { pip?.setPictureInPicture(false, null) }
+    }
+
+    // The PiP window is for watching. Close every control that would not fit, so the small window
+    // shows the picture alone.
+    LaunchedEffect(inPip) {
+        if (!inPip) return@LaunchedEffect
+        if (keyboardOpen) closeKeyboard()
+        moreOpen = false
+        bitrateOpen = false
+        menuOpen = false
+        touchBarOpen = false
+        statsVisible = false
+        confirmLeave = false
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
-                if (mode != RemoteMode.REMOTE || keyboardOpen || touchBarOpen || menuOpen ||
-                    moreOpen
+                if (inPip || mode != RemoteMode.REMOTE || keyboardOpen || touchBarOpen ||
+                    menuOpen || moreOpen
                 ) {
                     return@onPreviewKeyEvent false
                 }
@@ -519,18 +562,32 @@ fun RemoteScreen(
                 onDisconnect = { confirmLeave = true },
             )
         } else if (streaming != null && mode == RemoteMode.REMOTE) {
-            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            // Report the viewport once the window settles. Entering PiP animates through
+            // intermediate sizes, and reporting those would shrink the Mac's display to the tiny
+            // window. This effect lives with the branch, so returning from the launcher reports
+            // the display again even when the size did not change. Values are read after the
+            // delay because the effect captures the composition that started it.
+            val currentInPip = rememberUpdatedState(inPip)
+            val currentKeyboard = rememberUpdatedState(keyboardOpen)
+            val latestViewport = rememberUpdatedState(remoteViewport)
+            LaunchedEffect(inPip, keyboardOpen, remoteViewport) {
+                if (currentInPip.value || currentKeyboard.value) return@LaunchedEffect
+                delay(VIEWPORT_SETTLE_MS)
+                val size = latestViewport.value ?: return@LaunchedEffect
+                if (currentInPip.value || currentKeyboard.value) return@LaunchedEffect
+                session.resizeDisplay(viewportOf(size.width, size.height, density.density))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (inPip) Modifier else Modifier.safeDrawingPadding()),
+            ) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .onSizeChanged { size ->
-                            if (!keyboardOpen) {
-                                session.resizeDisplay(
-                                    viewportOf(size.width, size.height, density.density),
-                                )
-                            }
-                        },
+                        // The LaunchedEffect above reports the settled size; store it here.
+                        .onSizeChanged { remoteViewport = it },
                     contentAlignment = Alignment.Center,
                 ) {
                     val source = encodedSize ?: streaming.display
@@ -550,7 +607,10 @@ fun RemoteScreen(
                                 width = with(density) { fit.width.toDp() },
                                 height = with(density) { fit.height.toDp() },
                             )
-                            .onGloballyPositioned { videoBounds = it.boundsInRoot() },
+                            .onGloballyPositioned {
+                                videoBounds = it.boundsInRoot()
+                                videoWindowBounds = it.boundsInWindow()
+                            },
                     ) {
                         AndroidView(
                             factory = { ctx ->
@@ -575,7 +635,10 @@ fun RemoteScreen(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(session) {
+                                .pointerInput(session, inPip) {
+                                // The PiP window is for watching; taps there should not click
+                                // into the Mac by accident.
+                                if (inPip) return@pointerInput
                                 awaitEachGesture {
                                     val first = awaitFirstDown(requireUnconsumed = false)
                                     val size = this.size
@@ -765,7 +828,7 @@ fun RemoteScreen(
                                 }
                             },
                         )
-                        if (isController) {
+                        if (isController && !inPip) {
                             CloseButtonOverlay(
                                 rect = closeButton,
                                 onClose = session::closeWindowFromButton,
@@ -773,13 +836,13 @@ fun RemoteScreen(
                             )
                         }
                         val caret = textInput?.caret
-                        if (keyboardOpen && isController && caret != null) {
+                        if (keyboardOpen && isController && !inPip && caret != null) {
                             CaretIndicator(caret = caret, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }
 
-                if (!keyboardOpen) {
+                if (!keyboardOpen && !inPip) {
                     val frontApp = menuBar?.appName ?: activeWindow?.appName ?: hostName
                     // Only pair the active window's title and icon with the frontmost app when
                     // they belong to it; the menu bar may have moved on to another app.
@@ -825,7 +888,7 @@ fun RemoteScreen(
                 }
             }
 
-            audioUnavailable?.let { detail ->
+            if (!inPip) audioUnavailable?.let { detail ->
                 Text(
                     text = stringResource(R.string.audio_unavailable, detail),
                     color = Color.White,
@@ -839,7 +902,7 @@ fun RemoteScreen(
                 )
             }
 
-            if (keyboardOpen) {
+            if (keyboardOpen && !inPip) {
                 val margin = with(density) { 8.dp.toPx() }
                 // The row follows the host's focused field and the keyboard, instead of sitting at
                 // the bottom of the window where it may cover the field it is typing into.
@@ -884,7 +947,7 @@ fun RemoteScreen(
         // The host tells every session who operates the Mac. Say why taps do nothing, and offer
         // to take over, rather than leaving the picture silently unresponsive.
         val watching = controller
-        if (streaming != null && watching != null && watching != Controller.You) {
+        if (!inPip && streaming != null && watching != null && watching != Controller.You) {
             ControlBanner(
                 controller = watching,
                 onTakeControl = session::takeControl,

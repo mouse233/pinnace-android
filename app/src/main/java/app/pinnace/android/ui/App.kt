@@ -32,6 +32,7 @@ import app.pinnace.android.ui.navigation.PinnaceNavigationTransitions
 import app.pinnace.android.ui.navigation.PinnaceNavigator
 import app.pinnace.android.ui.navigation.Route
 import app.pinnace.android.ui.navigation.routeDepthMetadata
+import app.pinnace.android.ui.remote.PipController
 import app.pinnace.android.ui.remote.RemoteScreen
 import app.pinnace.android.ui.settings.SettingsScreen
 import app.pinnace.android.ui.theme.PinnaceTheme
@@ -39,7 +40,7 @@ import app.pinnace.core.ffi.AuthenticationFailure
 import app.pinnace.core.ffi.Failure
 
 @Composable
-fun PinnaceApp(container: AppContainer) {
+fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
     val settings by container.settings.settings.collectAsState(AppSettings())
     val mode = settings.themeMode
     val dark = when (mode) {
@@ -125,6 +126,7 @@ fun PinnaceApp(container: AppContainer) {
                                 previews = container.previews,
                                 credentials = container.credentials,
                                 onLeave = { navigator.goBack() },
+                                pip = pip,
                             )
                         }
                     }
