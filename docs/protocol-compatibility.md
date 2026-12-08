@@ -36,6 +36,9 @@ What the client app owns:
 - `beginSession` options (display size, codecs, bitrate, audio) and media lifecycle.
 - Media packet handling: video header parsing, NAL-unit validation, keyframe recovery,
   `report` frames; audio packets; blob/preview handling.
+- Preview, bitrate, unlock and close-control messages (M8): `FetchPreview`/`Blob.Preview`,
+  `SetMaxBitrate`, `Unlock`/`ScreenLocked`/`ScreenUnlocked`/`UnlockFailed`, and `CloseButton`
+  driving the two-step close control. See section 3b.
 - Input encoding and coordinate mapping; IME/key handling; control ownership UI.
 - Launcher flow (M7 extension): `FetchLauncher`, `OpenApp`/`ShowWindow`, `CloseWindow`,
   `FetchMenuBar`/`FetchMenu`/`PressMenuItem`, `FetchDockMenu`/`PressDockMenuItem`, and
@@ -109,6 +112,21 @@ The pinned FFI at v0.1.5 already exposes the whole launcher flow, so no upstream
 
 `LauncherContents.notice` maps to Accessibility/Screen-Recording guidance. The UI does not
 invent content when the host sends none. All of this is **Not tested** against a real host.
+
+### 3b. Preview, bitrate, unlock and the two-step close control (M8)
+
+| Message / API | Use |
+| --- | --- |
+| `ControlRequest.FetchPreview` / `Blob.Preview(jpeg)` | Sent in `admitted` just before `beginSession`. The JPEG is decoded for the starting overlay and the device cards, and kept only in memory by `PreviewCache`; an empty capture never replaces a picture and nothing is written to disk. |
+| `ControlRequest.SetMaxBitrate(bitrate)` | Session-only. More → Stream quality offers 3/5/10/20/50 Mbit/s and clamps to 0.5–100 Mbit/s; the current value also seeds `SessionOptions.maxBitrate`. |
+| `HostInfo.locked`, `HostFeature.UNLOCK`, `ControlRequest.Unlock(password)`, `ControlResponse.ScreenLocked` / `ScreenUnlocked` / `UnlockFailed` | A locked Mac covers the session with an unlock overlay. A Mac login password saved at admission with explicit opt-in (AES-GCM under a non-exportable Android Keystore key) is released only after the platform `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; otherwise the person types it. A saved password the host rejects is deleted instead of being offered again. |
+| `ControlResponse.CloseButton(rect)` / `ControlRequest.CloseWindow(id?)` | The host sends the active window's normalized traffic-light cluster only to the controlling session. The client blocks that area, and tapping it opens a 56 dp client-drawn close button; a second tap sends `CloseWindow` (nil id = the active window on the display), a tap elsewhere or a 4 s timeout dismisses it. The cluster itself is never sent as pointer input; the host already keeps every window button clear of pointer moves and clicks. |
+
+The biometric step is an app-level gate, not a Keystore auth-bound cipher: on current Android
+releases a device-credential prompt cannot reliably authorize an auth-bound key. The wrapping key
+itself is non-exportable and app-bound, the credential files are app-private and excluded from
+backup, and an identity reset deletes them with the saved host keys. All of this is **Not tested**
+against a real host.
 
 ## 4. Android integration findings
 

@@ -64,6 +64,8 @@
     <string name="connect_password_label">Mac 密码</string>
     <string name="password_for">请输入 %2$s 上 %1$s 的登录密码。</string>
     <string name="password_rejected">密码未被接受。</string>
+    <string name="save_password_for_unlock">保存密码以便生物识别解锁</string>
+    <string name="save_password_hint">密码会加密保存在本机，之后可用指纹或屏幕锁解锁已锁定的 Mac。</string>
     <string name="connect">连接</string>
     <string name="cancelled">已取消</string>
     <string name="failure_no_addresses">此设备没有地址，请先添加。</string>
@@ -111,6 +113,20 @@
     <string name="send">发送</string>
     <string name="close_keyboard">关闭键盘</string>
     <string name="audio_unavailable">声音已关闭：%1$s</string>
+    <string name="remote_bitrate">串流画质</string>
+    <string name="bitrate_body">在 Wi-Fi 较弱或需要省电时调低上限。Mac 会按新上限重新配置编码器。</string>
+
+    <string name="unlock_title">Mac 已锁定</string>
+    <string name="unlock_body">在 %2$s 上，%1$s 已锁定。解锁后可继续使用会话。</string>
+    <string name="unlock_password_label">Mac 密码</string>
+    <string name="unlock_button">解锁</string>
+    <string name="unlock_with_biometrics">使用生物识别解锁</string>
+    <string name="unlock_saved_hint">确认是你本人后，才会使用本机保存的 Mac 密码。</string>
+    <string name="unlock_enter_password">改为输入密码</string>
+    <string name="unlock_wrong_password">Mac 未接受该密码。</string>
+    <string name="unlock_too_many">尝试次数过多，请稍后再试。</string>
+    <string name="unlock_unavailable">此主机不允许远程解锁。</string>
+    <string name="unlock_saved_unreadable">无法读取保存的密码，请重新输入。</string>
 
     <string name="launcher_windows">窗口</string>
     <string name="launcher_dock">Dock</string>

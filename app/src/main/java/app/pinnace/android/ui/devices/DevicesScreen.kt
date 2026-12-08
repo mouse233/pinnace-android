@@ -3,6 +3,7 @@ package app.pinnace.android.ui.devices
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,8 +23,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -50,7 +54,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -58,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
+import app.pinnace.android.ui.remote.rememberBlobImage
 import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.ConnectionDiagnostics
 import app.pinnace.android.connection.LocalNetworkPermission
@@ -77,6 +84,7 @@ fun DevicesScreen(
     onSettings: () -> Unit,
 ) {
     val hosts by container.hosts.hosts.collectAsState(emptyList())
+    val previews by container.previews.previews.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -179,6 +187,7 @@ fun DevicesScreen(
                 items(hosts, key = { it.id }) { profile ->
                     HostCard(
                         profile = profile,
+                        preview = previews[profile.id],
                         grid = true,
                         onClick = { onOpen(profile.id) },
                         onEdit = { onEdit(profile.id) },
@@ -198,6 +207,7 @@ fun DevicesScreen(
                 items(hosts, key = { it.id }) { profile ->
                     HostCard(
                         profile = profile,
+                        preview = previews[profile.id],
                         grid = false,
                         onClick = { onOpen(profile.id) },
                         onEdit = { onEdit(profile.id) },
@@ -217,7 +227,11 @@ fun DevicesScreen(
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
-                    scope.launch { container.hosts.delete(profile.id) }
+                    scope.launch {
+                        container.hosts.delete(profile.id)
+                        container.previews.remove(profile.id)
+                        container.credentials.delete(profile.id)
+                    }
                 }) {
                     Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
@@ -253,9 +267,39 @@ private fun EmptyDevices(modifier: Modifier, onAdd: () -> Unit) {
     }
 }
 
+/**
+ * The last screen the host sent with `fetchPreview`, or a neutral placeholder. The picture is kept
+ * only in memory by [app.pinnace.android.data.PreviewCache], so it never survives the process.
+ */
+@Composable
+private fun HostPreview(bytes: ByteArray?, modifier: Modifier = Modifier) {
+    val image = rememberBlobImage(bytes)
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Icon(
+                Icons.Default.Computer,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(40.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun HostCard(
     profile: HostProfile,
+    preview: ByteArray?,
     grid: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
@@ -270,6 +314,13 @@ private fun HostCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            HostPreview(
+                bytes = preview,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (grid) Modifier.aspectRatio(1.6f) else Modifier.height(72.dp))
+                    .clip(RoundedCornerShape(12.dp)),
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = profile.displayName,

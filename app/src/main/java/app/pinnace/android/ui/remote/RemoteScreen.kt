@@ -43,11 +43,13 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -99,6 +102,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.pinnace.android.R
+import app.pinnace.android.data.CredentialStore
+import app.pinnace.android.data.PreviewCache
+import app.pinnace.android.security.BiometricGate
 import app.pinnace.android.session.ActiveWindow
 import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.MenuBarInfo
@@ -119,13 +125,25 @@ import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.StreamQuality
+import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.VideoCodec
 import java.util.Locale
 import kotlin.math.hypot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
+
+private val BITRATE_OPTIONS = listOf(
+    3_000_000L,
+    5_000_000L,
+    10_000_000L,
+    20_000_000L,
+    50_000_000L,
+)
 
 /**
  * The remote screen. After a session is ready it shows the host's launcher (windows, Dock, apps);
@@ -140,9 +158,12 @@ private const val BUTTON_RIGHT = 2
 fun RemoteScreen(
     connected: ConnectedHost,
     hostName: String,
+    previews: PreviewCache,
+    credentials: CredentialStore,
     onLeave: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val view = LocalView.current
@@ -179,6 +200,11 @@ fun RemoteScreen(
     val touchBar by session.touchBar.collectAsState()
     val touchBarPreviews by session.touchBarPreviews.collectAsState()
     val touchBarFailed by session.touchBarFailed.collectAsState()
+    val preview by session.preview.collectAsState()
+    val closeButton by session.closeButton.collectAsState()
+    val lockedUser by session.lockedUser.collectAsState()
+    val unlockFailure by session.unlockFailure.collectAsState()
+    val maxBitrate by session.maxBitrate.collectAsState()
 
     val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
@@ -191,9 +217,16 @@ fun RemoteScreen(
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
+    var bitrateOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var touchBarOpen by remember { mutableStateOf(false) }
     var selectedMenu by remember { mutableStateOf<Int?>(null) }
+    var unlockBusy by remember { mutableStateOf(false) }
+    var unlockMessage by remember { mutableStateOf<String?>(null) }
+    var unlockUsedSaved by remember { mutableStateOf(false) }
+    var hasSavedPassword by remember { mutableStateOf(false) }
+    var biometricAvailable by remember { mutableStateOf(false) }
+    val biometric = remember(context) { BiometricGate(context) }
     val textField = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -215,6 +248,41 @@ fun RemoteScreen(
         draft = ""
     }
 
+    fun submitUnlock(password: String) {
+        if (password.isEmpty()) return
+        unlockUsedSaved = false
+        unlockBusy = true
+        unlockMessage = null
+        session.unlock(password)
+    }
+
+    fun startBiometricUnlock() {
+        val user = lockedUser ?: return
+        unlockMessage = null
+        biometric.authenticate(
+            title = resources.getString(R.string.unlock_title),
+            subtitle = resources.getString(R.string.unlock_body, user.name, hostName),
+            onSuccess = {
+                scope.launch {
+                    unlockBusy = true
+                    val saved = withContext(Dispatchers.IO) { credentials.load(connected.profileId) }
+                    if (saved == null) {
+                        hasSavedPassword = false
+                        unlockBusy = false
+                        unlockMessage = resources.getString(R.string.unlock_saved_unreadable)
+                    } else {
+                        unlockUsedSaved = true
+                        session.unlock(saved)
+                    }
+                }
+            },
+            onError = { message ->
+                unlockBusy = false
+                unlockMessage = message
+            },
+        )
+    }
+
     // Back never drops a running session on one stray press: it closes the IME or a sheet, then
     // returns from a window to the launcher, and only then asks before disconnecting.
     BackHandler {
@@ -222,6 +290,7 @@ fun RemoteScreen(
             keyboardOpen -> closeKeyboard()
             touchBarOpen -> touchBarOpen = false
             menuOpen -> menuOpen = false
+            bitrateOpen -> bitrateOpen = false
             moreOpen -> moreOpen = false
             statsVisible -> statsVisible = false
             mode == RemoteMode.REMOTE && launcherSupported -> {
@@ -237,6 +306,7 @@ fun RemoteScreen(
         view.keepScreenOn = true
         onDispose {
             view.keepScreenOn = false
+            biometric.cancel()
             session.stop()
         }
     }
@@ -244,6 +314,43 @@ fun RemoteScreen(
     LaunchedEffect(session) {
         // The launcher needs the control session before any Surface exists; start it now.
         session.start()
+    }
+
+    // The host's still is sensitive; the whitepaper allows it only in memory, for the device list.
+    LaunchedEffect(preview) {
+        preview?.let { previews.put(connected.profileId, it) }
+    }
+
+    LaunchedEffect(lockedUser) {
+        if (lockedUser == null) {
+            unlockBusy = false
+            unlockMessage = null
+            return@LaunchedEffect
+        }
+        // A locked Mac cannot use anything behind this overlay.
+        keyboardOpen = false
+        moreOpen = false
+        bitrateOpen = false
+        menuOpen = false
+        touchBarOpen = false
+        statsVisible = false
+        unlockBusy = false
+        unlockMessage = null
+        hasSavedPassword = withContext(Dispatchers.IO) { credentials.has(connected.profileId) }
+        biometricAvailable = biometric.isAvailable
+    }
+
+    LaunchedEffect(unlockFailure, lockedUser) {
+        if (unlockFailure != null || lockedUser == null) unlockBusy = false
+        when {
+            lockedUser == null -> unlockUsedSaved = false
+            unlockFailure == UnlockFailure.WRONG_PASSWORD && unlockUsedSaved -> {
+                // The Mac changed its login password; stop offering the stale saved one.
+                unlockUsedSaved = false
+                withContext(Dispatchers.IO) { credentials.delete(connected.profileId) }
+                hasSavedPassword = false
+            }
+        }
     }
 
     LaunchedEffect(keyboardOpen) {
@@ -371,33 +478,36 @@ fun RemoteScreen(
                         containerHeight = constraints.maxHeight.toFloat(),
                         aspect = aspect,
                     )
-                    AndroidView(
-                        factory = { ctx ->
-                            SurfaceView(ctx).apply {
-                                holder.addCallback(object : SurfaceHolder.Callback {
-                                    override fun surfaceCreated(holder: SurfaceHolder) {
-                                        session.start(holder.surface)
-                                    }
+                    Box(
+                        modifier = Modifier.size(
+                            width = with(density) { fit.width.toDp() },
+                            height = with(density) { fit.height.toDp() },
+                        ),
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                SurfaceView(ctx).apply {
+                                    holder.addCallback(object : SurfaceHolder.Callback {
+                                        override fun surfaceCreated(holder: SurfaceHolder) {
+                                            session.start(holder.surface)
+                                        }
 
-                                    override fun surfaceChanged(
-                                        holder: SurfaceHolder,
-                                        format: Int,
-                                        width: Int,
-                                        height: Int,
-                                    ) = Unit
+                                        override fun surfaceChanged(
+                                            holder: SurfaceHolder,
+                                            format: Int,
+                                            width: Int,
+                                            height: Int,
+                                        ) = Unit
 
-                                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                        session.detachSurface(holder.surface)
-                                    }
-                                })
-                            }
-                        },
-                        modifier = Modifier
-                            .size(
-                                width = with(density) { fit.width.toDp() },
-                                height = with(density) { fit.height.toDp() },
-                            )
-                            .pointerInput(session) {
+                                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                            session.detachSurface(holder.surface)
+                                        }
+                                    })
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(session) {
                                 awaitEachGesture {
                                     val first = awaitFirstDown(requireUnconsumed = false)
                                     val size = this.size
@@ -586,7 +696,15 @@ fun RemoteScreen(
                                     }
                                 }
                             },
-                    )
+                        )
+                        if (isController) {
+                            CloseButtonOverlay(
+                                rect = closeButton,
+                                onClose = session::closeWindowFromButton,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
 
                 if (!keyboardOpen) {
@@ -665,7 +783,7 @@ fun RemoteScreen(
                 )
             }
         } else if (state is RemoteSessionState.Starting) {
-            StartingOverlay(hostName = hostName)
+            StartingOverlay(hostName = hostName, preview = preview)
         }
 
         when (val current = state) {
@@ -690,6 +808,7 @@ fun RemoteScreen(
                 launcherSupported = launcherSupported,
                 isController = isController,
                 soundOn = soundOn,
+                bitrate = formatBitrate(maxBitrate),
                 onDismiss = { moreOpen = false },
                 onLauncher = { moreOpen = false; session.showLauncher() },
                 onCloseWindow = { moreOpen = false; session.closeActiveWindow() },
@@ -699,6 +818,7 @@ fun RemoteScreen(
                     soundOn = !soundOn
                     session.setAudio(soundOn)
                 },
+                onBitrate = { moreOpen = false; bitrateOpen = true },
                 onStats = { moreOpen = false; statsVisible = true },
                 onTakeControl = { moreOpen = false; session.takeControl() },
                 onDisconnect = { moreOpen = false; confirmLeave = true },
@@ -760,6 +880,14 @@ fun RemoteScreen(
             )
         }
 
+        if (bitrateOpen) {
+            BitrateSheet(
+                current = maxBitrate,
+                onSelect = session::setMaxBitrate,
+                onDismiss = { bitrateOpen = false },
+            )
+        }
+
         if (confirmLeave) {
             AlertDialog(
                 onDismissRequest = { confirmLeave = false },
@@ -780,28 +908,58 @@ fun RemoteScreen(
                 },
             )
         }
+
+        // The host said the Mac's screen is locked; nothing else is usable until it is unlocked.
+        if (streaming != null) {
+            lockedUser?.let { user ->
+                UnlockOverlay(
+                    user = user,
+                    hostName = hostName,
+                    unlockSupported = HostFeature.UNLOCK in connected.host.features,
+                    savedPassword = hasSavedPassword,
+                    biometricAvailable = biometricAvailable,
+                    failure = unlockFailure,
+                    busy = unlockBusy,
+                    message = unlockMessage,
+                    onBiometric = ::startBiometricUnlock,
+                    onSubmitPassword = ::submitUnlock,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun StartingOverlay(hostName: String) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.remote_starting),
-            color = Color.White,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-            text = hostName,
-            color = Color.White.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+private fun StartingOverlay(hostName: String, preview: ByteArray?) {
+    val image = rememberBlobImage(preview)
+    Box(modifier = Modifier.fillMaxSize()) {
+        image?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        }
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.remote_starting),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = hostName,
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 
@@ -964,11 +1122,13 @@ private fun MoreSheet(
     launcherSupported: Boolean,
     isController: Boolean,
     soundOn: Boolean,
+    bitrate: String,
     onDismiss: () -> Unit,
     onLauncher: () -> Unit,
     onCloseWindow: () -> Unit,
     onKeyboard: () -> Unit,
     onSound: () -> Unit,
+    onBitrate: () -> Unit,
     onStats: () -> Unit,
     onTakeControl: () -> Unit,
     onDisconnect: () -> Unit,
@@ -1009,6 +1169,12 @@ private fun MoreSheet(
                 onClick = onSound,
             )
             MoreItem(
+                icon = Icons.Default.Speed,
+                label = stringResource(R.string.remote_bitrate),
+                supporting = bitrate,
+                onClick = onBitrate,
+            )
+            MoreItem(
                 icon = Icons.Default.Info,
                 label = stringResource(R.string.stats_title),
                 onClick = onStats,
@@ -1034,14 +1200,65 @@ private fun MoreSheet(
 private fun MoreItem(
     icon: ImageVector,
     label: String,
+    supporting: String? = null,
     color: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(label, color = color) },
+        supportingContent = if (supporting != null) {
+            { Text(supporting) }
+        } else {
+            null
+        },
         leadingContent = { Icon(icon, contentDescription = null, tint = color) },
         modifier = Modifier.clickable(onClick = onClick),
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BitrateSheet(
+    current: Long,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            Text(
+                text = stringResource(R.string.remote_bitrate),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            )
+            Text(
+                text = stringResource(R.string.bitrate_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            BITRATE_OPTIONS.forEach { option ->
+                ListItem(
+                    headlineContent = { Text(formatBitrate(option)) },
+                    trailingContent = if (option == current) {
+                        {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.clickable {
+                        onSelect(option)
+                        onDismiss()
+                    },
+                )
+            }
+        }
+    }
 }
 
 /**

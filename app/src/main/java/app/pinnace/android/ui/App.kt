@@ -122,6 +122,8 @@ fun PinnaceApp(container: AppContainer) {
                             RemoteScreen(
                                 connected = host,
                                 hostName = host.host.computerName,
+                                previews = container.previews,
+                                credentials = container.credentials,
                                 onLeave = { navigator.goBack() },
                             )
                         }

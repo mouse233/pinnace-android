@@ -155,6 +155,12 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                                 // A host key was saved against the old device identity, so it can
                                 // never be used again; forgetting it lets the next connection pair.
                                 container.hosts.forgetAllTrust()
+                                // Saved Mac passwords belong to the discarded identity too. A
+                                // Keystore failure here must not report the identity reset as failed.
+                                try {
+                                    container.credentials.deleteAll()
+                                } catch (_: Exception) {
+                                }
                                 resources.getString(R.string.identity_reset_done)
                             } catch (error: Exception) {
                                 resources.getString(
