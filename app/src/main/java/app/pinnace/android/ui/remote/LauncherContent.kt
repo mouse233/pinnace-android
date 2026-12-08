@@ -90,10 +90,10 @@ private const val MaxWindowAspect = 2.2f
 
 /**
  * The height of one window card. It is derived from the drawer's width so the cards keep a
- * readable size from a small phone to a tablet: roughly a third of the width, never under 128 dp.
+ * readable size from a small phone to a tablet: roughly 28% of the width, never under 112 dp.
  * The cards sit beside their captions, so this stays the picture's own height.
  */
-internal fun launcherCardHeight(width: Dp): Dp = (width * 0.30f).coerceIn(128.dp, 190.dp)
+internal fun launcherCardHeight(width: Dp): Dp = (width * 0.28f).coerceIn(112.dp, 176.dp)
 
 /**
  * The width of a window card whose height is [cardHeight]. The host gives each window its own

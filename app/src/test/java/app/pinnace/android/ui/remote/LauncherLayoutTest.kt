@@ -22,13 +22,13 @@ class LauncherLayoutTest {
 
     @Test
     fun `a phone keeps cards large enough to read`() {
-        // 426 dp wide: 30% of it would be 128 dp, the readable floor.
-        assertEquals(128f, launcherCardHeight(426.dp).value, 0.01f)
+        // 426 dp wide: 28% of it is 119 dp, above the 112 dp floor.
+        assertEquals(119.28f, launcherCardHeight(426.dp).value, 0.01f)
     }
 
     @Test
     fun `a tablet grows the cards with the drawer width`() {
-        assertEquals(190f, launcherCardHeight(900.dp).value, 0.01f)
+        assertEquals(176f, launcherCardHeight(900.dp).value, 0.01f)
     }
 
     @Test
