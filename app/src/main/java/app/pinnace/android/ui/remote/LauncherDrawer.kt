@@ -99,6 +99,9 @@ internal fun LauncherDrawer(
 ) {
     var query by remember { mutableStateOf("") }
     var windowActions by remember { mutableStateOf<LauncherWindowInfo?>(null) }
+    // A drag that opens the sheet must stay at the stage it settled on; only a programmatic open
+    // (entering a session, or Back to the launcher) brings up the whole launcher.
+    var openedByGesture by remember { mutableStateOf(false) }
     val latestOpen by rememberUpdatedState(open)
     val latestOnOpen by rememberUpdatedState(onOpen)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
@@ -157,16 +160,19 @@ internal fun LauncherDrawer(
         }
 
         fun settleAfterDrag(velocity: Float) {
-            val target = when {
-                velocity <= -flingThreshold -> expandedPx
-                velocity >= flingThreshold -> if (heightPx > compactPx) compactPx else closedPx
-                heightPx > (compactPx + expandedPx) / 2f -> expandedPx
-                heightPx > (closedPx + compactPx) / 2f -> compactPx
-                else -> closedPx
-            }
+            val target = launcherSettleTarget(
+                heightPx = heightPx,
+                velocity = velocity,
+                closedPx = closedPx,
+                compactPx = compactPx,
+                expandedPx = expandedPx,
+                flingThreshold = flingThreshold,
+            )
             if (target <= closedPx + 0.5f) {
+                openedByGesture = false
                 if (latestOpen) latestOnDismiss()
             } else if (!latestOpen) {
+                openedByGesture = true
                 latestOnOpen()
             }
             settleTo(target)
@@ -198,10 +204,15 @@ internal fun LauncherDrawer(
         LaunchedEffect(open, closedPx, compactPx, expandedPx) {
             when {
                 // A programmatic open (entering a session, or Back to the launcher) shows the
-                // whole launcher. Only a drag opens the compact stage first.
-                open && heightPx <= closedPx + 1f -> settleTo(expandedPx)
+                // whole launcher. A gesture settles on the stage it chose and is left alone.
+                open && heightPx <= closedPx + 1f && !openedByGesture ->
+                    settleTo(expandedPx)
+
                 !open -> settleTo(closedPx)
             }
+        }
+        LaunchedEffect(open) {
+            if (!open) openedByGesture = false
         }
 
         // Closing the sheet once the animation brings it back to the bar keeps the bar visible
@@ -338,6 +349,31 @@ internal fun LauncherDrawer(
             onDismiss = onDismissDockMenu,
         )
     }
+}
+
+/**
+ * Where a released drag settles. A flick moves exactly one stage in its direction, so a light
+ * swipe up from the bar reaches the compact launcher instead of jumping to the expanded one; only
+ * a second flick (or dragging past the midpoint) opens the whole launcher. Without a flick the
+ * nearest stage wins.
+ */
+internal fun launcherSettleTarget(
+    heightPx: Float,
+    velocity: Float,
+    closedPx: Float,
+    compactPx: Float,
+    expandedPx: Float,
+    flingThreshold: Float,
+): Float = when {
+    velocity <= -flingThreshold ->
+        if (heightPx >= compactPx - 0.5f) expandedPx else compactPx
+
+    velocity >= flingThreshold ->
+        if (heightPx > compactPx + 0.5f) compactPx else closedPx
+
+    heightPx > (compactPx + expandedPx) / 2f -> expandedPx
+    heightPx > (closedPx + compactPx) / 2f -> compactPx
+    else -> closedPx
 }
 
 /** The pill's height while the surface is at rest; it grows to [DRAG_HANDLE_HEIGHT]. */
