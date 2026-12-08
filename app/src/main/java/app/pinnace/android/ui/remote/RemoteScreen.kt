@@ -126,6 +126,7 @@ import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.MenuBarInfo
 import app.pinnace.android.session.MenuInfo
 import app.pinnace.android.session.RemoteMode
+import app.pinnace.android.session.ReconnectStatus
 import app.pinnace.android.session.RemoteSession
 import app.pinnace.android.session.RemoteSessionState
 import app.pinnace.android.session.TouchBarButtonInfo
@@ -190,6 +191,8 @@ fun RemoteScreen(
     credentials: CredentialStore,
     onLeave: () -> Unit,
     pip: PipController? = null,
+    /** Rebuilds the connection after a transport failure; nil disables reconnection. */
+    reconnect: (suspend () -> ConnectedHost)? = null,
 ) {
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -229,6 +232,7 @@ fun RemoteScreen(
             hdrAllowed = limits.hdrAllowed,
             initialFitsContent = connected.fitsContent,
             role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
+            reconnect = reconnect,
         )
     }
 
@@ -240,6 +244,10 @@ fun RemoteScreen(
     val showsWindow by session.showsWindow.collectAsState()
     val textInput by session.textInput.collectAsState()
     val audioUnavailable by session.audioUnavailable.collectAsState()
+    val reconnecting by session.reconnecting.collectAsState()
+    // The connection can be replaced under the session after a reconnect; live path details
+    // must come from the one in use now.
+    val link by session.link.collectAsState()
     val mode by session.mode.collectAsState()
     val launcher by session.launcher.collectAsState()
     val icons by session.icons.collectAsState()
@@ -395,7 +403,7 @@ fun RemoteScreen(
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastAt < NETWORK_CHANGE_DEBOUNCE_MS) return
                 lastAt = now
-                connected.networkChanged()
+                session.link.value.networkChanged()
                 // Automatic quality follows the network: a metered switch lowers the cap, and
                 // going back to Wi-Fi raises it. The frame rate and HDR are fixed at beginSession.
                 if (connected.automaticPerformance) {
@@ -998,10 +1006,21 @@ fun RemoteScreen(
             StartingOverlay(hostName = hostName, preview = preview)
         }
 
-        // The host tells every session who operates the Mac. Say why taps do nothing, and offer
-        // to take over, rather than leaving the picture silently unresponsive.
+        // A dropped connection keeps its last picture; say what is happening instead of leaving
+        // taps silently unanswered.
+        val retry = reconnecting
         val watching = controller
-        if (!inPip && streaming != null && watching != null && watching != Controller.You) {
+        if (!inPip && streaming != null && retry != null) {
+            ReconnectBanner(
+                status = retry,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp),
+            )
+        } else if (!inPip && streaming != null && watching != null && watching != Controller.You) {
+            // The host tells every session who operates the Mac. Say why taps do nothing, and
+            // offer to take over, rather than leaving the picture silently unresponsive.
             ControlBanner(
                 controller = watching,
                 hostNoun = stringResource(hostNounRes(connected.host.platform)),
@@ -1140,15 +1159,15 @@ fun RemoteScreen(
                 state = streaming,
                 quality = quality,
                 encodedSize = encodedSize,
-                connected = connected,
+                connected = link,
                 showsWindow = showsWindow,
                 refreshTick = statsRefresh,
                 frames = session.framesRendered,
                 framesPerSecond = framesPerSecond,
                 onRefreshPaths = {
-                    connected.refreshPaths()
+                    session.link.value.refreshPaths()
                     scope.launch {
-                        connected.settlePaths()
+                        session.link.value.settlePaths()
                         statsRefresh++
                     }
                 },
@@ -1307,6 +1326,39 @@ private fun ControlBanner(
             TextButton(onClick = onTakeControl) {
                 Text(stringResource(R.string.take_control))
             }
+        }
+    }
+}
+
+/** Says that the last picture is stale while the session rebuilds its connection. */
+@Composable
+private fun ReconnectBanner(status: ReconnectStatus, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+            )
+            Text(
+                text = stringResource(
+                    R.string.reconnecting,
+                    status.attempt,
+                    status.maxAttempts,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 12.dp),
+            )
         }
     }
 }

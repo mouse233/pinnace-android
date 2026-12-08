@@ -63,6 +63,15 @@ sealed interface RemoteSessionState {
     data object Ended : RemoteSessionState
 }
 
+/** A transport failure the session is trying to outlast. Nil while the connection is healthy. */
+data class ReconnectStatus(
+    /** One-based, so the first retry reads "1 of 5". */
+    val attempt: Int,
+    val maxAttempts: Int,
+    /** How long the session waits before this attempt, so the banner can count down. */
+    val retryInMillis: Long,
+)
+
 /**
  * Runs [beginSession] on an admitted connection and turns the host's video into a Surface. A
  * [SessionRole.CONTROL] session asks to operate the Mac; a [SessionRole.OBSERVE] one watches until
@@ -72,7 +81,7 @@ sealed interface RemoteSessionState {
  * actually arrives, so a failed session never shows a placeholder.
  */
 class RemoteSession(
-    private val connected: ConnectedHost,
+    private var connected: ConnectedHost,
     private val scope: CoroutineScope,
     display: DisplaySize,
     private val audioEnabled: Boolean = false,
@@ -83,6 +92,12 @@ class RemoteSession(
     initialFitsContent: Boolean = true,
     /** `OBSERVE` watches without operating the Mac until it sends `takeControl`. */
     private val role: SessionRole = SessionRole.CONTROL,
+    /**
+     * Admits a fresh connection to the same host after the transport fails. Nil disables
+     * reconnection. The first session is still the caller's to drive; this is only used to
+     * rebuild it, so it must not prompt for anything a session cannot answer in place.
+     */
+    private val reconnect: (suspend () -> ConnectedHost)? = null,
 ) {
 
     // The viewport the host fits content into. It can change while the session runs, as when the
@@ -92,6 +107,11 @@ class RemoteSession(
 
     private val stateFlow = MutableStateFlow<RemoteSessionState>(RemoteSessionState.Starting)
     val state: StateFlow<RemoteSessionState> = stateFlow.asStateFlow()
+
+    private val linkFlow = MutableStateFlow(connected)
+
+    /** The connection in use now; it changes identity when a session reconnects. */
+    val link: StateFlow<ConnectedHost> = linkFlow.asStateFlow()
 
     private val qualityFlow = MutableStateFlow<StreamQuality?>(null)
     val quality: StateFlow<StreamQuality?> = qualityFlow.asStateFlow()
@@ -145,7 +165,12 @@ class RemoteSession(
     private val textInputFlow = MutableStateFlow<TextInputState?>(null)
     val textInput: StateFlow<TextInputState?> = textInputFlow.asStateFlow()
 
-    private val input = InputSender(connected.connection, scope).apply { enabled = false }
+    private var input = InputSender(connected.connection, scope).apply { enabled = false }
+
+    private val reconnectStatusFlow = MutableStateFlow<ReconnectStatus?>(null)
+
+    /** Set while the session waits out a dropped connection; the last picture stays on screen. */
+    val reconnecting: StateFlow<ReconnectStatus?> = reconnectStatusFlow.asStateFlow()
 
     private val audioUnavailableFlow = MutableStateFlow<String?>(null)
     val audioUnavailable: StateFlow<String?> = audioUnavailableFlow.asStateFlow()
@@ -226,6 +251,9 @@ class RemoteSession(
 
     @Volatile
     private var chosenCodec: VideoCodec? = null
+
+    /** Whether the current session reached `sessionReady`; decides how reconnect attempts count. */
+    private var readyThisRun = false
 
     @Volatile
     private var surface: Surface? = null
@@ -604,6 +632,7 @@ class RemoteSession(
         pumpJob?.cancel()
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
+        reconnectStatusFlow.value = null
         input.close()
         audioPlayer?.stop()
         audioPlayer = null
@@ -617,69 +646,155 @@ class RemoteSession(
         }
     }
 
+    /**
+     * Runs one session, and after a transport failure admits a fresh connection and runs another,
+     * backing off between attempts. A session that ends because the host said so, or because the
+     * person closed it, is final.
+     */
     private suspend fun pump(codecs: List<VideoCodec>) {
-        val connection = connected.connection
-        try {
-            stats.reset(arrivalUs())
-            // Advertise 4:4:4 and HDR only when an offered HEVC decoder reports that it can
-            // decode them; the host then decides whether to send them.
-            val support = CodecCapabilities.videoSupport(codecs)
-            val audioCodecs = withContext(Dispatchers.IO) { AudioCodecs.available() }
-            supportedAudioCodecs = audioCodecs
-            val options = SessionOptions(
-                display = display,
-                maxBitrate = maxBitrateFlow.value,
-                fullChroma = support.fullChroma,
-                hdr = support.hdr && hdrAllowed,
-                maxFps = maxFps,
-                fitsContent = fitsContentFlow.value,
-                videoCodecs = codecs,
-                // Only codecs this device can play. PinnaceHost v0.1.5 refuses a session unless
-                // AAC-ELD is offered, so it stays first when available; Opus follows when the
-                // platform decoder accepts it too.
-                audioCodecs = audioCodecs,
-                audio = audioWanted && audioCodecs.isNotEmpty(),
-            )
-            // Allowed in the admitted phase, so the host can draw a still of its screen while the
-            // session starts. The blob is cached only in memory.
-            connection.send(
-                Frame(Channel.CONTROL, encodeRequest(ControlRequest.FetchPreview)),
-            )
-            connection.send(
-                Frame(
-                    Channel.CONTROL,
-                    encodeRequest(ControlRequest.BeginSession(options, role)),
-                ),
-            )
-            while (!terminal.get()) {
-                val frame = connection.recv()
-                when (frame.channel) {
-                    Channel.VIDEO -> onVideo(frame)
-                    Channel.CONTROL -> onControl(frame)
-                    Channel.AUDIO -> audioPlayer?.feed(frame.payload)
-                    Channel.BLOB -> onBlob(frame)
-                    else -> Unit
+        var attempt = 0
+        while (!terminal.get()) {
+            readyThisRun = false
+            try {
+                runSession(codecs)
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                // The session was ended elsewhere (a decoder gave up, or the person left); the
+                // closed connection is a consequence, not something to reconnect.
+                if (terminal.get()) return
+                val failure = error.asFailure()
+                if (error is PinnaceException.Closed && reconnect == null) {
+                    end(RemoteSessionState.Ended)
+                    return
                 }
+                if (!ReconnectPolicy.shouldRetry(failure) || reconnect == null) {
+                    end(RemoteSessionState.Failed(failure))
+                    return
+                }
+                // A session that had been ready falls back to the first attempt; one that failed
+                // before it could start keeps counting towards the budget.
+                attempt = if (readyThisRun) 1 else attempt + 1
+                if (attempt > ReconnectPolicy.MAX_ATTEMPTS) {
+                    end(RemoteSessionState.Failed(SessionFailure.ReconnectFailed(failure)))
+                    return
+                }
+                if (!retryAfter(attempt, failure)) return
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: PinnaceException.Closed) {
-            end(RemoteSessionState.Ended)
-        } catch (error: PinnaceException) {
-            end(RemoteSessionState.Failed(error.asSessionFailure()))
-        } catch (error: Throwable) {
-            end(
-                RemoteSessionState.Failed(
-                    SessionFailure.Unknown(error.message ?: "The session ended unexpectedly."),
-                ),
-            )
-        } finally {
-            reportJob?.cancel()
-            input.close()
-            audioPlayer?.stop()
-            audioPlayer = null
-            decoder?.stop()
-            decoder = null
+        }
+    }
+
+    /**
+     * Waits out the backoff for [attempt] and rebuilds the connection. Returns false when the
+     * attempts ran out, admission says retrying is pointless, or the person stopped the session.
+     */
+    private suspend fun retryAfter(attempt: Int, firstFailure: SessionFailure): Boolean {
+        var current = attempt
+        var failure = firstFailure
+        while (true) {
+            if (current > ReconnectPolicy.MAX_ATTEMPTS) return failReconnect(failure)
+            val wait = ReconnectPolicy.delayMillis(current)
+            reconnectStatusFlow.value =
+                ReconnectStatus(current, ReconnectPolicy.MAX_ATTEMPTS, wait)
+            delay(wait)
+            if (terminal.get()) return false
+            val next = try {
+                reconnect?.invoke() ?: return false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                failure = error.asFailure()
+                current++
+                if (!ReconnectPolicy.shouldRetry(failure)) return failReconnect(failure)
+                continue
+            }
+            if (terminal.get()) {
+                next.close()
+                return false
+            }
+            adopt(next)
+            reconnectStatusFlow.value = null
+            return true
+        }
+    }
+
+    private fun failReconnect(failure: SessionFailure): Boolean {
+        end(RemoteSessionState.Failed(SessionFailure.ReconnectFailed(failure)))
+        return false
+    }
+
+    private fun Throwable.asFailure(): SessionFailure = when (this) {
+        is PinnaceException -> asSessionFailure()
+        is SessionException -> failure
+        else -> SessionFailure.Unknown(message ?: "The session ended unexpectedly.")
+    }
+
+    /** Moves the session onto [next], releasing everything that belonged to the old connection. */
+    private fun adopt(next: ConnectedHost) {
+        val previous = connected
+        connected = next
+        linkFlow.value = next
+        lockedUserFlow.value = next.host.locked
+        // The host answers this new session with its own controller broadcast and a keyframe.
+        isControllerFlow.value = false
+        showsWindowFlow.value = null
+        textInputFlow.value = null
+        input.close()
+        input = InputSender(next.connection, scope).apply { enabled = false }
+        reportJob?.cancel()
+        reportJob = null
+        launcherTimeoutJob?.cancel()
+        audioPlayer?.stop()
+        audioPlayer = null
+        chosenAudioCodec = null
+        audioUnavailableFlow.value = null
+        if (previous !== next) previous.close()
+    }
+
+    private suspend fun runSession(codecs: List<VideoCodec>) {
+        val connection = connected.connection
+        stats.reset(arrivalUs())
+        decoderFailures.set(0)
+        // Advertise 4:4:4 and HDR only when an offered HEVC decoder reports that it can
+        // decode them; the host then decides whether to send them.
+        val support = CodecCapabilities.videoSupport(codecs)
+        val audioCodecs = withContext(Dispatchers.IO) { AudioCodecs.available() }
+        supportedAudioCodecs = audioCodecs
+        val options = SessionOptions(
+            display = display,
+            maxBitrate = maxBitrateFlow.value,
+            fullChroma = support.fullChroma,
+            hdr = support.hdr && hdrAllowed,
+            maxFps = maxFps,
+            fitsContent = fitsContentFlow.value,
+            videoCodecs = codecs,
+            // Only codecs this device can play. PinnaceHost v0.1.5 refuses a session unless
+            // AAC-ELD is offered, so it stays first when available; Opus follows when the
+            // platform decoder accepts it too.
+            audioCodecs = audioCodecs,
+            audio = audioWanted && audioCodecs.isNotEmpty(),
+        )
+        // Allowed in the admitted phase, so the host can draw a still of its screen while the
+        // session starts. The blob is cached only in memory.
+        connection.send(
+            Frame(Channel.CONTROL, encodeRequest(ControlRequest.FetchPreview)),
+        )
+        connection.send(
+            Frame(
+                Channel.CONTROL,
+                encodeRequest(ControlRequest.BeginSession(options, role)),
+            ),
+        )
+        while (!terminal.get()) {
+            val frame = connection.recv()
+            when (frame.channel) {
+                Channel.VIDEO -> onVideo(frame)
+                Channel.CONTROL -> onControl(frame)
+                Channel.AUDIO -> audioPlayer?.feed(frame.payload)
+                Channel.BLOB -> onBlob(frame)
+                else -> Unit
+            }
         }
     }
 
@@ -715,10 +830,20 @@ class RemoteSession(
     private suspend fun onControl(frame: Frame) {
         when (val response = decodeResponse(frame.payload)) {
             is ControlResponse.SessionReady -> {
+                readyThisRun = true
                 // The host chooses the codec from the list we offered, so the decoder is built
-                // from its answer, not from our own preference.
+                // from its answer, not from our own preference. A reconnection keeps the live
+                // decoder when the host chose the same codec again.
+                val previousCodec = chosenCodec
                 chosenCodec = response.videoCodec
-                surface?.let { startDecoder(response.videoCodec, it) }
+                val target = surface
+                if (target != null && (decoder == null || previousCodec != response.videoCodec)) {
+                    decoder?.stop()
+                    decoder = null
+                    startDecoder(response.videoCodec, target)
+                } else if (target != null) {
+                    requestKeyframe(force = true)
+                }
                 chosenAudioCodec = response.audioCodec
                 if (response.audioCodec !in supportedAudioCodecs) {
                     audioPlayer?.stop()
@@ -975,7 +1100,14 @@ class RemoteSession(
     private fun end(state: RemoteSessionState, close: Boolean = true) {
         if (!terminal.compareAndSet(false, true)) return
         stateFlow.value = state
+        reconnectStatusFlow.value = null
         reportJob?.cancel()
+        launcherTimeoutJob?.cancel()
+        input.close()
+        audioPlayer?.stop()
+        audioPlayer = null
+        decoder?.stop()
+        decoder = null
         if (close) connected.connection.close()
     }
 
