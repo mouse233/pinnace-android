@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -85,19 +84,16 @@ import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.session.MenuItemInfo
 import app.pinnace.android.session.filtered
 
-/** The three states the launcher drawer moves between. */
-internal enum class LauncherStage { Compact, Expanded }
-
 private const val DefaultWindowAspect = 1.6f
 private const val MinWindowAspect = 0.5f
 private const val MaxWindowAspect = 2.2f
 
 /**
  * The height of one window card. It is derived from the drawer's width so the cards keep a
- * readable size from a small phone to a tablet: roughly a third of the width, never under 128 dp.
+ * readable size from a small phone to a tablet: roughly 28% of the width, never under 112 dp.
  * The cards sit beside their captions, so this stays the picture's own height.
  */
-internal fun launcherCardHeight(width: Dp): Dp = (width * 0.30f).coerceIn(128.dp, 190.dp)
+internal fun launcherCardHeight(width: Dp): Dp = (width * 0.28f).coerceIn(112.dp, 176.dp)
 
 /**
  * The width of a window card whose height is [cardHeight]. The host gives each window its own
@@ -127,34 +123,36 @@ internal fun windowRows(
     return windows.chunked(perRow)
 }
 
-/** The app name and window title under each preview, outside the card's frame. */
-internal val WINDOW_CAPTION_HEIGHT = 36.dp
+/** The fixed app icon + name row above the preview. */
+internal val WINDOW_APP_NAME_HEIGHT = 22.dp
 
-/** Height of the compact drawer's content, without the drag handle or the navigation bar. */
-internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
-    cardHeight + WINDOW_CAPTION_HEIGHT + COMPACT_CHROME
+/** The fixed single-line window title below the preview. */
+internal val WINDOW_TITLE_HEIGHT = 16.dp
 
-/** Height of the compact drawer including its drag handle and the bottom inset. */
-internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
-    launcherCompactContentHeight(cardHeight) + DRAG_HANDLE_HEIGHT + bottomInset
+/** The gap between the app name, the preview and the title. */
+internal val WINDOW_INFO_GAP = 6.dp
+
+/** All of one card's content except the preview itself. */
+internal val WINDOW_INFO_HEIGHT =
+    WINDOW_APP_NAME_HEIGHT + WINDOW_INFO_GAP * 2 + WINDOW_TITLE_HEIGHT
+
+/** The horizontal gap between neighbouring window cards in one row. */
+internal val WINDOW_COLUMN_GAP = 22.dp
+
+/** The vertical gap between the two window rows. */
+internal val WINDOW_ROW_GAP = 26.dp
 
 internal val DRAG_HANDLE_HEIGHT = 30.dp
 
-// Section headers, the Dock row and the padding around them.
-private val COMPACT_CHROME = 160.dp
-
 /**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
- * can open. The host supplies all content; the drawer draws the compact stage (one row of windows
- * and the Dock) and the expanded stage (two rows, the Dock, search and every app).
- *
- * The two stages share this composable, so opening the drawer never loses the search text or the
- * list it is filtering.
+ * can open. The drawer lays this one layout out once at its open size; a lower detent simply shows
+ * less of it. There is no second layout to switch to mid-drag, so the search text and the list it
+ * filters survive every gesture.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun LauncherContent(
-    stage: LauncherStage,
     cardHeight: Dp,
     query: String,
     onQueryChange: (String) -> Unit,
@@ -173,6 +171,8 @@ internal fun LauncherContent(
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
     onMore: () -> Unit,
+    moreExpanded: Boolean,
+    moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (snapshot == null) {
@@ -180,106 +180,29 @@ internal fun LauncherContent(
         return
     }
     val filtered = remember(snapshot, query) { snapshot.filtered(query) }
-    val itemsEnabled = isController && !isBusy
-    when (stage) {
-        LauncherStage.Compact -> CompactLauncher(
-            filtered = filtered,
-            query = query,
-            cardHeight = cardHeight,
-            icons = icons,
-            thumbnails = thumbnails,
-            problem = problem,
-            enabled = itemsEnabled,
-            onOpenApp = { onOpenApp(it) },
-            onShowWindow = onShowWindow,
-            onWindowLongPress = onWindowLongPress,
-            onAppLongPress = onAppLongPress,
-            onRetry = onRetry,
-            modifier = modifier,
-        )
-
-        LauncherStage.Expanded -> ExpandedLauncher(
-            filtered = filtered,
-            query = query,
-            onQueryChange = onQueryChange,
-            hostName = hostName,
-            isController = isController,
-            cardHeight = cardHeight,
-            icons = icons,
-            thumbnails = thumbnails,
-            problem = problem,
-            enabled = itemsEnabled,
-            onOpenApp = onOpenApp,
-            onShowWindow = onShowWindow,
-            onWindowLongPress = onWindowLongPress,
-            onAppLongPress = onAppLongPress,
-            onRetry = onRetry,
-            onTakeControl = onTakeControl,
-            onStats = onStats,
-            onMore = onMore,
-            modifier = modifier,
-        )
-    }
-}
-
-@Composable
-private fun CompactLauncher(
-    filtered: LauncherSnapshot,
-    query: String,
-    cardHeight: Dp,
-    icons: Map<String, ByteArray>,
-    thumbnails: Map<Long, ByteArray>,
-    problem: LauncherProblem?,
-    enabled: Boolean,
-    onOpenApp: (LauncherAppInfo) -> Unit,
-    onShowWindow: (LauncherWindowInfo) -> Unit,
-    onWindowLongPress: (LauncherWindowInfo) -> Unit,
-    onAppLongPress: (String) -> Unit,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
-            ProblemBanner(problem = it, onRetry = onRetry)
-            Spacer(Modifier.height(6.dp))
-        }
-        SectionHeader(
-            title = stringResource(R.string.launcher_windows),
-            count = filtered.windows.size,
-        )
-        if (filtered.windows.isEmpty()) {
-            EmptyHint(stringResource(R.string.launcher_no_windows))
-        } else {
-            // The row takes whatever the sheet has left, up to the size the drawer was sized for,
-            // so a problem banner above it never pushes the Dock out of the sheet.
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                WindowStrip(
-                    windows = filtered.windows,
-                    rows = 1,
-                    // The strip also shows the caption under each preview.
-                    cardHeight = (maxHeight - WINDOW_CAPTION_HEIGHT)
-                        .coerceIn(0.dp, cardHeight),
-                    icons = icons,
-                    thumbnails = thumbnails,
-                    enabled = enabled,
-                    onShowWindow = onShowWindow,
-                    onWindowLongPress = onWindowLongPress,
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        SectionHeader(title = stringResource(R.string.launcher_dock))
-        DockRow(
-            apps = filtered.dock,
-            icons = icons,
-            enabled = enabled,
-            onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
-            onLongClick = onAppLongPress,
-        )
-        if (filtered.windows.isEmpty() && query.isNotBlank()) {
-            EmptyHint(stringResource(R.string.launcher_no_matches))
-        }
-    }
+    ExpandedLauncher(
+        filtered = filtered,
+        query = query,
+        onQueryChange = onQueryChange,
+        hostName = hostName,
+        isController = isController,
+        cardHeight = cardHeight,
+        icons = icons,
+        thumbnails = thumbnails,
+        problem = problem,
+        enabled = isController && !isBusy,
+        onOpenApp = onOpenApp,
+        onShowWindow = onShowWindow,
+        onWindowLongPress = onWindowLongPress,
+        onAppLongPress = onAppLongPress,
+        onRetry = onRetry,
+        onTakeControl = onTakeControl,
+        onStats = onStats,
+        onMore = onMore,
+        moreExpanded = moreExpanded,
+        moreMenu = moreMenu,
+        modifier = modifier,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -303,12 +226,14 @@ private fun ExpandedLauncher(
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
     onMore: () -> Unit,
+    moreExpanded: Boolean,
+    moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(80.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -319,6 +244,8 @@ private fun ExpandedLauncher(
                 onTakeControl = onTakeControl,
                 onStats = onStats,
                 onMore = onMore,
+                moreExpanded = moreExpanded,
+                moreMenu = moreMenu,
             )
         }
 
@@ -384,6 +311,10 @@ private fun ExpandedLauncher(
         }
 
         if (filtered.dock.isNotEmpty()) {
+            // A little air between the window cards and the Dock, on top of the grid's own gap.
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Spacer(Modifier.height(8.dp))
+            }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SectionHeader(title = stringResource(R.string.launcher_dock))
             }
@@ -431,6 +362,8 @@ private fun LauncherHeader(
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
     onMore: () -> Unit,
+    moreExpanded: Boolean,
+    moreMenu: @Composable (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -457,12 +390,16 @@ private fun LauncherHeader(
                 contentDescription = stringResource(R.string.show_stats),
             )
         }
-        // The same panel the remote bar's More button opens, so both reach every action.
-        IconButton(onClick = onMore) {
-            Icon(
-                Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.more_actions),
-            )
+        // The same panel the remote bar's More button opens, anchored here so the official
+        // DropdownMenu grows out of this button.
+        Box {
+            IconButton(onClick = onMore) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.more_actions),
+                )
+            }
+            moreMenu(moreExpanded)
         }
     }
 }
@@ -524,18 +461,17 @@ private fun WindowStrip(
     onShowWindow: (LauncherWindowInfo) -> Unit,
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
 ) {
-    val gap = 8.dp
     val rowsOfWindows = remember(windows, rows) { windowRows(windows, rows) }
     val sizes = remember(windows, cardHeight) {
         windows.associate {
             it.id to LauncherCardSize(launcherCardWidth(cardHeight, it.aspect), cardHeight)
         }
     }
-    val stripHeight = remember(rowsOfWindows, cardHeight, gap) {
+    val stripHeight = remember(rowsOfWindows, cardHeight) {
         // Only as many rows as the windows actually fill, so two windows don't leave an empty
         // second row in the expanded stage.
         val usedRows = rowsOfWindows.size.coerceAtLeast(1)
-        (cardHeight + WINDOW_CAPTION_HEIGHT) * usedRows + gap * (usedRows - 1)
+        (cardHeight + WINDOW_INFO_HEIGHT) * usedRows + WINDOW_ROW_GAP * (usedRows - 1)
     }
     Box(
         modifier = Modifier
@@ -543,9 +479,9 @@ private fun WindowStrip(
             .height(stripHeight)
             .horizontalScroll(rememberScrollState()),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        Column(verticalArrangement = Arrangement.spacedBy(WINDOW_ROW_GAP)) {
             rowsOfWindows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(WINDOW_COLUMN_GAP)) {
                     row.forEach { window ->
                         val size = sizes.getValue(window.id)
                         WindowCard(
@@ -614,8 +550,32 @@ private fun WindowCard(
             onLongClick = onLongClick,
         ),
     ) {
+        // App icon and name, then the preview, then the window title. Every row has the same
+        // fixed heights, so a long app name or title ellipsizes instead of resizing the card
+        // or pushing its neighbours around.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(WINDOW_APP_NAME_HEIGHT)
+                .testTag("window-app-${window.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppAvatar(icon = icon, name = window.appName, size = 18.dp)
+            Spacer(Modifier.width(WINDOW_INFO_GAP))
+            Text(
+                text = window.appName,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(WINDOW_INFO_GAP))
         Card(
-            modifier = Modifier.fillMaxWidth().height(size.height),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(size.height)
+                .testTag("window-preview-${window.id}"),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -640,23 +600,14 @@ private fun WindowCard(
                 }
             }
         }
-        Column(
+        Spacer(Modifier.height(WINDOW_INFO_GAP))
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(WINDOW_CAPTION_HEIGHT)
-                .padding(top = 4.dp),
+                .height(WINDOW_TITLE_HEIGHT)
+                .testTag("window-title-${window.id}"),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppAvatar(icon = icon, name = window.appName, size = 12.dp)
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = window.appName,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
             Text(
                 text = window.title,
                 style = MaterialTheme.typography.labelSmall,
