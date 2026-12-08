@@ -7,7 +7,6 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +14,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +62,7 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -81,6 +80,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -180,6 +180,9 @@ private val BITRATE_OPTIONS = listOf(
     50_000_000L,
 )
 
+/** The two More buttons that share one menu; each anchors the DropdownMenu to itself. */
+private enum class MoreAnchor { Bar, Header }
+
 /**
  * The remote screen. After a session is ready it shows the host's launcher (windows, Dock, apps);
  * selecting a window shows that window on the display with a bottom bar carrying its title,
@@ -259,13 +262,9 @@ fun RemoteScreen(
     // must come from the one in use now.
     val link by session.link.collectAsState()
     val mode by session.mode.collectAsState()
-    // The picture recedes as the launcher comes up and returns as it goes away. The expressive
-    // spatial spring is the theme's own curve for a surface changing place and size.
-    val launcherFraction by animateFloatAsState(
-        targetValue = if (mode == RemoteMode.LAUNCHER) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "launcher-backdrop",
-    )
+    // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
+    // the same frame as the sheet instead of chasing it with a second animation.
+    var launcherFraction by remember { mutableFloatStateOf(0f) }
     val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
     val icons by session.icons.collectAsState()
@@ -311,6 +310,8 @@ fun RemoteScreen(
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
+    // Which More button owns the open menu; the other one's DropdownMenu stays collapsed.
+    var moreAnchor by remember { mutableStateOf(MoreAnchor.Bar) }
     var bitrateOpen by remember { mutableStateOf(false) }
     var editingHost by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -515,6 +516,13 @@ fun RemoteScreen(
         }
     }
 
+    // The menu is anchored to a button that belongs to one mode. When the mode changes (a window
+    // opens, the launcher comes up, another device closes a window), close it rather than leaving
+    // it floating beside a button that is fading away.
+    LaunchedEffect(mode) {
+        moreOpen = false
+    }
+
     LaunchedEffect(statsVisible, state) {
         if (!statsVisible) return@LaunchedEffect
         var last = session.framesRendered
@@ -633,6 +641,35 @@ fun RemoteScreen(
                 ?: launcher?.windows?.firstOrNull { it.appName == frontApp }?.appPath
                 ?: launcher?.apps?.firstOrNull { it.name == frontApp }?.path
             val frontIcon = frontAppPath?.let { icons[it] }
+            // One menu content, two anchors. The child invokes it beside its own More button, so
+            // the official DropdownMenu scales and fades out of that button.
+            val moreMenu: @Composable (Boolean) -> Unit = { expanded ->
+                MoreMenu(
+                    expanded = expanded,
+                    onDismissRequest = { moreOpen = false },
+                    active = activeWindow,
+                    launcherSupported = launcherSupported,
+                    textInputSupported = textInputSupported,
+                    isController = isController,
+                    soundSupported = audioSupported,
+                    soundOn = soundOn,
+                    bitrate = formatBitrate(maxBitrate),
+                    fitsContent = fitsContent,
+                    onLauncher = { moreOpen = false; session.showLauncher() },
+                    onCloseWindow = { moreOpen = false; session.closeActiveWindow() },
+                    onKeyboard = { moreOpen = false; keyboardOpen = true },
+                    onSound = {
+                        soundOn = !soundOn
+                        session.setAudio(soundOn)
+                    },
+                    onBitrate = { moreOpen = false; bitrateOpen = true },
+                    onFit = session::setFitsContent,
+                    onEdit = { moreOpen = false; editingHost = true },
+                    onStats = { moreOpen = false; statsVisible = true },
+                    onTakeControl = { moreOpen = false; session.takeControl() },
+                    onDisconnect = { moreOpen = false; confirmLeave = true },
+                )
+            }
             val barContent: @Composable () -> Unit = {
                 RemoteBottomBarContent(
                     appName = frontApp,
@@ -655,7 +692,12 @@ fun RemoteScreen(
                     } else {
                         null
                     },
-                    onMore = { moreOpen = true },
+                    moreExpanded = moreOpen && moreAnchor == MoreAnchor.Bar,
+                    moreMenu = moreMenu,
+                    onMore = {
+                        moreAnchor = MoreAnchor.Bar
+                        moreOpen = true
+                    },
                 )
             }
 
@@ -1026,7 +1068,10 @@ fun RemoteScreen(
                     },
                     onTakeControl = session::takeControl,
                     onStats = { statsVisible = true },
-                    onMore = { moreOpen = true },
+                    onMore = {
+                        moreAnchor = MoreAnchor.Header
+                        moreOpen = true
+                    },
                     onDismiss = { session.hideLauncher() },
                     launcherEnabled = launcherSupported,
                     onOpen = {
@@ -1034,6 +1079,9 @@ fun RemoteScreen(
                         session.showLauncher()
                     },
                     barHeight = barSurfaceHeight,
+                    moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
+                    moreMenu = moreMenu,
+                    onProgressChange = { launcherFraction = it },
                     bar = barContent,
                 )
             }
@@ -1140,33 +1188,6 @@ fun RemoteScreen(
             )
 
             else -> Unit
-        }
-
-        if (moreOpen) {
-            MorePanel(
-                active = activeWindow,
-                launcherSupported = launcherSupported,
-                textInputSupported = textInputSupported,
-                isController = isController,
-                soundSupported = audioSupported,
-                soundOn = soundOn,
-                bitrate = formatBitrate(maxBitrate),
-                fitsContent = fitsContent,
-                onDismiss = { moreOpen = false },
-                onLauncher = { moreOpen = false; session.showLauncher() },
-                onCloseWindow = { moreOpen = false; session.closeActiveWindow() },
-                onKeyboard = { moreOpen = false; keyboardOpen = true },
-                onSound = {
-                    soundOn = !soundOn
-                    session.setAudio(soundOn)
-                },
-                onBitrate = { moreOpen = false; bitrateOpen = true },
-                onFit = session::setFitsContent,
-                onEdit = { moreOpen = false; editingHost = true },
-                onStats = { moreOpen = false; statsVisible = true },
-                onTakeControl = { moreOpen = false; session.takeControl() },
-                onDisconnect = { moreOpen = false; confirmLeave = true },
-            )
         }
 
         if (menuOpen) {
@@ -1461,6 +1482,8 @@ private fun RemoteBottomBarContent(
     onMenu: () -> Unit,
     onActions: (() -> Unit)?,
     onMore: () -> Unit,
+    moreExpanded: Boolean,
+    moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -1509,11 +1532,14 @@ private fun RemoteBottomBarContent(
                 Text(stringResource(R.string.launcher_actions))
             }
         }
-        IconButton(onClick = onMore) {
-            Icon(
-                Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.launcher_more),
-            )
+        Box {
+            IconButton(onClick = onMore) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.launcher_more),
+                )
+            }
+            moreMenu(moreExpanded)
         }
     }
 }
@@ -1565,12 +1591,17 @@ private fun ImeRow(
 }
 
 /**
- * The one panel both More buttons open: a grid of tiles with every action visible at once, a
+ * The one menu both More buttons open: a grid of tiles with every action visible at once, a
  * layout selector and a stream-quality row, and the session's exit actions along the bottom.
- * It floats over the remote picture (or the launcher) instead of becoming a paging bottom sheet.
+ *
+ * The Material 3 [DropdownMenu] owns the transition: it fades and scales out of the button it is
+ * anchored to and plays the reverse when dismissed, so the menu follows the same expressive motion
+ * as every other menu on Android. The grid is only the menu's content.
  */
 @Composable
-private fun MorePanel(
+private fun MoreMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
     active: ActiveWindow?,
     launcherSupported: Boolean,
     textInputSupported: Boolean,
@@ -1579,7 +1610,6 @@ private fun MorePanel(
     soundOn: Boolean,
     bitrate: String,
     fitsContent: Boolean,
-    onDismiss: () -> Unit,
     onLauncher: () -> Unit,
     onCloseWindow: () -> Unit,
     onKeyboard: () -> Unit,
@@ -1630,31 +1660,18 @@ private fun MorePanel(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Tapping anywhere outside the panel closes it; the picture underneath stays untouched.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(12.dp)
-                .widthIn(max = 440.dp)
-                .fillMaxWidth()
-                .testTag("more-panel"),
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp,
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier
+            .widthIn(min = 300.dp, max = 360.dp)
+            .testTag("more-menu"),
+        // Material's menu token is extraSmall (4 dp), which looks square beside this app's
+        // 16-32 dp cards and sheets. Keep the official component and transition, but use the
+        // theme's large shape so the menu belongs to the same surface family.
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                 tiles.chunked(3).forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1729,7 +1746,6 @@ private fun MorePanel(
                     )
                 }
             }
-        }
     }
 }
 

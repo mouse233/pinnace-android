@@ -40,8 +40,9 @@ class LauncherSettleTest {
     }
 
     @Test
-    fun `a slow release settles on the nearest stage`() {
-        assertEquals(closed, settle(height = 300f, velocity = 0f), 0.01f)
+    fun `a slow lift opens the lower detent and a tiny one closes`() {
+        assertEquals(closed, settle(height = 220f, velocity = 0f), 0.01f)
+        assertEquals(compact, settle(height = 300f, velocity = 0f), 0.01f)
         assertEquals(compact, settle(height = 500f, velocity = 0f), 0.01f)
         assertEquals(compact, settle(height = 700f, velocity = 0f), 0.01f)
         assertEquals(expanded, settle(height = 1_100f, velocity = 0f), 0.01f)
