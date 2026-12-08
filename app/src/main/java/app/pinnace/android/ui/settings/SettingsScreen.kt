@@ -1,5 +1,7 @@
 package app.pinnace.android.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -19,6 +22,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -36,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
@@ -46,7 +53,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.font.FontFamily
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +67,17 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     var resetOpen by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var exportOpen by remember { mutableStateOf(false) }
+    var importOpen by remember { mutableStateOf(false) }
+    var exportPass by remember { mutableStateOf("") }
+    var exportRepeat by remember { mutableStateOf("") }
+    var importPass by remember { mutableStateOf("") }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    // Kept across the system file picker, which leaves this composition untouched.
+    var pendingExportPass by remember { mutableStateOf<CharArray?>(null) }
+    var pendingArchive by remember { mutableStateOf<ByteArray?>(null) }
+    var identityBusy by remember { mutableStateOf(false) }
     // Re-reading the ring buffer is manual: logs are for support, not a live console.
     var logTick by remember { mutableStateOf(0) }
     val versionName = remember {
@@ -67,6 +87,58 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
         } catch (_: Exception) {
             null
         } ?: "0.1.0"
+    }
+
+    // The archive is written where the person chose; the passphrase never leaves this process.
+    val createArchive = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val passphrase = pendingExportPass
+        pendingExportPass = null
+        if (uri == null || passphrase == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            identityBusy = true
+            message = try {
+                val bytes = withContext(Dispatchers.IO) {
+                    container.identity.export(passphrase)
+                }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: error("the chosen file could not be opened")
+                }
+                resources.getString(R.string.identity_export_done)
+            } catch (error: Exception) {
+                resources.getString(
+                    R.string.identity_export_failed,
+                    error.message ?: error.javaClass.simpleName,
+                )
+            } finally {
+                passphrase.fill('\u0000')
+                identityBusy = false
+            }
+        }
+    }
+    val openArchive = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            message = try {
+                pendingArchive = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("the chosen file could not be read")
+                }
+                importPass = ""
+                importError = null
+                importOpen = true
+                null
+            } catch (error: Exception) {
+                resources.getString(
+                    R.string.identity_import_failed,
+                    error.message ?: error.javaClass.simpleName,
+                )
+            }
+        }
     }
 
     Scaffold(
@@ -117,11 +189,39 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
+                stringResource(R.string.identity_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                stringResource(R.string.identity_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        exportPass = ""
+                        exportRepeat = ""
+                        exportError = null
+                        exportOpen = true
+                    },
+                    enabled = !identityBusy && !resetting,
+                ) {
+                    Text(stringResource(R.string.identity_export))
+                }
+                OutlinedButton(
+                    onClick = { openArchive.launch(arrayOf("*/*")) },
+                    enabled = !identityBusy && !resetting,
+                ) {
+                    Text(stringResource(R.string.identity_import))
+                }
+            }
+            Text(
                 stringResource(R.string.reset_identity_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = { resetOpen = true }, enabled = !resetting) {
+            Button(onClick = { resetOpen = true }, enabled = !resetting && !identityBusy) {
                 Text(stringResource(R.string.reset_identity))
             }
             message?.let {
@@ -238,7 +338,171 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             },
         )
     }
+
+    if (exportOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!identityBusy) exportOpen = false },
+            title = { Text(stringResource(R.string.identity_export_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.identity_export_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = exportPass,
+                        onValueChange = { exportPass = it },
+                        label = { Text(stringResource(R.string.identity_passphrase)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    OutlinedTextField(
+                        value = exportRepeat,
+                        onValueChange = { exportRepeat = it },
+                        label = { Text(stringResource(R.string.identity_passphrase_confirm)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    exportError?.let { error ->
+                        Text(
+                            error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !identityBusy,
+                    onClick = {
+                        when {
+                            exportPass.length < MIN_PASSPHRASE ->
+                                exportError = resources.getString(R.string.identity_passphrase_short)
+
+                            exportPass != exportRepeat ->
+                                exportError = resources.getString(R.string.identity_passphrase_mismatch)
+
+                            else -> {
+                                exportOpen = false
+                                pendingExportPass = exportPass.toCharArray()
+                                createArchive.launch("pinnace-identity.pnx")
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.identity_export))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportOpen = false }, enabled = !identityBusy) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (importOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!identityBusy) importOpen = false },
+            title = { Text(stringResource(R.string.identity_import_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.identity_import_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = importPass,
+                        onValueChange = { importPass = it },
+                        label = { Text(stringResource(R.string.identity_passphrase)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    importError?.let { error ->
+                        Text(
+                            error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !identityBusy,
+                    onClick = {
+                        val archive = pendingArchive
+                        if (importPass.length < MIN_PASSPHRASE) {
+                            importError = resources.getString(R.string.identity_passphrase_short)
+                            return@TextButton
+                        }
+                        if (archive == null) {
+                            importOpen = false
+                            return@TextButton
+                        }
+                        scope.launch {
+                            identityBusy = true
+                            val passphrase = importPass.toCharArray()
+                            message = try {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    container.identity.importArchive(archive, passphrase)
+                                }
+                                if (outcome.keyChanged) {
+                                    // Trust and saved passwords belong to the replaced identity.
+                                    container.hosts.forgetAllTrust()
+                                    try {
+                                        container.credentials.deleteAll()
+                                    } catch (_: Exception) {
+                                    }
+                                    resources.getString(R.string.identity_import_done_changed)
+                                } else {
+                                    resources.getString(R.string.identity_import_done)
+                                }
+                            } catch (error: Exception) {
+                                resources.getString(
+                                    R.string.identity_import_failed,
+                                    error.message ?: error.javaClass.simpleName,
+                                )
+                            } finally {
+                                passphrase.fill('\u0000')
+                                identityBusy = false
+                                importOpen = false
+                                pendingArchive = null
+                                importPass = ""
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.identity_import))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        importOpen = false
+                        pendingArchive = null
+                        importPass = ""
+                    },
+                    enabled = !identityBusy,
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
+
+private const val MIN_PASSPHRASE = 8
 
 private fun themeLabel(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.theme_system

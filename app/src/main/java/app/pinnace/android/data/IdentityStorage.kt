@@ -40,6 +40,60 @@ class IdentityStorage(private val context: Context) {
         }
     }
 
+    /** What an imported archive did to the pairings made with the previous key. */
+    data class ImportOutcome(val keyChanged: Boolean)
+
+    /**
+     * Seals the current identity under [passphrase] so it can be kept or moved to another device.
+     * The Keystore-wrapped file itself is not portable: it is bound to this install.
+     */
+    suspend fun export(passphrase: CharArray): ByteArray = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val identity = readOrNull() ?: generateAndStore()
+            try {
+                IdentityArchive.seal(encode(identity), passphrase)
+            } finally {
+                identity.destroy()
+            }
+        }
+    }
+
+    /**
+     * Replaces the stored identity with the one in [archive], which must have been made by
+     * [export] with the same passphrase. Hosts paired with the same key stay paired; a different
+     * key means their saved trust is unusable, which [ImportOutcome.keyChanged] reports.
+     */
+    suspend fun importArchive(archive: ByteArray, passphrase: CharArray): ImportOutcome =
+        withContext(Dispatchers.IO) {
+            val payload = IdentityArchive.open(archive, passphrase)
+            val (certificate, privateKey) = decode(payload)
+            val imported = try {
+                Identity.fromDer(certificate, privateKey)
+            } catch (error: Exception) {
+                throw IdentityArchive.InvalidArchiveException(
+                    "The file does not contain a usable identity.",
+                    error,
+                )
+            }
+            val importedKey = imported.key()
+            imported.destroy()
+            mutex.withLock {
+                val existingKey = try {
+                    readOrNull()?.let { existing ->
+                        try {
+                            existing.key()
+                        } finally {
+                            existing.destroy()
+                        }
+                    }
+                } catch (_: IdentityUnavailableException) {
+                    null
+                }
+                write(payload)
+                ImportOutcome(keyChanged = existingKey != null && existingKey != importedKey)
+            }
+        }
+
     /**
      * Deletes the local identity and creates a new one. Every host that paired with the old device
      * key must pair again; the UI must say so before calling this.
@@ -58,12 +112,7 @@ class IdentityStorage(private val context: Context) {
         if (!file.exists()) return null
         val bytes = file.readBytes()
         return try {
-            val payload = decrypt(bytes)
-            val buffer = ByteBuffer.wrap(payload)
-            val certificate = ByteArray(buffer.int)
-            buffer.get(certificate)
-            val privateKey = ByteArray(buffer.int)
-            buffer.get(privateKey)
+            val (certificate, privateKey) = decode(decrypt(bytes))
             Identity.fromDer(certificate, privateKey)
         } catch (error: Exception) {
             throw IdentityUnavailableException(
@@ -75,14 +124,31 @@ class IdentityStorage(private val context: Context) {
 
     private fun generateAndStore(): Identity {
         val identity = Identity.generate()
+        write(encode(identity))
+        return identity
+    }
+
+    private fun encode(identity: Identity): ByteArray {
         val certificate = identity.certificate()
         val privateKey = identity.privateKey()
-        val payload = ByteBuffer.allocate(4 + certificate.size + 4 + privateKey.size)
+        return ByteBuffer.allocate(4 + certificate.size + 4 + privateKey.size)
             .putInt(certificate.size)
             .put(certificate)
             .putInt(privateKey.size)
             .put(privateKey)
             .array()
+    }
+
+    private fun decode(payload: ByteArray): Pair<ByteArray, ByteArray> {
+        val buffer = ByteBuffer.wrap(payload)
+        val certificate = ByteArray(buffer.int)
+        buffer.get(certificate)
+        val privateKey = ByteArray(buffer.int)
+        buffer.get(privateKey)
+        return certificate to privateKey
+    }
+
+    private fun write(payload: ByteArray) {
         val encrypted = encrypt(payload)
         val temporary = File(file.parentFile, "${file.name}.tmp")
         temporary.writeBytes(encrypted)
@@ -90,7 +156,6 @@ class IdentityStorage(private val context: Context) {
             file.writeBytes(encrypted)
             temporary.delete()
         }
-        return identity
     }
 
     private fun encrypt(payload: ByteArray): ByteArray {

@@ -163,10 +163,12 @@ Rules enforced from the start:
 - Statistics show codec, encoded resolution, rendered frames, frames/s, target bitrate, QUIC RTT
   and the live path/carrier from the native connection; absent values read "N/A" rather than a
   fabricated number.
-- Settings: System/Light/Dark theme and device identity reset (with the re-pair warning). Reset
-  deletes the Keystore-wrapped identity, creates a new one, and drops every saved host key: those
-  keys were tied to the old identity and could never verify again, so the next connection must
-  pair.
+- Settings: System/Light/Dark theme, and the device identity's lifecycle. The identity can be
+  backed up and restored through the system file picker as a PBKDF2-HMAC-SHA256 + AES-256-GCM
+  archive under a passphrase (`IdentityArchive`); restoring the same key keeps existing pairings,
+  while a different key drops every saved host key and password. Reset deletes the
+  Keystore-wrapped identity, creates a new one, and drops every saved host key: those keys were
+  tied to the old identity and could never verify again, so the next connection must pair.
 
 ## Launcher and display correctness (M7)
 
