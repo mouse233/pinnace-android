@@ -63,12 +63,17 @@ jobs:
           # the person to see. The runner carries docker0 (172.17.0.1) beside eth0
           # (10.1.0.33): a check sent from the client's 172.17.0.1 socket reaches the host as
           # 10.1.0.33:33018, which is none of the candidates the host was told about, so it
-          # mints a peer-reflexive one and the pair reads as punched rather than local. The
-          # connection itself is fine, and the test fails the same way twice in a row, so it
-          # is reported rather than gated until the core can say this
-          # (hiouttime/PinnaceHost#11).
+          # mints a peer-reflexive one and the pair reads as punched rather than local.
+          # Only that one mismatch is let through (hiouttime/PinnaceHost#11); any other way
+          # the test fails, including its QUIC, key and reuse assertions, still fails the
+          # build.
           cargo test --test ice -- --test-threads=1 --exact ice_selects_a_loopback_pair_and_quic_runs_over_it \
-            || echo "::warning::the loopback ICE test read PathKind as punched: a display-only label on a runner with docker0 beside eth0 (hiouttime/PinnaceHost#11)"
+            > ice-label.log 2>&1 || {
+            grep -q "left: (Punched, Lan)" ice-label.log && grep -q "right: (Lan, Lan)" ice-label.log \
+              && echo "::warning::the loopback ICE test read PathKind as punched: docker0 beside eth0 (hiouttime/PinnaceHost#11)" \
+              || { cat ice-label.log; exit 1; }
+          }
+          cat ice-label.log
           cargo test -p pinnace-ffi --test vectors
 
       - name: Cross-compile the Rust core
