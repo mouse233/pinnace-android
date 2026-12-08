@@ -196,6 +196,12 @@ fun ConnectScreen(
         }
     }
 
+    // Popping the destination must cancel an in-flight admission; otherwise a late success would
+    // try to navigate from a screen that is already gone.
+    DisposableEffect(state) {
+        onDispose { state.cancel() }
+    }
+
     // Returning from app settings with the permission now granted should not make the person
     // leave and reconnect by hand.
     val lifecycleOwner = LocalLifecycleOwner.current
