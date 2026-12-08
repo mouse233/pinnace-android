@@ -624,26 +624,48 @@ class RemoteSession(
         decoder = null
     }
 
+    /**
+     * Closes the host connection now but leaves what the screen shows as it is, for a screen that is
+     * already on its way out: the state must not turn to ended and flash an overlay over the exit
+     * transition.
+     *
+     * Closing cannot be left to [stop] and this screen's disposal. A screen that is leaving stays
+     * composed through its transition, and the person has already decided to leave; the connection
+     * closing is what the host sees as the disconnect that takes its display down.
+     */
+    fun endQuietly() {
+        if (!terminal.compareAndSet(false, true)) return
+        release()
+    }
+
     fun stop() {
         if (!terminal.compareAndSet(false, true)) {
             connected.close()
             return
         }
-        pumpJob?.cancel()
-        reportJob?.cancel()
-        launcherTimeoutJob?.cancel()
-        reconnectStatusFlow.value = null
-        input.close()
-        audioPlayer?.stop()
-        audioPlayer = null
-        decoder?.stop()
-        decoder = null
-        connected.close()
+        release()
         if (stateFlow.value is RemoteSessionState.Starting ||
             stateFlow.value is RemoteSessionState.Streaming
         ) {
             stateFlow.value = RemoteSessionState.Ended
         }
+    }
+
+    private fun release() {
+        pumpJob?.cancel()
+        reportJob?.cancel()
+        launcherTimeoutJob?.cancel()
+        reconnectStatusFlow.value = null
+        // Releasing the local player and decoder is best effort. The connection closing is what the
+        // host sees, so a failure here must not leave it open.
+        runCatching {
+            input.close()
+            audioPlayer?.stop()
+            decoder?.stop()
+        }
+        audioPlayer = null
+        decoder = null
+        connected.close()
     }
 
     /**

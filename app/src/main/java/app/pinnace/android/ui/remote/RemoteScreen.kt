@@ -309,8 +309,11 @@ fun RemoteScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     fun leave() {
-        // [session] stops itself in onDispose. Leaving first lets the exit transition fade out the
-        // live picture; stopping here would flash the "session ended" overlay for the duration.
+        // Close the connection as part of the person's decision, not with this screen's disposal.
+        // The leaving screen stays composed through the exit transition, and until the connection
+        // closes the host keeps the virtual display up for a session nobody is watching. Quietly,
+        // so the last picture stays for the fade instead of a "session ended" overlay.
+        session.endQuietly()
         onLeave()
     }
 
