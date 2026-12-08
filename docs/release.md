@@ -112,6 +112,8 @@ today).
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
 | TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |
 | App restart / trusted reconnect | Implemented, **Not tested** | Host key is persisted and pinned; no host to reconnect to. |
+| Automatic reconnect after a drop | Implemented, **Not tested** | `ReconnectPolicy` retries a failed transport five times with 0.5–8 s backoff and re-admits the host on the same profile; `ReconnectPolicyTest` covers the schedule and retry decision. No real network interruption was exercised. |
+| Identity backup / restore / reset | Implemented, **Not tested** | Settings exports the identity through the system file picker sealed with PBKDF2-HMAC-SHA256 + AES-256-GCM and restores it on any install; `IdentityArchiveTest` (6) covers round-trip, wrong passphrase, tampering and format checks. The Keystore-wrapped file itself was not exercised after an entry loss on a device. |
 | Performance (1080p60, 30-minute run, p95 latency) | **Not tested** | Requires a real Mac and network; no numbers are claimed. |
 
 ## Known limitations
