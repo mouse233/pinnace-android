@@ -1,7 +1,9 @@
 package app.pinnace.android
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,7 +18,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -32,7 +33,6 @@ import app.pinnace.android.session.LauncherSnapshot
 import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.ui.remote.LauncherContent
 import app.pinnace.android.ui.remote.LauncherDrawer
-import app.pinnace.android.ui.remote.LauncherStage
 import app.pinnace.android.ui.theme.PinnaceTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,7 +53,6 @@ class LauncherContentTest {
 
     private fun show(
         snapshot: LauncherSnapshot,
-        stage: LauncherStage = LauncherStage.Expanded,
         onMore: () -> Unit = {},
     ) {
         compose.setContent {
@@ -61,7 +60,6 @@ class LauncherContentTest {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var query by remember { mutableStateOf("") }
                     LauncherContent(
-                        stage = stage,
                         cardHeight = 150.dp,
                         query = query,
                         onQueryChange = { query = it },
@@ -80,6 +78,8 @@ class LauncherContentTest {
                         onTakeControl = {},
                         onStats = {},
                         onMore = onMore,
+                        moreExpanded = false,
+                        moreMenu = {},
                     )
                 }
             }
@@ -134,26 +134,7 @@ class LauncherContentTest {
     }
 
     @Test
-    fun compactStageShowsWindowsAndDockWithoutTheAppLibrary() {
-        show(
-            LauncherSnapshot(
-                windows = listOf(window(id = 1, title = "Terminal", aspect = 16f / 10f)),
-                dock = listOf(
-                    LauncherDockInfo("/Applications/Notes.app", "Notes", false, null),
-                ),
-                apps = listOf(LauncherAppInfo("/Applications/Mail.app", "Mail", "mail")),
-            ),
-            stage = LauncherStage.Compact,
-        )
-
-        compose.onNodeWithText("Windows").assertIsDisplayed()
-        compose.onNodeWithText("Dock").assertIsDisplayed()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
-        compose.onNodeWithText("Search apps and windows").assertDoesNotExist()
-    }
-
-    @Test
-    fun launcherMoreOpensTheSharedPanel() {
+    fun launcherMoreOpensTheSharedMenu() {
         var morePressed = false
         show(
             LauncherSnapshot(
@@ -166,6 +147,53 @@ class LauncherContentTest {
 
         compose.onNodeWithContentDescription("More actions").performClick()
         assertTrue(morePressed)
+    }
+
+    @Test
+    fun launcherMoreOpensAnAnchoredDropdownMenu() {
+        compose.setContent {
+            PinnaceTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    LauncherContent(
+                        cardHeight = 150.dp,
+                        query = "",
+                        onQueryChange = {},
+                        hostName = "Test Mac",
+                        isController = true,
+                        snapshot = LauncherSnapshot(
+                            windows = emptyList(),
+                            dock = emptyList(),
+                            apps = emptyList(),
+                        ),
+                        icons = emptyMap(),
+                        thumbnails = emptyMap(),
+                        problem = null,
+                        isBusy = false,
+                        onOpenApp = {},
+                        onShowWindow = {},
+                        onWindowLongPress = {},
+                        onAppLongPress = {},
+                        onRetry = {},
+                        onTakeControl = {},
+                        onStats = {},
+                        onMore = { menuOpen = true },
+                        moreExpanded = menuOpen,
+                        moreMenu = { expanded ->
+                            DropdownMenu(
+                                expanded = expanded,
+                                onDismissRequest = { menuOpen = false },
+                            ) {
+                                Text("menu content")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("menu content").assertIsDisplayed()
     }
 
     @Test
@@ -218,7 +246,7 @@ class LauncherContentTest {
         assertTrue("the second window is to the right", second.left.value > first.right.value)
         assertEquals(
             "neighbours in a row keep one gap",
-            8f,
+            22f,
             second.left.value - first.right.value,
             0.5f,
         )
@@ -275,26 +303,55 @@ class LauncherContentTest {
         compose.onNodeWithText("All apps").assertIsDisplayed()
         compose.onNodeWithText("Search apps and windows").assertIsDisplayed()
 
-        // Dragging down walks back: expanded → compact → closed. The first drag starts on the
-        // window strip, above the app grid, which would otherwise scroll instead.
-        compose.onRoot().performTouchInput {
-            swipeDown(startY = height * 0.10f, endY = height * 0.55f)
+        val expandedDrawer = compose.onNodeWithTag("launcher-drawer").getUnclippedBoundsInRoot()
+        val expandedCard = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()
+
+        // Dragging down walks back: expanded → lower detent → closed. The first drag starts on
+        // the window strip, above the app grid, which would otherwise scroll instead.
+        compose.onNodeWithTag("launcher-drawer").performTouchInput {
+            swipeDown(startY = height * 0.10f, endY = height * 0.40f)
         }
-        compose.onNodeWithText("All apps").assertDoesNotExist()
+        val lowerDrawer = compose.onNodeWithTag("launcher-drawer").getUnclippedBoundsInRoot()
+        val lowerCard = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()
+        assertTrue(
+            "the sheet itself got shorter",
+            lowerDrawer.height.value < expandedDrawer.height.value - 1f,
+        )
+        assertEquals(
+            "the window card keeps its width while the sheet moves",
+            expandedCard.width.value,
+            lowerCard.width.value,
+            0.5f,
+        )
+        assertEquals(
+            "the window card keeps its height while the sheet moves",
+            expandedCard.height.value,
+            lowerCard.height.value,
+            0.5f,
+        )
         compose.onNodeWithText("Windows").assertIsDisplayed()
-        compose.onRoot().performTouchInput {
-            swipeDown(startY = height * 0.68f, endY = height * 0.96f)
+        compose.onNodeWithText("Dock").assertIsDisplayed()
+
+        compose.onNodeWithTag("launcher-drawer").performTouchInput {
+            swipeDown(startY = height * 0.30f, endY = height * 0.90f)
         }
         compose.onNodeWithText("Windows").assertDoesNotExist()
         assertTrue(dismissed)
 
-        // A light swipe up from the closed bar reaches the compact stage, not the whole launcher.
-        compose.onRoot().performTouchInput {
-            swipeUp(startY = height * 0.90f, endY = height * 0.75f)
+        // A light swipe up from the closed bar reaches the lower detent, not the whole launcher.
+        // It shows the same layout's top (search and windows); the Dock waits further down.
+        compose.onNodeWithTag("launcher-drawer").performTouchInput {
+            swipeUp(startY = height * 0.90f, endY = height * 0.10f)
         }
+        val reopenedDrawer = compose.onNodeWithTag("launcher-drawer").getUnclippedBoundsInRoot()
+        assertTrue(
+            "the light swipe opened the sheet (height=${reopenedDrawer.height.value}) " +
+                "but stopped below the full launcher",
+            reopenedDrawer.height.value < expandedDrawer.height.value - 1f &&
+                reopenedDrawer.height.value > 300f,
+        )
         compose.onNodeWithText("Windows").assertIsDisplayed()
         compose.onNodeWithText("Dock").assertIsDisplayed()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
     }
 
     private fun window(id: Long, title: String, aspect: Float) = LauncherWindowInfo(

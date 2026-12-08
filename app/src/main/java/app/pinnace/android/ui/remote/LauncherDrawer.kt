@@ -1,6 +1,5 @@
 package app.pinnace.android.ui.remote
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -36,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -54,6 +54,7 @@ import app.pinnace.android.session.DockMenuInfo
 import app.pinnace.android.session.LauncherProblem
 import app.pinnace.android.session.LauncherSnapshot
 import app.pinnace.android.session.LauncherWindowInfo
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -71,10 +72,11 @@ import kotlinx.coroutines.launch
  * The sheet is drawn over the remote view rather than replacing it, and the session viewport is
  * reported by the picture alone, so opening and closing it never resizes the host's display.
  *
- * Opening is a fade through, not a container transform: the bar and the launcher are each laid
- * out at their final size and only their opacity follows the drag. The surface around them grows
- * with the finger and reveals more of the launcher, but the cards, icons and text inside never
- * rescale or reflow. Closing runs the same motion backwards.
+ * Opening is a fade through, not a container transform. There is one launcher layout, laid out
+ * once at its open size and attached to the sheet's top edge, so the surface and everything in it
+ * move as one piece. The bar is the only thing that stays put; it fades out as the launcher, and
+ * the picture behind it, follow the same finger-driven progress. Nothing is remeasured, reflowed,
+ * or swapped for another layout while the sheet moves, and closing runs the same motion backwards.
  */
 @Composable
 internal fun LauncherDrawer(
@@ -102,6 +104,9 @@ internal fun LauncherDrawer(
     launcherEnabled: Boolean = true,
     onOpen: () -> Unit = {},
     barHeight: Dp = BAR_REST_HEIGHT,
+    moreExpanded: Boolean = false,
+    moreMenu: @Composable (Boolean) -> Unit = {},
+    onProgressChange: (Float) -> Unit = {},
     bar: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
@@ -112,6 +117,7 @@ internal fun LauncherDrawer(
     val latestOpen by rememberUpdatedState(open)
     val latestOnOpen by rememberUpdatedState(onOpen)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestOnProgress by rememberUpdatedState(onProgressChange)
 
     BoxWithConstraints(
         modifier = modifier
@@ -129,13 +135,11 @@ internal fun LauncherDrawer(
         }
         val cardHeight = launcherCardHeight(maxWidth)
         val maxHeightPx = with(density) { maxHeight.toPx() }
-        val compactPx = with(density) {
-            launcherCompactHeight(cardHeight, bottomInset).toPx()
-        }.coerceAtMost(maxHeightPx * 0.62f)
-        // Leave a strip of the picture visible above the expanded sheet.
-        val expandedPx = (maxHeightPx * 0.94f).coerceAtLeast(
-            compactPx + with(density) { 120.dp.toPx() },
-        ).coerceAtMost(maxHeightPx)
+        // Leave a strip of the picture visible above the expanded sheet. The lower detent is a
+        // fixed fraction of the open sheet: it reveals the header, search, windows and Dock,
+        // while the app library waits below.
+        val expandedPx = (maxHeightPx * 0.94f).coerceAtMost(maxHeightPx)
+        val compactPx = expandedPx * LOWER_DETENT_FRACTION
 
         // At rest the surface is the bar: its content, the handle, the 8 dp gap below it and the
         // navigation inset. Its bottom padding moves to zero as it opens, so the compact and
@@ -222,11 +226,16 @@ internal fun LauncherDrawer(
             if (!open) openedByGesture = false
         }
 
-        // Closing the sheet once the animation brings it back to the bar keeps the bar visible
-        // underneath, with no separate view taking over.
+        // The one progress value every part of the transition reads: the bar's opacity, the
+        // launcher's opacity, the handle, the surface insets and the picture behind. It is the
+        // drag itself, not a second animation that has to catch up.
         val openFraction = ((heightPx - closedPx) / (compactPx - closedPx).coerceAtLeast(1f))
             .coerceIn(0f, 1f)
-        val expanded = heightPx > compactPx + (expandedPx - compactPx) * 0.30f
+        LaunchedEffect(closedPx, compactPx) {
+            val span = (compactPx - closedPx).coerceAtLeast(1f)
+            snapshotFlow { ((heightPx - closedPx) / span).coerceIn(0f, 1f) }
+                .collect { latestOnProgress(it) }
+        }
         val fade = openFraction
         val shape = RoundedCornerShape(
             topStart = SHEET_CORNER,
@@ -239,17 +248,14 @@ internal fun LauncherDrawer(
 
         val showLauncher = open || heightPx > closedPx + 1f
 
-        // The two launcher stages laid out at the size they have when the sheet is fully open.
-        // The sheet only reveals more of them as it grows; requiredHeight keeps the content at
-        // that final size even while the surface around it is still short, so nothing inside is
-        // remeasured or reflowed by the finger.
+        // The launcher is laid out once at the size it has when the sheet is fully open. It is
+        // measured at that size even while the surface around it is still short, and placed at
+        // the surface's top edge; the sheet's clip reveals it. Nothing inside is remeasured or
+        // reflowed by the finger.
         val openHandlePx = with(density) { DRAG_HANDLE_HEIGHT.toPx() }
-        val compactContentHeight = with(density) {
-            (compactPx - openHandlePx).coerceAtLeast(0f).toDp()
-        }
-        val expandedContentHeight = with(density) {
-            (expandedPx - openHandlePx).coerceAtLeast(0f).toDp()
-        }
+        val expandedContentHeightPx = (expandedPx - openHandlePx)
+            .coerceAtLeast(0f)
+            .roundToInt()
 
         Surface(
             modifier = Modifier
@@ -328,54 +334,41 @@ internal fun LauncherDrawer(
                         }
                     }
                     if (showLauncher) {
-                        Crossfade(
-                            targetState = expanded,
-                            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                            modifier = Modifier.fillMaxSize().alpha(fade),
-                        ) { isExpanded ->
-                            // Each stage is composed once at its final size and bottom-aligned
-                            // in the surface. The surface grows to reveal it; the content is
-                            // never squeezed, scaled, or re-laid out by the drag.
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.BottomCenter,
-                            ) {
-                                LauncherContent(
-                                    stage = if (isExpanded) {
-                                        LauncherStage.Expanded
-                                    } else {
-                                        LauncherStage.Compact
-                                    },
-                                    cardHeight = cardHeight,
-                                    query = query,
-                                    onQueryChange = { query = it },
-                                    hostName = hostName,
-                                    isController = isController,
-                                    snapshot = snapshot,
-                                    icons = icons,
-                                    thumbnails = thumbnails,
-                                    problem = problem,
-                                    isBusy = isBusy,
-                                    onOpenApp = { app -> onOpenApp(app.path, app.name) },
-                                    onShowWindow = onShowWindow,
-                                    onWindowLongPress = { windowActions = it },
-                                    onAppLongPress = onFetchDockMenu,
-                                    onRetry = onRetry,
-                                    onTakeControl = onTakeControl,
-                                    onStats = onStats,
-                                    onMore = onMore,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .requiredHeight(
-                                            if (isExpanded) {
-                                                expandedContentHeight
-                                            } else {
-                                                compactContentHeight
-                                            },
-                                        )
-                                        .padding(bottom = bottomInset),
-                                )
-                            }
+                        // One layout, attached to the sheet's top edge. As the sheet's top moves
+                        // up, the launcher moves with it and the surface reveals more of it from
+                        // below; there is no second layout and no threshold to cross.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(fade),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            LauncherContent(
+                                cardHeight = cardHeight,
+                                query = query,
+                                onQueryChange = { query = it },
+                                hostName = hostName,
+                                isController = isController,
+                                snapshot = snapshot,
+                                icons = icons,
+                                thumbnails = thumbnails,
+                                problem = problem,
+                                isBusy = isBusy,
+                                onOpenApp = { app -> onOpenApp(app.path, app.name) },
+                                onShowWindow = onShowWindow,
+                                onWindowLongPress = { windowActions = it },
+                                onAppLongPress = onFetchDockMenu,
+                                onRetry = onRetry,
+                                onTakeControl = onTakeControl,
+                                onStats = onStats,
+                                onMore = onMore,
+                                moreExpanded = moreExpanded,
+                                moreMenu = moreMenu,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fixedHeightFromTop(expandedContentHeightPx)
+                                    .padding(bottom = bottomInset),
+                            )
                         }
                     }
                 }
@@ -412,9 +405,10 @@ internal fun LauncherDrawer(
 
 /**
  * Where a released drag settles. A flick moves exactly one stage in its direction, so a light
- * swipe up from the bar reaches the compact launcher instead of jumping to the expanded one; only
- * a second flick (or dragging past the midpoint) opens the whole launcher. Without a flick the
- * nearest stage wins.
+ * swipe up from the bar reaches the lower detent instead of jumping to the whole launcher; only a
+ * second flick (or dragging past the midpoint) opens the whole launcher. A slow lift also stops at
+ * the lower detent once it clears a short threshold, because the bar is small and a light swipe
+ * barely moves before the finger lifts.
  */
 internal fun launcherSettleTarget(
     heightPx: Float,
@@ -432,7 +426,27 @@ internal fun launcherSettleTarget(
 
     heightPx > (compactPx + expandedPx) / 2f -> expandedPx
     heightPx > (closedPx + compactPx) / 2f -> compactPx
+    // A short, slow lift is still a deliberate swipe up: the bar is small, so most of a light
+    // swipe stays below the midpoint of the closed-to-lower-detent range. Without this a light
+    // swipe would snap back closed even though the finger clearly lifted the sheet.
+    heightPx > closedPx + (compactPx - closedPx) * 0.05f -> compactPx
     else -> closedPx
+}
+
+/**
+ * Measures the content at exactly [heightPx] and anchors it to the top of the incoming box, even
+ * when it is taller than that box. `requiredHeight` is not usable here: when its child is taller
+ * than the parent it centres it, which would slide the launcher halfway down the sheet as the
+ * sheet moves. This lays it out at its final size and lets the surface's clip reveal it from the
+ * bottom.
+ */
+private fun Modifier.fixedHeightFromTop(heightPx: Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(
+        constraints.copy(minHeight = heightPx, maxHeight = heightPx),
+    )
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place(0, 0)
+    }
 }
 
 /** The pill's height while the surface is at rest; it grows to [DRAG_HANDLE_HEIGHT]. */
@@ -445,6 +459,9 @@ private val BAR_BOTTOM_GAP = 8.dp
 private val BAR_SIDE_INSET = 12.dp
 
 private val SHEET_CORNER = 28.dp
+
+/** How much of the open launcher the lower detent reveals. */
+private const val LOWER_DETENT_FRACTION = 0.60f
 
 /** The bar's height before the caller has measured it; its real height replaces this. */
 internal val BAR_REST_HEIGHT = BAR_HANDLE_HEIGHT + 44.dp

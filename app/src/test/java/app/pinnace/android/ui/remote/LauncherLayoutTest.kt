@@ -9,6 +9,18 @@ import org.junit.Test
 class LauncherLayoutTest {
 
     @Test
+    fun `window cards have room to breathe`() {
+        assertTrue(
+            "horizontal gap is 20-24 dp",
+            WINDOW_COLUMN_GAP.value in 20f..24f,
+        )
+        assertTrue(
+            "row gap is 24-28 dp",
+            WINDOW_ROW_GAP.value in 24f..28f,
+        )
+    }
+
+    @Test
     fun `a phone keeps cards large enough to read`() {
         // 426 dp wide: 30% of it would be 128 dp, the readable floor.
         assertEquals(128f, launcherCardHeight(426.dp).value, 0.01f)
@@ -38,14 +50,6 @@ class LauncherLayoutTest {
         )
         assertEquals(330f, launcherCardWidth(150.dp, 50f).value, 0.01f)
         assertEquals(75f, launcherCardWidth(150.dp, 0.01f).value, 0.01f)
-    }
-
-    @Test
-    fun `the compact drawer is the card plus its chrome and insets`() {
-        val withoutInset = launcherCompactHeight(150.dp)
-        val withInset = launcherCompactHeight(150.dp, bottomInset = 24.dp)
-        assertEquals(EXPECTED_COMPACT_HEIGHT, withoutInset.value, 0.01f)
-        assertEquals(EXPECTED_COMPACT_HEIGHT + 24f, withInset.value, 0.01f)
     }
 
     @Test
@@ -82,9 +86,4 @@ class LauncherLayoutTest {
         width = aspect * 1000.0,
         height = 1000.0,
     )
-
-    private companion object {
-        // 150 dp preview + 36 dp caption + 160 dp chrome + 30 dp handle.
-        const val EXPECTED_COMPACT_HEIGHT = 376f
-    }
 }
