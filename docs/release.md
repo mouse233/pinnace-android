@@ -25,8 +25,8 @@ First run:
 2. Add the Mac's IP and port (default `5988`) in the app. IPv4 and IPv6 literals are accepted;
    host names are not resolved.
 3. Connect and type the six-digit code the Mac shows. A Mac login password is asked only if the
-   host requires one. After admission the host key is saved and later connections are pinned to
-   it.
+   host requires one; optionally tick “Save password for biometric unlock”. After admission the
+   host key is saved and later connections are pinned to it.
 
 ## CI
 
@@ -43,7 +43,7 @@ paths:
 6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
 
 Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
-host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 24/24. A green CI run proves the repeatable build,
+host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 45/45. A green CI run proves the repeatable build,
 JVM tests, lint and APK packaging, not host interoperability.
 
 ### Clean checkout
@@ -69,11 +69,12 @@ The generated UniFFI bindings are committed so the build needs no binding genera
 | --- | --- |
 | Transport | Rust core performs TLS 1.3 with ALPN `pinnace/1` and certificate pinning; Kotlin never implements or weakens TLS. |
 | Host identity | A saved host key is checked explicitly and by `PathGroup`; a mismatch is refused, never silently re-paired. The key is saved only after a proven pairing. |
-| Device identity | P-256 private key DER is encrypted with an AES-256-GCM key in Android Keystore, stored in app-private files. Reset deletes both. The Rust key is not hardware-backed; this is documented in `IdentityStorage`. |
+| Device identity | P-256 private key DER is encrypted with an AES-256-GCM key in Android Keystore, stored in app-private files. Reset deletes the identity, host keys and saved Mac passwords. The Rust key is not hardware-backed; this is documented in `IdentityStorage`. |
+| Saved Mac password | Only stored with explicit opt-in at the admission prompt. Encrypted with a non-exportable Android Keystore AES-GCM key in app-private storage, excluded from backup, never logged, deleted with its host profile or an identity reset. It is released only after the platform biometric/device-credential prompt; that prompt is an app-level gate because device-credential prompts cannot reliably authorize an auth-bound cipher. A password the host rejects is deleted. |
 | Backups | `allowBackup=false` plus `data_extraction_rules.xml` exclude every app domain from cloud backup and device transfer. |
 | Cleartext | `android:usesCleartextTraffic="false"`; the app makes no HTTP requests and contains no WebView. |
-| Secrets | Pairing codes and passwords are never logged or persisted. No telemetry, analytics, ads or developer service. |
-| Permissions | `INTERNET` plus Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for any LAN socket when targeting 37). No VPN, overlay, notification, storage or location permission. The prompt appears only when connecting or testing a host, with an explanation and an app-settings path after denial. |
+| Secrets | Pairing codes are never logged or persisted; Mac passwords are never logged and are persisted only with explicit opt-in (see the row above). No telemetry, analytics, ads or developer service. |
+| Permissions | `INTERNET`, Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for any LAN socket when targeting 37), and the normal `USE_BIOMETRIC` permission used by the optional unlock prompt. No VPN, overlay, notification, storage or location permission. The local-network prompt appears only when connecting or testing a host, with an explanation and an app-settings path after denial. |
 | Exported components | Only `MainActivity` with the launcher intent; no other exported receiver, service or provider. |
 | Native memory | UniFFI/JNA objects are `Disposable`; `ConnectedHost.close()` and `RemoteSession.stop()` release connection, path group and identity, and are idempotent. MediaCodec and AudioTrack are released on stop. |
 | 16 KB pages | Every packaged `.so`, including JNA's, is checked for `0x4000` `LOAD` alignment by `scripts/build-native.sh`; the emulator used for tests is a 16 KB image. |
@@ -102,6 +103,7 @@ today).
 | Launcher rendering (synthetic snapshot) | Verified (emulator) | `LauncherScreenTest` (2 tests): sections render, search filters. No host content or blobs. |
 | Launcher against a real host | **Not tested** | `FetchLauncher`, `LauncherContents`, icon/thumbnail blobs, `OpenApp`/`ShowWindow`, `CloseWindow`, menu bar/menu and Dock menu have not run against PinnaceHost. Accessibility/Screen Recording notices are untested. |
 | Display resize / aspect fit | Implemented, **Not tested** | `ResizeDisplay` is sent for the viewport (safe area above the bar) and on rotation; `fitAspect` is unit-tested. No host acknowledged a resize or streamed at the new size. |
+| Preview, bitrate, unlock, close control | Implemented, **Not tested** | `FetchPreview`/`Blob.Preview` (in-memory cache and starting overlay), `SetMaxBitrate` presets, `Unlock` with the platform biometric prompt and optional Keystore-encrypted password, and the two-step `CloseButton` control. `CloseControlTest` (8) covers the rectangle mapping and `PreviewCacheTest` (5) the memory-only cache. No host sent any of these messages yet. |
 | Rotation / Surface rebuild | Implemented, **Not tested** | `configChanges` keeps the activity alive; `RemoteSession.updateSurface` rebuilds the decoder and forces a keyframe, but no host stream exercised it. |
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
 | TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |

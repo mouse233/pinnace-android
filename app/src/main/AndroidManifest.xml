@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 17 gates connections to LAN addresses; direct host connections need this. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Normal permission for BiometricPrompt/BIOMETRIC_STRONG before releasing a saved
+         Mac password for a remote unlock. Nothing is stored by the prompt itself. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <application
         android:name=".PinnaceApplication"

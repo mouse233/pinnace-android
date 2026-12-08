@@ -11,9 +11,10 @@ wire protocol.
 
 Milestones **M0** (upstream audit and toolchain) and **M1** (native core) are complete. **M2**
 (direct connection and authentication), the **M3** media pipeline, the **M4** input/audio layer,
-the **M5** product UI, the **M6** release preparation, and the **M7** launcher and display
-correctness work are implemented but **not yet verified against a real, unmodified
-PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
+the **M5** product UI, the **M6** release preparation, the **M7** launcher and display
+correctness work, and the **M8** preview, bitrate, unlock and close-control completion are
+implemented but **not yet verified against a real, unmodified PinnaceHost** — no reachable Mac
+was available. The app has host-profile storage, a
 Keystore-wrapped identity, strict IP parsing, the admission/pairing state machine, a
 `beginSession`/video decoder/receiver-report pipeline, pointer/scroll/magnify/key/text input with
 control ownership, an AAC-ELD audio path, and the Material 3 screens: device list with grid/list
@@ -24,9 +25,12 @@ from the Mac's real windows, Dock and installed apps (with host-supplied icons a
 thumbnails); choosing one opens it on the display with a persistent title bar carrying Actions
 and More. Hosts without the feature go straight to the display. The picture is fitted inside the
 safe drawing area above the bar, touches on black bars are ignored, and viewport changes send
-`resizeDisplay`. Claims stay at that level until they are true: **no authenticated session or
-remote desktop has been rendered from a real host yet**, and the launcher's real-host content,
-icons, thumbnails and launch results are equally unverified.
+`resizeDisplay`. M8 adds the host's remaining client-facing messages: a screen preview fetched
+before the session starts (kept in memory only), a live bitrate cap, a locked-Mac unlock overlay
+with Android biometric/device-credential auth for an optionally saved password, and the
+two-step traffic-light close control. Claims stay at that level until they are true: **no
+authenticated session or remote desktop has been rendered from a real host yet**, and the
+launcher's real-host content, icons, thumbnails and launch results are equally unverified.
 
 Verified on 2026-12-07:
 
@@ -36,9 +40,9 @@ Verified on 2026-12-07:
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
 - Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
   API 37.1; `lintDebug` passes.
-- Unit tests pass 24/24: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
-  keysym mapping, AAC-ELD AudioSpecificConfig generation, launcher search/menu-path mapping, and
-  aspect-fit viewport math.
+- Unit tests pass 45/45: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
+  keysym mapping, AAC-ELD AudioSpecificConfig generation, launcher search/menu-path mapping,
+  aspect-fit viewport math, close-control rectangle mapping, and the memory-only preview cache.
 - Instrumented tests pass 18/18 on an API 37 ARM64 emulator with 16 KB page size: four
   native-core codec/identity smoke tests, four admission tests against a fake host built from the
   upstream passkey functions, five video-packet validation tests, one end-to-end media test that
@@ -57,7 +61,8 @@ Verified on 2026-12-07:
   `beginSession`, HEVC on a real host, audio playback with real host packets, any remote desktop
   rendering, or the launcher (`fetchLauncher`, icons/thumbnails, `openApp`/`showWindow`,
   `closeWindow`, menu bar/menu, Dock menu) against a Mac. The launcher also needs PinnaceHost's
-  Accessibility permission; without it the host returns a notice and the app shows it.
+  Accessibility permission; without it the host returns a notice and the app shows it. Preview,
+  bitrate, unlock and the two-step close control are likewise untested against a host.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
 open questions, and [docs/release.md](docs/release.md) for the installable artifact, CI scope,
@@ -125,10 +130,11 @@ JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest
 - Tailscale, WireGuard, Cloudflare, ICE/STUN/TURN, relays.
 - mDNS/NSD discovery and network scanning.
 - Accounts, telemetry, ads, or developer-operated services.
-- Camera, HDR, 4:4:4, Conversations, Touch Bar UI.
+- Camera, HDR, 4:4:4, Conversations.
 
-The native Mac window/Dock/menu-bar launcher is outside the whitepaper's MVP list (section 2);
-it was added as M7 at the product owner's request using only the pinned host's launcher messages.
+The native Mac window/Dock/menu-bar launcher and the Touch Bar UI are outside the whitepaper's
+MVP list (section 2); they were added as M7 at the product owner's request using only the pinned
+host's launcher messages.
 It is not a modification of PinnaceHost and does not invent protocol messages.
 
 ## License

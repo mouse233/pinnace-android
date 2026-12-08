@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -62,8 +64,10 @@ import app.pinnace.core.ffi.MacUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private class ConnectState(
     private val container: AppContainer,
@@ -86,14 +90,22 @@ private class ConnectState(
     var failure by mutableStateOf<SessionFailure?>(null)
         private set
 
+    /**
+     * Whether the password typed at admission is kept for a biometric remote unlock. Off by
+     * default: the whitepaper requires remembering the Mac password to be an explicit opt-in.
+     */
+    var rememberPassword by mutableStateOf(false)
+
     private var job: Job? = null
     private var code = CompletableDeferred<String?>()
     private var password = CompletableDeferred<String?>()
+    private var acceptedPassword: String? = null
 
     fun start() {
         if (job != null) return
         failure = null
         phase = null
+        acceptedPassword = null
         job = scope.launch {
             profile = container.hosts.get(profileId)
             val clientName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
@@ -103,6 +115,21 @@ private class ConnectState(
                     clientName = clientName,
                     prompts = this@ConnectState,
                 ) { phase = it }
+                // Only touch the saved credential when a password was typed this time, so a host
+                // that did not ask for one leaves an earlier opt-in alone.
+                acceptedPassword?.let { password ->
+                    try {
+                        if (rememberPassword) {
+                            // A login password was just proven; keep it encrypted for a later
+                            // biometric unlock. A Keystore failure must not block the session.
+                            container.credentials.save(profileId, password)
+                        } else {
+                            container.credentials.delete(profileId)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                acceptedPassword = null
                 onAdmitted(host)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -152,7 +179,7 @@ private class ConnectState(
         password = deferred
         passwordPrompt = PasswordPrompt(user, rejected)
         return try {
-            deferred.await()
+            deferred.await().also { if (it != null) acceptedPassword = it }
         } finally {
             passwordPrompt = null
         }
@@ -193,6 +220,14 @@ fun ConnectScreen(
             state.start()
         } else {
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+
+    // Default the opt-in to an already saved credential, so leaving the box alone keeps it; a host
+    // that asks for a password again only saves or deletes when the person actually typed one.
+    androidx.compose.runtime.LaunchedEffect(state) {
+        state.rememberPassword = withContext(Dispatchers.IO) {
+            container.credentials.has(profileId)
         }
     }
 
@@ -358,6 +393,26 @@ fun ConnectScreen(
                         singleLine = true,
                         modifier = Modifier.widthIn(max = 320.dp),
                     )
+                    Row(
+                        modifier = Modifier.widthIn(max = 320.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = state.rememberPassword,
+                            onCheckedChange = { state.rememberPassword = it },
+                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.save_password_for_unlock),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(R.string.save_password_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Button(
                         onClick = { state.submitPassword(passwordText); passwordText = "" },
                         enabled = passwordText.isNotEmpty(),
