@@ -27,6 +27,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,14 +49,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.ConnectionDiagnostics
 import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
+import app.pinnace.android.data.HostRepository
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private class AddressField(host: String = "", port: String = "") {
@@ -63,7 +69,7 @@ private class AddressField(host: String = "", port: String = "") {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditHostScreen(
-    container: AppContainer,
+    hosts: HostRepository,
     profileId: String?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
@@ -75,6 +81,11 @@ fun EditHostScreen(
     var name by remember { mutableStateOf("") }
     var fitsContent by remember { mutableStateOf(true) }
     var observeOnly by remember { mutableStateOf(false) }
+    var soundEnabled by remember { mutableStateOf(true) }
+    var automaticPerformance by remember { mutableStateOf(true) }
+    var maxFps by remember { mutableStateOf<Int?>(null) }
+    var bitrateIndex by remember { mutableStateOf(BITRATE_PRESETS_MBPS.indexOf(20)) }
+    var hdrEnabled by remember { mutableStateOf(true) }
     val addresses = remember { mutableStateListOf(AddressField()) }
     var invalidHost by remember { mutableStateOf(false) }
     var invalidPort by remember { mutableStateOf(false) }
@@ -94,11 +105,16 @@ fun EditHostScreen(
 
     LaunchedEffect(profileId) {
         if (profileId == null) return@LaunchedEffect
-        val profile = container.hosts.get(profileId) ?: return@LaunchedEffect
+        val profile = hosts.get(profileId) ?: return@LaunchedEffect
         existing = profile
         name = profile.name
         fitsContent = profile.fitsContent
         observeOnly = profile.observeOnly
+        soundEnabled = profile.audioEnabled
+        automaticPerformance = profile.automaticPerformance
+        maxFps = profile.maxFps
+        bitrateIndex = nearestBitrateIndex(profile.maxBitrate)
+        hdrEnabled = profile.hdrEnabled
         addresses.clear()
         if (profile.addresses.isEmpty()) {
             addresses.add(AddressField())
@@ -129,21 +145,31 @@ fun EditHostScreen(
         scope.launch {
             val current = existing
             if (current == null) {
-                container.hosts.upsert(
+                hosts.upsert(
                     HostProfile(
                         id = UUID.randomUUID().toString(),
                         name = fallback,
                         addresses = parsed,
+                        audioEnabled = soundEnabled,
+                        automaticPerformance = automaticPerformance,
+                        maxBitrate = BITRATE_PRESETS_MBPS[bitrateIndex] * 1_000_000,
+                        maxFps = maxFps,
+                        hdrEnabled = hdrEnabled,
                         fitsContent = fitsContent,
                         observeOnly = observeOnly,
                     ),
                 )
             } else {
-                container.hosts.upsert(
+                hosts.upsert(
                     current.copy(
                         name = fallback,
                         addresses = parsed,
                         hostName = current.hostName,
+                        audioEnabled = soundEnabled,
+                        automaticPerformance = automaticPerformance,
+                        maxBitrate = BITRATE_PRESETS_MBPS[bitrateIndex] * 1_000_000,
+                        maxFps = maxFps,
+                        hdrEnabled = hdrEnabled,
                         fitsContent = fitsContent,
                         observeOnly = observeOnly,
                     ),
@@ -296,14 +322,105 @@ fun EditHostScreen(
             }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                stringResource(R.string.connection_section),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            SettingSwitch(
+                title = stringResource(R.string.sound_default),
+                body = stringResource(R.string.sound_default_body),
+                checked = soundEnabled,
+                onCheckedChange = { soundEnabled = it },
+            )
+
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.connection_performance),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val modes = listOf(
+                    true to R.string.performance_automatic,
+                    false to R.string.performance_custom,
+                )
+                modes.forEachIndexed { index, (automatic, label) ->
+                    SegmentedButton(
+                        selected = automaticPerformance == automatic,
+                        onClick = { automaticPerformance = automatic },
+                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                    ) {
+                        Text(stringResource(label))
+                    }
+                }
+            }
+            Text(
+                stringResource(
+                    if (automaticPerformance) R.string.performance_automatic_body
+                    else R.string.performance_custom_body,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (!automaticPerformance) {
+                Text(
+                    stringResource(R.string.max_frame_rate),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                val frameRates = listOf<Int?>(null, 30, 60, 120)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    frameRates.forEachIndexed { index, fps ->
+                        SegmentedButton(
+                            selected = maxFps == fps,
+                            onClick = { maxFps = fps },
+                            shape = SegmentedButtonDefaults.itemShape(index, frameRates.size),
+                        ) {
+                            Text(
+                                if (fps == null) {
+                                    stringResource(R.string.frame_rate_host)
+                                } else {
+                                    stringResource(R.string.fps_value, fps)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    stringResource(R.string.max_bitrate),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = bitrateIndex.toFloat(),
+                    onValueChange = { bitrateIndex = it.roundToInt() },
+                    valueRange = 0f..BITRATE_PRESETS_MBPS.lastIndex.toFloat(),
+                    steps = BITRATE_PRESETS_MBPS.size - 2,
+                )
+                Text(
+                    stringResource(
+                        R.string.mbps_value,
+                        BITRATE_PRESETS_MBPS[bitrateIndex],
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+
+                SettingSwitch(
+                    title = stringResource(R.string.hdr),
+                    body = stringResource(R.string.hdr_body),
+                    checked = hdrEnabled,
+                    onCheckedChange = { hdrEnabled = it },
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(stringResource(R.string.session_section), style = MaterialTheme.typography.titleSmall)
-            SessionSwitch(
+            SettingSwitch(
                 title = stringResource(R.string.fit_content),
                 body = stringResource(R.string.fit_content_body),
                 checked = fitsContent,
                 onCheckedChange = { fitsContent = it },
             )
-            SessionSwitch(
+            SettingSwitch(
                 title = stringResource(R.string.observe_only),
                 body = stringResource(R.string.observe_only_body),
                 checked = observeOnly,
@@ -343,8 +460,8 @@ fun EditHostScreen(
                     forgetOpen = false
                     if (current != null) {
                         scope.launch {
-                            container.hosts.forgetTrust(current.id)
-                            existing = container.hosts.get(current.id)
+                            hosts.forgetTrust(current.id)
+                            existing = hosts.get(current.id)
                         }
                     }
                 }) {
@@ -358,8 +475,17 @@ fun EditHostScreen(
     }
 }
 
+/** The bitrate ceilings a person can pick in custom mode, in megabits per second. */
+private val BITRATE_PRESETS_MBPS = listOf(3, 5, 10, 20, 50, 100)
+
+/** The preset closest to a saved ceiling, so a slider position always exists for any profile. */
+private fun nearestBitrateIndex(bps: Int?): Int {
+    val target = (bps ?: 20_000_000) / 1_000_000.0
+    return BITRATE_PRESETS_MBPS.indices.minBy { abs(BITRATE_PRESETS_MBPS[it] - target) }
+}
+
 @Composable
-private fun SessionSwitch(
+private fun SettingSwitch(
     title: String,
     body: String,
     checked: Boolean,

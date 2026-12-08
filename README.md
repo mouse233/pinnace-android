@@ -36,7 +36,11 @@ the IME row follows the host's focused field and caret. M10 closes the remaining
 protocol preferences: a fitted/original-size layout toggle sent as `setFitsContent`, a per-host
 watch-only role (`SessionRole.OBSERVE`), HDR and 4:4:4 advertised only when the device's HEVC
 decoder reports them, and an IME row gated on `HostFeature.TEXT_INPUT`. Full camera capture stays
-out of scope: the client answers a camera request with `captureFailed(off)`. A streaming display
+out of scope: the client answers a camera request with `captureFailed(off)`. M11 adds the iOS-style
+per-host connection settings to the Edit page — sound, automatic or custom performance, maximum
+frame rate and bitrate, and HDR — with automatic mode lowering quality on a metered network, and
+makes that page reachable both from the Devices menu and, without dropping the stream, from a live
+session's More sheet. A streaming display
 also continues in a native picture-in-picture window: swiping home animates the picture into a
 PiP window with
 automatic entry, the same Surface keeps decoding, and the Mac's display keeps its resolution until
@@ -44,7 +48,7 @@ the window grows back. Claims stay at that level until they are true: **no authe
 or remote desktop has been rendered from a real host yet**, and the launcher's real-host content,
 icons, thumbnails and launch results are equally unverified.
 
-Verified on 2026-12-07 (M10's unit tests on 2026-12-08):
+Verified on 2026-12-07 (M10/M11 unit tests on 2026-12-08):
 
 - Upstream pinned to `v0.1.5` (`c8f41be...`), protocol v1, Apache-2.0.
 - `pinnace-ffi` cross-compiled for `arm64-v8a` and `x86_64` with NDK r30; every `.so` is 16 KB
@@ -52,10 +56,11 @@ Verified on 2026-12-07 (M10's unit tests on 2026-12-08):
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
 - Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
   API 37.1; `lintDebug` passes.
-- Unit tests pass 63/63: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
+- Unit tests pass 69/69: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
   keysym mapping, AAC-ELD AudioSpecificConfig generation, launcher search/menu-path mapping,
   aspect-fit viewport math, IME row placement, PiP aspect capping, close-control rectangle
-  mapping, HEVC capability mapping, and the memory-only preview cache.
+  mapping, HEVC capability mapping, the memory-only preview cache, and automatic/custom stream
+  limit selection.
 - Instrumented tests pass 18/18 on an API 37 ARM64 emulator with 16 KB page size: four
   native-core codec/identity smoke tests, four admission tests against a fake host built from the
   upstream passkey functions, five video-packet validation tests, one end-to-end media test that
@@ -78,7 +83,8 @@ Verified on 2026-12-07 (M10's unit tests on 2026-12-08):
   bitrate, unlock and the two-step close control are likewise untested against a host, as are the
   ownership banner, the caret-following IME row, network-change recovery and picture-in-picture.
   The fitted/original-size layout switch, the watch-only role, and capability-gated HDR/4:4:4 are
-  likewise unverified against a host (and, for HDR, against an HDR display).
+  likewise unverified against a host (and, for HDR, against an HDR display). The connection
+  settings' chosen limits and their metered-network fallback are unverified against a host too.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
 open questions, and [docs/release.md](docs/release.md) for the installable artifact, CI scope,

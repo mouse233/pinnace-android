@@ -93,7 +93,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
 
                     entry<Route.EditHost>(metadata = routeDepthMetadata(DepthChild)) { route ->
                         EditHostScreen(
-                            container = container,
+                            hosts = container.hosts,
                             profileId = route.profileId,
                             onBack = dropUnlessResumed { navigator.goBack() },
                             onSaved = dropUnlessResumed { navigator.goBack() },
@@ -123,6 +123,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             RemoteScreen(
                                 connected = host,
                                 hostName = host.host.computerName,
+                                hosts = container.hosts,
                                 previews = container.previews,
                                 credentials = container.credentials,
                                 onLeave = { navigator.goBack() },

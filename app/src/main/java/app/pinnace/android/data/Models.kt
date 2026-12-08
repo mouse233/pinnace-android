@@ -28,8 +28,14 @@ data class HostProfile(
     /** The host's device key, saved only after admission succeeds. Null means "not paired". */
     val hostKey: String? = null,
     val audioEnabled: Boolean = true,
+    /** Derive the session's limits from whether the current network is metered. */
+    val automaticPerformance: Boolean = true,
+    /** Custom-mode bitrate ceiling in bits per second; null uses the session default. */
     val maxBitrate: Int? = null,
+    /** Custom-mode frame-rate ceiling; null lets the host decide. */
     val maxFps: Int? = null,
+    /** Allow HDR when this device's decoder supports it. */
+    val hdrEnabled: Boolean = true,
     /** Ask the host to lay the Mac's content out for this phone's viewport (`fitsContent`). */
     val fitsContent: Boolean = true,
     /** Start sessions as a watcher (`SessionRole.OBSERVE`) until the person takes control. */

@@ -75,6 +75,8 @@ class RemoteSession(
     private val audioEnabled: Boolean = false,
     private val initialMaxBitrate: Long? = null,
     private val maxFps: Long? = null,
+    /** Whether HDR may be used; the decoder's own capability is still required. */
+    private val hdrAllowed: Boolean = true,
     initialFitsContent: Boolean = true,
     /** `OBSERVE` watches without operating the Mac until it sends `takeControl`. */
     private val role: SessionRole = SessionRole.CONTROL,
@@ -584,7 +586,7 @@ class RemoteSession(
                 display = display,
                 maxBitrate = maxBitrateFlow.value,
                 fullChroma = support.fullChroma,
-                hdr = support.hdr,
+                hdr = support.hdr && hdrAllowed,
                 maxFps = maxFps,
                 fitsContent = fitsContentFlow.value,
                 videoCodecs = codecs,
@@ -933,9 +935,6 @@ class RemoteSession(
     private fun arrivalUs(): Long = SystemClock.elapsedRealtimeNanos() / 1_000
 
     private companion object {
-        const val DEFAULT_MAX_BITRATE_BPS = 20_000_000L
-        const val MIN_MAX_BITRATE_BPS = 500_000L
-        const val MAX_MAX_BITRATE_BPS = 100_000_000L
         const val REPORT_INTERVAL_MS = 250L
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3

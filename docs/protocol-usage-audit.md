@@ -217,6 +217,15 @@ add protocol surface; surfaces remain untouched.
   `requestCameraKeyframe` is consumed without a reply because no camera `video` frame is ever sent.
   No camera UI exists, so `HostFeature.CAMERA` still has nothing to gate.
 
+## 8d. M11 update (connection settings)
+
+M11 adds no protocol surface; the counts stay 29/33 requests, 35/38 responses (3 dropped) and
+4/4 blobs. It makes the existing `SessionOptions.maxBitrate` / `maxFps` / `hdr` path choose its
+values from the per-host connection settings. Automatic performance mode reads
+`NET_CAPABILITY_NOT_METERED` and clamps the live bitrate with `SetMaxBitrate` when the network
+changes; custom mode uses the chosen frame rate (host default, 30, 60, 120), bitrate (3–100 Mbit/s)
+and HDR preference. `streamLimits` is pure and has JVM tests.
+
 ## 9. Documentation drift at baseline
 
 - [protocol-compatibility.md](protocol-compatibility.md) §2 listed only `Listener`, `IceAgent`,

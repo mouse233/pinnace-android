@@ -43,7 +43,7 @@ paths:
 6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
 
 Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
-host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 63/63. A green CI run proves the repeatable build,
+host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 69/69. A green CI run proves the repeatable build,
 JVM tests, lint and APK packaging, not host interoperability.
 
 ### Clean checkout
@@ -108,6 +108,7 @@ today).
 | Picture-in-picture | Implemented, **Not tested** | `MainActivity` enables automatic PiP entry with a source-rect hint and aspect ratio while a display streams; the system animates the home gesture into the window, input is off and the viewport is held. `PipTest` (6) covers aspect capping. No device ran a live session into PiP. |
 | Controller ownership, IME positioning, network recovery (M9) | Implemented, **Not tested** | `Controller.Other`/`Controller.Nobody` show a banner with take-control; `textInputFocus`/`textInputMoved` place the IME row and caret, with `ImePlacementTest` (8) covering the pure placement; a debounced `ConnectivityManager` callback calls `PathGroup.networkChanged`. No host sent these states during a real session. |
 | Display preference, role, capability flags (M10) | Implemented, **Not tested** | More → Layout sends `SetFitsContent`; a per-host "watch only" setting starts `SessionRole.OBSERVE`; `fullChroma`/`hdr` are advertised only when an HEVC decoder reports 4:4:4/HDR, with `CodecCapabilitiesTest` (4) covering the decision; the Keyboard item is hidden without `HostFeature.TEXT_INPUT`; `captureWanted` is declined with `captureFailed(off)`. No host exercised any of this, and no HDR display was available. |
+| Connection settings and metered limits (M11) | Implemented, **Not tested** | The per-host Edit page (from the Devices menu and, as an overlay, from a live session's More sheet) sets sound, automatic/custom performance, maximum frame rate (host/30/60/120), maximum bitrate (3–100 Mbit/s) and HDR. Automatic mode keys off `NET_CAPABILITY_NOT_METERED` and re-sends `SetMaxBitrate` when the network changes; `StreamLimitsTest` (6) covers the selection and clamping. No host stream exercised the chosen limits. |
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
 | TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |
 | App restart / trusted reconnect | Implemented, **Not tested** | Host key is persisted and pinned; no host to reconnect to. |
