@@ -197,7 +197,9 @@ internal fun LauncherDrawer(
 
         LaunchedEffect(open, closedPx, compactPx, expandedPx) {
             when {
-                open && heightPx <= closedPx + 1f -> settleTo(compactPx)
+                // A programmatic open (entering a session, or Back to the launcher) shows the
+                // whole launcher. Only a drag opens the compact stage first.
+                open && heightPx <= closedPx + 1f -> settleTo(expandedPx)
                 !open -> settleTo(closedPx)
             }
         }

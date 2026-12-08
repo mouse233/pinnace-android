@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -205,7 +204,7 @@ class LauncherContentTest {
     }
 
     @Test
-    fun drawerOpensCompactAndExpandsToTheAppLibrary() {
+    fun drawerOpensExpandedAndCollapsesThroughCompact() {
         var dismissed = false
         compose.setContent {
             PinnaceTheme {
@@ -244,13 +243,9 @@ class LauncherContentTest {
             }
         }
 
-        // It opens at the compact stage: one row of windows and the Dock, no app library.
+        // Entering the session shows the whole launcher: two rows, search and every app.
         compose.onNodeWithText("Windows").assertIsDisplayed()
         compose.onNodeWithText("Dock").assertIsDisplayed()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
-
-        // Dragging up expands it to two rows, search and every app.
-        compose.onRoot().performTouchInput { swipeUp() }
         compose.onNodeWithText("All apps").assertIsDisplayed()
         compose.onNodeWithText("Search apps and windows").assertIsDisplayed()
 
@@ -260,6 +255,7 @@ class LauncherContentTest {
             swipeDown(startY = height * 0.10f, endY = height * 0.55f)
         }
         compose.onNodeWithText("All apps").assertDoesNotExist()
+        compose.onNodeWithText("Windows").assertIsDisplayed()
         compose.onRoot().performTouchInput {
             swipeDown(startY = height * 0.68f, endY = height * 0.96f)
         }
