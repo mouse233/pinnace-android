@@ -43,7 +43,7 @@ paths:
 6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
 
 Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
-host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 45/45. A green CI run proves the repeatable build,
+host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 53/53. A green CI run proves the repeatable build,
 JVM tests, lint and APK packaging, not host interoperability.
 
 ### Clean checkout
@@ -74,7 +74,7 @@ The generated UniFFI bindings are committed so the build needs no binding genera
 | Backups | `allowBackup=false` plus `data_extraction_rules.xml` exclude every app domain from cloud backup and device transfer. |
 | Cleartext | `android:usesCleartextTraffic="false"`; the app makes no HTTP requests and contains no WebView. |
 | Secrets | Pairing codes are never logged or persisted; Mac passwords are never logged and are persisted only with explicit opt-in (see the row above). No telemetry, analytics, ads or developer service. |
-| Permissions | `INTERNET`, Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for any LAN socket when targeting 37), and the normal `USE_BIOMETRIC` permission used by the optional unlock prompt. No VPN, overlay, notification, storage or location permission. The local-network prompt appears only when connecting or testing a host, with an explanation and an app-settings path after denial. |
+| Permissions | `INTERNET`, Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for any LAN socket when targeting 37), the normal `ACCESS_NETWORK_STATE` permission for the network-change callback, and the normal `USE_BIOMETRIC` permission used by the optional unlock prompt. No VPN, overlay, notification, storage or location permission. The local-network prompt appears only when connecting or testing a host, with an explanation and an app-settings path after denial. |
 | Exported components | Only `MainActivity` with the launcher intent; no other exported receiver, service or provider. |
 | Native memory | UniFFI/JNA objects are `Disposable`; `ConnectedHost.close()` and `RemoteSession.stop()` release connection, path group and identity, and are idempotent. MediaCodec and AudioTrack are released on stop. |
 | 16 KB pages | Every packaged `.so`, including JNA's, is checked for `0x4000` `LOAD` alignment by `scripts/build-native.sh`; the emulator used for tests is a 16 KB image. |
@@ -95,7 +95,7 @@ today).
 | Admission and pairing state machine | Verified against a fake host | `AdmissionClientTest`, 4 tests, using the real control codec and upstream passkey functions. TLS/QUIC are not involved. |
 | Real pairing with PinnaceHost | **Blocked** | No reachable Mac. Cannot claim first pairing, password, stale code, identity change or no-common-codec against a stock host. |
 | Video packet validation and decoder | Verified locally | `VideoPacketTest` (5) and `VideoDecoderTest` (1, H.264 encoded on device, 6/6 frames decoded). HEVC on a real host **Not tested**. |
-| Audio path | Partly verified | `AudioEldSupportTest`: the device decoder accepts the AAC-ELD configuration. Real host packets, playback, mute and unlock **Not tested**. |
+| Audio path | Partly verified | `AudioEldSupportTest`: the device decoder accepts the AAC-ELD configuration. Only AAC-ELD is advertised (Opus was removed in M9), and `HostFeature.AUDIO` plus `HostProfile.audioEnabled` gate the request and the sound item. Real host packets, playback, mute and unlock **Not tested**. |
 | Input mapping | Verified (JVM) | `KeySymsTest`; pointer/scroll/magnify encoding is upstream code. End-to-end clicks on a Mac **Not tested**. |
 | UI startup, add, settings | Verified (emulator) | `AppUiSmokeTest` plus manual walkthrough of empty state, add/edit, saved card, connect failure and settings. |
 | Android 17 local-network permission | Verified (emulator) | The connect flow shows the system prompt, denial renders the explanation and an app-settings action, and granting starts the connection. Returning from settings with the permission enabled starts it automatically. Whether a stock host is reachable over a real LAN still depends on the unverified host tests below. |
@@ -105,6 +105,7 @@ today).
 | Display resize / aspect fit | Implemented, **Not tested** | `ResizeDisplay` is sent for the viewport (safe area above the bar) and on rotation; `fitAspect` is unit-tested. No host acknowledged a resize or streamed at the new size. |
 | Preview, bitrate, unlock, close control | Implemented, **Not tested** | `FetchPreview`/`Blob.Preview` (in-memory cache and starting overlay), `SetMaxBitrate` presets, `Unlock` with the platform biometric prompt and optional Keystore-encrypted password, and the two-step `CloseButton` control. `CloseControlTest` (8) covers the rectangle mapping and `PreviewCacheTest` (5) the memory-only cache. No host sent any of these messages yet. |
 | Rotation / Surface rebuild | Implemented, **Not tested** | `configChanges` keeps the activity alive; `RemoteSession.updateSurface` rebuilds the decoder and forces a keyframe, but no host stream exercised it. |
+| Controller ownership, IME positioning, network recovery (M9) | Implemented, **Not tested** | `Controller.Other`/`Controller.Nobody` show a banner with take-control; `textInputFocus`/`textInputMoved` place the IME row and caret, with `ImePlacementTest` (8) covering the pure placement; a debounced `ConnectivityManager` callback calls `PathGroup.networkChanged`. No host sent these states during a real session. |
 | Background/foreground, network change, TCP fallback | **Not tested** | No real session to interrupt. |
 | TalkBack, font scale, tablet and landscape layouts | **Not tested** | Layouts are adaptive Compose; accessibility labels exist for the main actions, but no TalkBack pass was done. |
 | App restart / trusted reconnect | Implemented, **Not tested** | Host key is persisted and pinned; no host to reconnect to. |
@@ -117,6 +118,7 @@ today).
   the client interoperable.
 - PinnaceHost v0.1.5 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
   encodes those. A device without an HEVC decoder receives `unsupportedCodecs` from a stock host.
+  The client advertises only decoders it can use: HEVC/H.264 video and AAC-ELD audio.
 - Direct IP only. No discovery, Tailscale, WireGuard, relay, ICE or accounts. The `RouteProvider`
   seam exists but has one implementation.
 - Single foreground session. Android backgrounding is left to the OS; there is no background

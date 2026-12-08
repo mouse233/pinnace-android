@@ -186,7 +186,7 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
 ## 7. Open questions (must be resolved with a real host)
 
 - Actual video/audio capability negotiation on representative devices (HEVC Main SDR, H.264,
-  AAC-ELD vs Opus) via `MediaCodecList`.
+  AAC-ELD) via `MediaCodecList`. The client no longer offers Opus, which it cannot decode.
 - Host-side behaviour for a first-time Android client: exact pairing window, password prompt,
   identity persistence and reconnect after app restart.
 - TCP fallback timing and QUIC behaviour on Android emulators and real networks.

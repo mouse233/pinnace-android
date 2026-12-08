@@ -99,6 +99,9 @@ class HostConnector(
                 connection = live,
                 group = group,
                 identity = identity,
+                audioEnabled = profile.audioEnabled,
+                maxBitrate = profile.maxBitrate,
+                maxFps = profile.maxFps,
             )
         } catch (error: Throwable) {
             try {
@@ -143,10 +146,28 @@ class ConnectedHost internal constructor(
     val connection: Connection,
     private val group: PathGroup,
     private val identity: Identity,
+    /** The saved profile's sound preference; the host must also advertise `HostFeature.AUDIO`. */
+    val audioEnabled: Boolean = true,
+    /** The saved profile's bitrate ceiling in bits per second, when the person set one. */
+    val maxBitrate: Int? = null,
+    /** The saved profile's frame-rate ceiling, when the person set one. */
+    val maxFps: Int? = null,
 ) {
     val pathKind: PathKind get() = connection.pathKind()
     val carrier: Carrier get() = connection.carrier()
     val rttMs: UInt get() = connection.rttMs()
+
+    /**
+     * Confirms every way to the host anew, as after the phone moved from Wi-Fi to cellular. The
+     * live connection stays on its current path until another one answers.
+     */
+    fun networkChanged() {
+        try {
+            group.networkChanged()
+        } catch (_: PinnaceException) {
+            // A closed group cannot re-race; the session reports the failure through recv.
+        }
+    }
 
     /** Ends the session and releases the Rust handles. Safe to call more than once. */
     fun close() {

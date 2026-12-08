@@ -90,6 +90,8 @@
     <string name="remote_ended_body">Mac 停止了共享，或连接已关闭。</string>
     <string name="back_to_devices">返回设备列表</string>
     <string name="watching_hint">另一台设备正在操作此 Mac。</string>
+    <string name="watching_other">%1$s 正在操作此 Mac。</string>
+    <string name="watching_nobody">当前没有设备在操作此 Mac。</string>
     <string name="remote_disconnect">断开连接</string>
     <string name="disconnect_body">远程会话将结束。你可以从设备列表重新连接。</string>
     <string name="remote_keyboard">键盘</string>
