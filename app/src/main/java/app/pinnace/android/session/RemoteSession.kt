@@ -9,6 +9,7 @@ import app.pinnace.android.media.AudioPlayer
 import app.pinnace.android.media.CodecCapabilities
 import app.pinnace.android.media.ReceiverStats
 import app.pinnace.android.media.VideoDecoder
+import app.pinnace.android.media.reportedBitsPerSecond
 import app.pinnace.android.media.VideoPacket
 import app.pinnace.core.ffi.AudioCodec
 import app.pinnace.core.ffi.Blob
@@ -115,6 +116,11 @@ class RemoteSession(
 
     private val qualityFlow = MutableStateFlow<StreamQuality?>(null)
     val quality: StateFlow<StreamQuality?> = qualityFlow.asStateFlow()
+
+    // The video actually arriving, smoothed across the receiver's report intervals. `quality`
+    // says what the host aims for; this is what the link is delivering right now.
+    private val liveBitrateFlow = MutableStateFlow(0L)
+    val liveBitrate: StateFlow<Long> = liveBitrateFlow.asStateFlow()
 
     private val encodedSizeFlow = MutableStateFlow<DisplaySize?>(null)
     val encodedSize: StateFlow<DisplaySize?> = encodedSizeFlow.asStateFlow()
@@ -1095,10 +1101,15 @@ class RemoteSession(
     private fun startReports() {
         if (reportJob != null) return
         stats.reset(arrivalUs())
+        liveBitrateFlow.value = 0
         reportJob = scope.launch {
             while (isActive) {
                 delay(REPORT_INTERVAL_MS)
                 val report = stats.report(arrivalUs())
+                val bitsPerSecond = reportedBitsPerSecond(report.bytes, report.milliseconds)
+                // Halve the jump between intervals: frames arrive in bursts, and the overlay is
+                // read by a person, not a graph.
+                liveBitrateFlow.value = (liveBitrateFlow.value + bitsPerSecond) / 2
                 val sent = runCatching {
                     connected.connection.send(Frame(Channel.REPORT, encodeReceiverReport(report)))
                 }

@@ -2,6 +2,10 @@ package app.pinnace.android.media
 
 import app.pinnace.core.ffi.ReceiverReport
 
+/** The average bitrate of one receiver-report interval, never dividing by zero. */
+internal fun reportedBitsPerSecond(bytes: Long, milliseconds: Long): Long =
+    bytes * 8 * 1_000 / milliseconds.coerceAtLeast(1)
+
 /**
  * Accumulates what the host needs to know about how its video arrived, four times a second
  * (protocol v1, section 7). Arrival delay is measured against `sentAt` after subtracting the first
