@@ -42,6 +42,9 @@ sealed interface SessionFailure {
     /** Either end closed the connection. */
     data object Closed : SessionFailure
 
+    /** The connection dropped and every reconnect attempt failed. */
+    data class ReconnectFailed(val cause: SessionFailure) : SessionFailure
+
     data class Unknown(val detail: String) : SessionFailure
 }
 
