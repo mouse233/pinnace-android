@@ -131,6 +131,10 @@
     <string name="stats_display">显示内容</string>
     <string name="stats_display_window">一个窗口</string>
     <string name="stats_display_desktop">桌面</string>
+    <string name="stats_best_path">最佳路径</string>
+    <string name="stats_active_path">当前使用</string>
+    <string name="stats_peer">对端地址</string>
+    <string name="stats_refresh_paths">刷新路径</string>
     <string name="host_noun_macos">Mac</string>
     <string name="host_noun_windows">PC</string>
     <string name="host_noun_linux">电脑</string>

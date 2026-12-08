@@ -269,6 +269,8 @@ fun RemoteScreen(
     val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
     var statsVisible by remember { mutableStateOf(false) }
+    // Bumped after a path refresh, so the Stats rows re-read the group's current winner.
+    var statsRefresh by remember { mutableStateOf(0) }
     var soundOn by remember { mutableStateOf(audioSupported) }
     // Where the fitted picture sits, for the text row (root) and the PiP transition (window).
     var videoBounds by remember { mutableStateOf(Rect.Zero) }
@@ -1140,8 +1142,16 @@ fun RemoteScreen(
                 encodedSize = encodedSize,
                 connected = connected,
                 showsWindow = showsWindow,
+                refreshTick = statsRefresh,
                 frames = session.framesRendered,
                 framesPerSecond = framesPerSecond,
+                onRefreshPaths = {
+                    connected.refreshPaths()
+                    scope.launch {
+                        connected.settlePaths()
+                        statsRefresh++
+                    }
+                },
                 onDismiss = { statsVisible = false },
             )
         }
@@ -2033,8 +2043,10 @@ private fun StatsSheet(
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
     showsWindow: Boolean?,
+    refreshTick: Int,
     frames: Long,
     framesPerSecond: Long,
+    onRefreshPaths: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -2044,8 +2056,10 @@ private fun StatsSheet(
             encodedSize = encodedSize,
             connected = connected,
             showsWindow = showsWindow,
+            refreshTick = refreshTick,
             frames = frames,
             framesPerSecond = framesPerSecond,
+            onRefreshPaths = onRefreshPaths,
             modifier = Modifier.padding(24.dp),
         )
     }
@@ -2058,12 +2072,17 @@ private fun StatsContent(
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
     showsWindow: Boolean?,
+    refreshTick: Int,
     frames: Long,
     framesPerSecond: Long,
+    onRefreshPaths: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val size = encodedSize ?: quality?.size ?: state?.display
     val rtt = connected.rttMs
+    val bestPath = remember(refreshTick) { connected.bestPath() }
+    val activePath = remember(refreshTick) { connected.activePath() }
+    val peerIp = remember(refreshTick) { connected.peerIp }
     val codec = state?.videoCodec?.let {
         when (it) {
             VideoCodec.HEVC -> "HEVC"
@@ -2115,6 +2134,18 @@ private fun StatsContent(
                 )
             },
         )
+        StatsRow(
+            stringResource(R.string.stats_best_path),
+            bestPath?.let(::pathLabel),
+        )
+        StatsRow(
+            stringResource(R.string.stats_active_path),
+            activePath?.let { "${it.label} · ${it.ip}" },
+        )
+        StatsRow(stringResource(R.string.stats_peer), peerIp)
+        TextButton(onClick = onRefreshPaths) {
+            Text(stringResource(R.string.stats_refresh_paths))
+        }
     }
 }
 
