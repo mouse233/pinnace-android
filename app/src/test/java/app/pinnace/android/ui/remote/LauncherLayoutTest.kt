@@ -90,7 +90,7 @@ class LauncherLayoutTest {
     )
 
     private companion object {
-        // 150 dp card + 160 dp chrome + 30 dp handle.
-        const val EXPECTED_COMPACT_HEIGHT = 340f
+        // 150 dp preview + 40 dp caption + 160 dp chrome + 30 dp handle.
+        const val EXPECTED_COMPACT_HEIGHT = 380f
     }
 }
