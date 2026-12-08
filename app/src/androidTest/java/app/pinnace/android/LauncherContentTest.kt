@@ -87,6 +87,52 @@ class LauncherContentTest {
     }
 
     @Test
+    fun windowCardInfoIsAppPreviewTitle() {
+        show(
+            LauncherSnapshot(
+                windows = listOf(
+                    window(id = 1, title = "One", aspect = 16f / 10f),
+                    window(id = 2, title = "Two", aspect = 16f / 10f),
+                    window(id = 3, title = "Three", aspect = 16f / 10f),
+                ),
+                dock = emptyList(),
+                apps = emptyList(),
+            ),
+        )
+
+        val app1 = compose.onNodeWithTag("window-app-1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val preview1 = compose.onNodeWithTag("window-preview-1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val title1 = compose.onNodeWithTag("window-title-1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertEquals(
+            "the app name sits above the preview with one gap",
+            6f,
+            preview1.top.value - app1.bottom.value,
+            0.6f,
+        )
+        assertEquals(
+            "the title sits below the preview with one gap",
+            6f,
+            title1.top.value - preview1.bottom.value,
+            0.6f,
+        )
+        assertEquals("app row and preview share a left edge", app1.left.value, preview1.left.value, 0.5f)
+        assertEquals("preview and title share a left edge", preview1.left.value, title1.left.value, 0.5f)
+
+        val app2 = compose.onNodeWithTag("window-app-2", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val preview2 = compose.onNodeWithTag("window-preview-2", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val title2 = compose.onNodeWithTag("window-title-2", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertEquals("app name rows share a top", app1.top.value, app2.top.value, 0.5f)
+        assertEquals("previews share a top", preview1.top.value, preview2.top.value, 0.5f)
+        assertEquals("titles share a top", title1.top.value, title2.top.value, 0.5f)
+    }
+
+    @Test
     fun windowsAndDockSectionsRender() {
         show(
             LauncherSnapshot(

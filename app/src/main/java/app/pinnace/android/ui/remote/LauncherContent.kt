@@ -123,8 +123,18 @@ internal fun windowRows(
     return windows.chunked(perRow)
 }
 
-/** The app name and window title under each preview, outside the card's frame. */
-internal val WINDOW_CAPTION_HEIGHT = 44.dp
+/** The fixed app icon + name row above the preview. */
+internal val WINDOW_APP_NAME_HEIGHT = 22.dp
+
+/** The fixed single-line window title below the preview. */
+internal val WINDOW_TITLE_HEIGHT = 16.dp
+
+/** The gap between the app name, the preview and the title. */
+internal val WINDOW_INFO_GAP = 6.dp
+
+/** All of one card's content except the preview itself. */
+internal val WINDOW_INFO_HEIGHT =
+    WINDOW_APP_NAME_HEIGHT + WINDOW_INFO_GAP * 2 + WINDOW_TITLE_HEIGHT
 
 /** The horizontal gap between neighbouring window cards in one row. */
 internal val WINDOW_COLUMN_GAP = 22.dp
@@ -461,7 +471,7 @@ private fun WindowStrip(
         // Only as many rows as the windows actually fill, so two windows don't leave an empty
         // second row in the expanded stage.
         val usedRows = rowsOfWindows.size.coerceAtLeast(1)
-        (cardHeight + WINDOW_CAPTION_HEIGHT) * usedRows + WINDOW_ROW_GAP * (usedRows - 1)
+        (cardHeight + WINDOW_INFO_HEIGHT) * usedRows + WINDOW_ROW_GAP * (usedRows - 1)
     }
     Box(
         modifier = Modifier
@@ -540,8 +550,32 @@ private fun WindowCard(
             onLongClick = onLongClick,
         ),
     ) {
+        // App icon and name, then the preview, then the window title. Every row has the same
+        // fixed heights, so a long app name or title ellipsizes instead of resizing the card
+        // or pushing its neighbours around.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(WINDOW_APP_NAME_HEIGHT)
+                .testTag("window-app-${window.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppAvatar(icon = icon, name = window.appName, size = 18.dp)
+            Spacer(Modifier.width(WINDOW_INFO_GAP))
+            Text(
+                text = window.appName,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(WINDOW_INFO_GAP))
         Card(
-            modifier = Modifier.fillMaxWidth().height(size.height),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(size.height)
+                .testTag("window-preview-${window.id}"),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -566,24 +600,14 @@ private fun WindowCard(
                 }
             }
         }
-        Column(
+        Spacer(Modifier.height(WINDOW_INFO_GAP))
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(WINDOW_CAPTION_HEIGHT)
-                .padding(top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .height(WINDOW_TITLE_HEIGHT)
+                .testTag("window-title-${window.id}"),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppAvatar(icon = icon, name = window.appName, size = 12.dp)
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = window.appName,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
             Text(
                 text = window.title,
                 style = MaterialTheme.typography.labelSmall,
