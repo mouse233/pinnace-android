@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,6 +85,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -94,6 +94,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -289,6 +290,9 @@ fun RemoteScreen(
     // The remote viewport before the PiP window shrank it; the Mac's display keeps its size while
     // the phone is a small PiP window, and returns to this size afterwards.
     var remoteViewport by remember { mutableStateOf<IntSize?>(null) }
+    // The bar's measured height at rest. The launcher sheet is drawn over the picture, outside
+    // this column's safe area; it needs the same height so its closed state is exactly the bar.
+    var barSurfaceHeight by remember { mutableStateOf(BAR_REST_HEIGHT) }
     var draft by remember { mutableStateOf("") }
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -602,6 +606,46 @@ fun RemoteScreen(
                     viewportOf(size.width, size.height, density.density, desktopSize),
                 )
             }
+
+            // The bar's content: it names the frontmost app, opens its menu bar and Touch Bar, and
+            // offers the rest. The launcher sheet draws it at rest and lets it fade as it opens.
+            val frontApp = menuBar?.appName ?: activeWindow?.appName ?: hostName
+            // Only pair the active window's title and icon with the frontmost app when they
+            // belong to it; the menu bar may have moved on to another app.
+            val activeIsFront = activeWindow?.appName == frontApp
+            val frontWindow = activeWindow?.title?.takeIf {
+                activeIsFront && it.isNotBlank() && it != frontApp
+            }
+            val frontAppPath = activeWindow?.appPath?.takeIf { activeIsFront }
+                ?: launcher?.windows?.firstOrNull { it.appName == frontApp }?.appPath
+                ?: launcher?.apps?.firstOrNull { it.name == frontApp }?.path
+            val frontIcon = frontAppPath?.let { icons[it] }
+            val barContent: @Composable () -> Unit = {
+                RemoteBottomBarContent(
+                    appName = frontApp,
+                    windowTitle = frontWindow,
+                    icon = frontIcon,
+                    menuEnabled = menuSupported,
+                    onMenu = {
+                        selectedMenu = null
+                        menuOpen = true
+                        if (menuSupported) session.fetchMenuBar()
+                    },
+                    onActions = if (
+                        touchBarSupported && touchBar?.items?.isNotEmpty() == true
+                    ) {
+                        {
+                            touchBarOpen = true
+                            session.clearTouchBarFailure()
+                            session.fetchTouchBar()
+                        }
+                    } else {
+                        null
+                    },
+                    onMore = { moreOpen = true },
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -910,52 +954,64 @@ fun RemoteScreen(
                 }
 
                 if (!keyboardOpen && !inPip) {
-                    val frontApp = menuBar?.appName ?: activeWindow?.appName ?: hostName
-                    // Only pair the active window's title and icon with the frontmost app when
-                    // they belong to it; the menu bar may have moved on to another app.
-                    val activeIsFront = activeWindow?.appName == frontApp
-                    val frontWindow = activeWindow?.title?.takeIf {
-                        activeIsFront && it.isNotBlank() && it != frontApp
-                    }
-                    val frontAppPath = activeWindow?.appPath?.takeIf { activeIsFront }
-                        ?: launcher?.windows?.firstOrNull { it.appName == frontApp }?.appPath
-                        ?: launcher?.apps?.firstOrNull { it.name == frontApp }?.path
-                    val frontIcon = frontAppPath?.let { icons[it] }
-                    RemoteBottomBar(
-                        appName = frontApp,
-                        windowTitle = frontWindow,
-                        icon = frontIcon,
-                        menuEnabled = menuSupported,
-                        onMenu = {
-                            selectedMenu = null
-                            menuOpen = true
-                            if (menuSupported) session.fetchMenuBar()
-                        },
-                        onActions = if (
-                            touchBarSupported && touchBar?.items?.isNotEmpty() == true
-                        ) {
-                            {
-                                touchBarOpen = true
-                                session.clearTouchBarFailure()
-                                session.fetchTouchBar()
-                            }
-                        } else {
-                            null
-                        },
-                        onMore = { moreOpen = true },
-                        onPullUp = if (launcherSupported) {
-                            {
-                                closeKeyboard()
-                                session.showLauncher()
-                            }
-                        } else {
-                            null
-                        },
+                    // Reserve the bar's height in the picture's column so its viewport, and the
+                    // host's display, stay exactly where they were. The sheet draws the visible
+                    // bar over this measurement; it is kept out of the way and out of semantics.
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .alpha(0f)
+                            .clearAndSetSemantics {},
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged {
+                                    barSurfaceHeight = with(density) { it.height.toDp() }
+                                },
+                        ) {
+                            Spacer(Modifier.height(BAR_HANDLE_HEIGHT))
+                            barContent()
+                        }
+                    }
                 }
+            }
+
+            // One surface for both: at rest it is the bar above, and it grows into the host's
+            // launcher without a second sheet appearing behind it.
+            if (!inPip && (!keyboardOpen || mode == RemoteMode.LAUNCHER)) {
+                LauncherDrawer(
+                    open = mode == RemoteMode.LAUNCHER,
+                    hostName = hostName,
+                    isController = isController,
+                    snapshot = launcher,
+                    icons = icons,
+                    thumbnails = thumbnails,
+                    problem = launcherProblem,
+                    isBusy = launching != null,
+                    dockMenu = dockMenu,
+                    onOpenApp = session::openApp,
+                    onShowWindow = session::showWindow,
+                    onCloseWindow = session::closeWindow,
+                    onFetchDockMenu = session::fetchDockMenu,
+                    onPressDockMenuItem = session::pressDockMenuItem,
+                    onDismissDockMenu = session::dismissDockMenu,
+                    onRetry = {
+                        if (launcher == null) session.fetchLauncher() else session.showLauncher()
+                    },
+                    onTakeControl = session::takeControl,
+                    onStats = { statsVisible = true },
+                    onDisconnect = { confirmLeave = true },
+                    onDismiss = { session.hideLauncher() },
+                    launcherEnabled = launcherSupported,
+                    onOpen = {
+                        closeKeyboard()
+                        session.showLauncher()
+                    },
+                    barHeight = barSurfaceHeight,
+                    bar = barContent,
+                )
             }
 
             if (!inPip) audioUnavailable?.let { detail ->
@@ -1040,36 +1096,7 @@ fun RemoteScreen(
             )
         }
 
-        // The launcher is a drawer over the picture, not another screen: the video keeps streaming
-        // behind it and the host's display keeps the size the picture reports.
-        if (!inPip && launcherSupported) {
-            LauncherDrawer(
-                open = streaming != null && mode == RemoteMode.LAUNCHER,
-                hostName = hostName,
-                isController = isController,
-                snapshot = launcher,
-                icons = icons,
-                thumbnails = thumbnails,
-                problem = launcherProblem,
-                isBusy = launching != null,
-                dockMenu = dockMenu,
-                onOpenApp = session::openApp,
-                onShowWindow = session::showWindow,
-                onCloseWindow = session::closeWindow,
-                onFetchDockMenu = session::fetchDockMenu,
-                onPressDockMenuItem = session::pressDockMenuItem,
-                onDismissDockMenu = session::dismissDockMenu,
-                onRetry = {
-                    if (launcher == null) session.fetchLauncher() else session.showLauncher()
-                },
-                onTakeControl = session::takeControl,
-                onStats = { statsVisible = true },
-                onDisconnect = { confirmLeave = true },
-                onDismiss = { session.hideLauncher() },
-            )
-        }
-
-        // Above the drawer: the launch card must stay readable while the launcher is open.
+        // Above the sheet: the launch card must stay readable while the launcher is open.
         if (!inPip) launching?.let { LaunchingOverlay(launching = it) }
 
         when (val current = state) {
@@ -1406,7 +1433,7 @@ private fun StartingOverlay(hostName: String, preview: ByteArray?) {
 }
 
 @Composable
-private fun RemoteBottomBar(
+private fun RemoteBottomBarContent(
     appName: String,
     windowTitle: String?,
     icon: ByteArray?,
@@ -1414,99 +1441,59 @@ private fun RemoteBottomBar(
     onMenu: () -> Unit,
     onActions: (() -> Unit)?,
     onMore: () -> Unit,
-    onPullUp: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    // The system owns the gesture area below this bar, so a home-indicator swipe cannot reach the
-    // app. Swiping up on the bar itself is the closest equivalent, and the pill advertises it.
-    val pullUpThreshold = with(LocalDensity.current) { 48.dp.toPx() }
-    val currentPullUp by rememberUpdatedState(onPullUp)
-    val barModifier = if (onPullUp == null) {
-        modifier
-    } else {
-        modifier.pointerInput(Unit) {
-            var distance = 0f
-            detectVerticalDragGestures(
-                onDragStart = { distance = 0f },
-                onDragCancel = { distance = 0f },
-                onDragEnd = {
-                    if (distance <= -pullUpThreshold) currentPullUp?.invoke()
-                    distance = 0f
-                },
-            ) { _, dragAmount ->
-                distance += dragAmount
-            }
-        }
-    }
-    Surface(
-        modifier = barModifier,
-        shape = RoundedCornerShape(28.dp),
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
+    Row(
+        modifier = modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (onPullUp != null) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+        // The chip names the frontmost app and opens its Mac menu bar. The window title stays
+        // underneath so the bar still says which window is on screen.
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(enabled = menuEnabled, onClick = onMenu)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppAvatar(icon = icon, name = appName, size = 32.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = appName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Row(
-                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The chip names the frontmost app and opens its Mac menu bar. The window title
-                // stays underneath so the bar still says which window is on screen.
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable(enabled = menuEnabled, onClick = onMenu)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppAvatar(icon = icon, name = appName, size = 32.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = appName,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        windowTitle?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (menuEnabled) {
-                        Icon(
-                            Icons.Default.ExpandLess,
-                            contentDescription = stringResource(R.string.launcher_menu_bar),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (onActions != null) {
-                    TextButton(onClick = onActions) {
-                        Text(stringResource(R.string.launcher_actions))
-                    }
-                }
-                IconButton(onClick = onMore) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.launcher_more),
+                windowTitle?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+            if (menuEnabled) {
+                Icon(
+                    Icons.Default.ExpandLess,
+                    contentDescription = stringResource(R.string.launcher_menu_bar),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (onActions != null) {
+            TextButton(onClick = onActions) {
+                Text(stringResource(R.string.launcher_actions))
+            }
+        }
+        IconButton(onClick = onMore) {
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.launcher_more),
+            )
         }
     }
 }
