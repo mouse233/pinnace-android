@@ -237,6 +237,11 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="settings_display">Remote desktop</string>
+    <string name="desktop_size_body">How large a Mac desktop this phone asks for. Native keeps Mac text at 1:1; 1:1 matches the stream to the screen’s pixels on a 2× host; Large uses at least a 660-point-wide desktop so fewer windows are scaled up, at the cost of smaller text.</string>
+    <string name="desktop_size_native">Native</string>
+    <string name="desktop_size_pixel_perfect">1:1</string>
+    <string name="desktop_size_large">Large</string>
     <string name="settings_security">Security</string>
     <string name="identity_title">Device identity</string>
     <string name="identity_body">Macs remember this phone by its identity when you pair. Back it up under a passphrase so a reinstall or a new phone keeps those pairings. The file alone is useless without the passphrase, and whoever has both can act as this device.</string>

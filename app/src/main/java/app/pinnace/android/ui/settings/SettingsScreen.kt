@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
+import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.ThemeMode
 import app.pinnace.android.diagnostics.CoreLog
 import androidx.compose.runtime.collectAsState
@@ -179,6 +180,31 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         shape = SegmentedButtonDefaults.itemShape(index, modes.size),
                     ) {
                         Text(stringResource(themeLabel(mode)))
+                    }
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                stringResource(R.string.settings_display),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                stringResource(R.string.desktop_size_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val sizes = DesktopSizeMode.entries
+                sizes.forEachIndexed { index, size ->
+                    SegmentedButton(
+                        selected = settings.desktopSize == size,
+                        onClick = {
+                            scope.launch { container.settings.setDesktopSize(size) }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, sizes.size),
+                    ) {
+                        Text(stringResource(desktopSizeLabel(size)))
                     }
                 }
             }
@@ -508,4 +534,10 @@ private fun themeLabel(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.theme_system
     ThemeMode.Light -> R.string.theme_light
     ThemeMode.Dark -> R.string.theme_dark
+}
+
+private fun desktopSizeLabel(size: DesktopSizeMode): Int = when (size) {
+    DesktopSizeMode.Native -> R.string.desktop_size_native
+    DesktopSizeMode.PixelPerfect -> R.string.desktop_size_pixel_perfect
+    DesktopSizeMode.Large -> R.string.desktop_size_large
 }

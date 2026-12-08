@@ -67,7 +67,31 @@ enum class ThemeMode {
     Dark,
 }
 
+/**
+ * How large a logical Mac desktop this phone asks the host for. The host fits every window into
+ * this viewport and scales the whole stage when a window's minimum size exceeds it.
+ */
+@Serializable
+enum class DesktopSizeMode {
+    /** The picture's own dp size, so one Mac point maps to one Android dp and text stays 1:1. */
+    Native,
+
+    /**
+     * Half the picture's physical pixels. The host's virtual display is usually HiDPI @2x, so
+     * this maps one stream pixel to one screen pixel; it is a larger desktop than [Native] on a
+     * phone whose density is above 2x.
+     */
+    PixelPerfect,
+
+    /**
+     * At least 660 points wide, so common 500–660 pt window minimums stop growing the stage.
+     * Wider screens keep their native size; the extra desktop is paid for with smaller text.
+     */
+    Large,
+}
+
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
+    val desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
 )
