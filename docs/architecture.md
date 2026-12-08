@@ -119,8 +119,12 @@ Rules enforced from the start:
   addresses, tests the first one, and can forget the saved host key.
 - Connect: owns the admission coroutine, presents the six-digit code and password prompts from
   `AdmissionPrompts`, shows the real admission phase, and offers retry/cancel.
-- Remote: a `SurfaceView` under Compose overlays. One finger is a pointer click/drag; two fingers
-  pan (scroll phases) and pinch (magnify phases); a two-finger tap is a right click. A persistent
+- Remote: a `SurfaceView` under Compose overlays. A one-finger tap clicks where it landed and a
+  one-finger drag scrolls, sent as a phased trackpad scroll so AppKit applies the same
+  rubber-band bounce as a touchscreen Mac. A flick hands the tracked velocity to the host
+  (`MomentumBegan`), which glides it on with the trackpad decay; the next touch sends
+  `MomentumEnded` to catch it. Two fingers pan (scroll phases) and pinch (magnify phases); a
+  two-finger tap is a right click. A persistent
   bottom bar carries the frontmost app's icon and name, Actions, and More. Tapping the app chip
   opens the Mac menu bar (`FetchMenuBar` → `FetchMenu` → `PressMenuItem`); Actions is the app's
   Touch Bar (`FetchTouchBar`), rendered as buttons, scrubbers and sliders and driven by
