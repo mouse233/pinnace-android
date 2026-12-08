@@ -1,5 +1,6 @@
 package app.pinnace.android.ui
 
+import android.os.Build
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -19,6 +20,9 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
 import app.pinnace.android.data.ThemeMode
+import app.pinnace.android.session.AdmissionPrompts
+import app.pinnace.android.session.ConnectedHost
+import app.pinnace.android.session.SessionException
 import app.pinnace.android.session.SessionFailure
 import app.pinnace.android.ui.connect.ConnectScreen
 import app.pinnace.android.ui.devices.DevicesScreen
@@ -35,7 +39,9 @@ import app.pinnace.android.ui.remote.RemoteScreen
 import app.pinnace.android.ui.settings.SettingsScreen
 import app.pinnace.android.ui.theme.PinnaceTheme
 import app.pinnace.core.ffi.AuthenticationFailure
+import app.pinnace.core.ffi.CodeRejection
 import app.pinnace.core.ffi.Failure
+import app.pinnace.core.ffi.MacUser
 
 @Composable
 fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
@@ -114,6 +120,38 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             DisposableEffect(host) {
                                 onDispose { navigator.releaseHost(route.profileId, host) }
                             }
+                            // A session cannot answer a pairing code or a password prompt in
+                            // place, so a reconnect only works when admission needs neither. The
+                            // saved credential covers a host that asks for its password again.
+                            val reconnect: suspend () -> ConnectedHost = remember(host.profileId) {
+                                suspend {
+                                    container.connector.connect(
+                                        profileId = host.profileId,
+                                        clientName = Build.MODEL?.takeIf { it.isNotBlank() }
+                                            ?: "Android",
+                                        prompts = object : AdmissionPrompts {
+                                            override suspend fun enterCode(
+                                                hostName: String,
+                                                previous: CodeRejection?,
+                                            ): String? = null
+
+                                            override suspend fun enterPassword(
+                                                user: MacUser,
+                                                rejected: Boolean,
+                                            ): String? =
+                                                container.credentials.load(host.profileId)
+                                                    ?: throw SessionException(
+                                                        SessionFailure.Unknown(
+                                                            "the host asks for its password before " +
+                                                                "each connection; save it for " +
+                                                                "biometric unlock to reconnect " +
+                                                                "automatically.",
+                                                        ),
+                                                    )
+                                        },
+                                    )
+                                }
+                            }
                             RemoteScreen(
                                 connected = host,
                                 hostName = host.host.computerName,
@@ -122,6 +160,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 credentials = container.credentials,
                                 onLeave = { navigator.goBack() },
                                 pip = pip,
+                                reconnect = reconnect,
                             )
                         }
                     }
@@ -149,6 +188,9 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     }
 
     is SessionFailure.HostFailed -> failureText(failure.failure)
+
+    is SessionFailure.ReconnectFailed ->
+        stringResource(R.string.failure_reconnect, sessionFailureText(failure.cause))
 
     is SessionFailure.VideoUnavailable -> stringResource(R.string.failure_video, failure.detail)
     is SessionFailure.Unknown -> stringResource(R.string.failure_unknown, failure.detail)
