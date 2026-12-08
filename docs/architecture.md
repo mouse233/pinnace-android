@@ -86,13 +86,17 @@ Rules enforced from the start:
 - On `sessionReady` it calls `Connection.enterSession()`, reports `Streaming`, and starts the
   four-per-second receiver reports. `Quality`, `Display`, `Controller` and lock state are kept in
   observable flows for the UI.
-- `VideoPacket` applies the section 7 checks: exact 13-byte header, non-empty NAL units, exact
-  fill. Invalid packets never reach the decoder; a keyframe is requested instead.
-- `VideoDecoder` owns one thread and one `MediaCodec`, configures it from the first keyframe's
-  parameter sets (`csd-0`/`csd-1`, with VPS+SPS for HEVC), and feeds one Annex B access unit per
-  picture. A bounded queue evicts an older non-keyframe before a keyframe; drops and decoder
-  failures request a keyframe, and the decoder restarts at most three times before the session
-  fails.
+- The session receives frames and validates video on a background dispatcher. Control messages
+  are applied in order on the UI dispatcher. `VideoPacket` checks the 13-byte header and validates
+  that non-empty NAL units fill the packet. Valid units are written as Annex B directly into codec
+  input buffers.
+- The session replaces and releases `MediaCodec` instances on one video handler. The decoder uses
+  asynchronous callbacks and configures itself from the first keyframe's parameter sets. The HEVC
+  configuration puts VPS, SPS and PPS together in `csd-0`. Unsubmitted pictures are limited to eight
+  frames and 75 ms. A sequence gap or an expired reference discards dependent frames up to a suitable
+  keyframe, with a rate-limited request when recovery needs one. Decoder failures can trigger up to
+  three restarts before the session fails. Perfetto counters sample the local time from receipt to
+  codec input, codec output and reported Surface rendering.
 - Receiver reports carry interval bytes, elapsed milliseconds, queue delay computed from the
   quickest recent arrival (clock offsets removed), and link capacity from the largest packet's
   `tookUs`. No values are fabricated when there is no frame to measure.

@@ -250,7 +250,6 @@ fun RemoteScreen(
 
     val state by session.state.collectAsState()
     val quality by session.quality.collectAsState()
-    val liveBitrate by session.liveBitrate.collectAsState()
     val encodedSize by session.encodedSize.collectAsState()
     val isController by session.isController.collectAsState()
     val controller by session.controller.collectAsState()
@@ -1234,6 +1233,7 @@ fun RemoteScreen(
         }
 
         if (statsVisible) {
+            val liveBitrate by session.liveBitrate.collectAsState()
             StatsOverlay(
                 state = streaming,
                 quality = quality,

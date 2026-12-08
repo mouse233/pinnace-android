@@ -1,6 +1,9 @@
 package app.pinnace.android.session
 
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.SystemClock
+import android.os.Trace
 import android.view.Surface
 import app.pinnace.android.input.InputSender
 import app.pinnace.android.input.KeySyms
@@ -37,8 +40,8 @@ import app.pinnace.core.ffi.decodeResponse
 import app.pinnace.core.ffi.encodeReceiverReport
 import app.pinnace.core.ffi.encodeRequest
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -247,13 +250,15 @@ class RemoteSession(
 
     private val renderedFrames = AtomicLong()
     private val receivedKeyframes = AtomicLong()
-    private val decoderFailures = AtomicInteger()
-    private val lastKeyframeRequest = AtomicLong(0)
+    private var decoderFailures = 0
+    private var lastKeyframeRequestMs: Long? = null
+    private val recoveryRequestFor = AtomicReference<VideoDecoder?>()
     private val terminal = AtomicBoolean(false)
     private val stats = ReceiverStats()
 
     @Volatile
     private var decoder: VideoDecoder? = null
+    private var videoThread: HandlerThread? = null
 
     @Volatile
     private var chosenCodec: VideoCodec? = null
@@ -596,17 +601,16 @@ class RemoteSession(
      */
     fun start() {
         if (terminal.get() || pumpJob != null) return
-        val codecs = CodecCapabilities.videoCodecs()
-        if (codecs.isEmpty()) {
-            stateFlow.value = RemoteSessionState.Failed(
-                SessionFailure.VideoUnavailable("This device has no H.264 or HEVC decoder."),
-            )
-            terminal.set(true)
-            return
+        pumpJob = scope.launch {
+            val codecs = withContext(Dispatchers.IO) { CodecCapabilities.videoCodecs() }
+            if (codecs.isEmpty()) {
+                end(RemoteSessionState.Failed(
+                    SessionFailure.VideoUnavailable("This device has no H.264 or HEVC decoder."),
+                ))
+                return@launch
+            }
+            pump(codecs)
         }
-        // The player waits for `sessionReady`, because the host chooses the codec from the list
-        // this device can actually decode.
-        pumpJob = scope.launch { pump(codecs) }
     }
 
     fun start(surface: Surface) {
@@ -626,18 +630,21 @@ class RemoteSession(
             audioUnavailableFlow.value = "This device has no ${codecName(codec)} decoder."
             return
         }
-        val player = AudioPlayer(
+        lateinit var player: AudioPlayer
+        player = AudioPlayer(
             codec = codec,
             listener = object : AudioPlayer.Listener {
                 override fun onAudioFailed(detail: String) {
-                    audioUnavailableFlow.value = detail
+                    scope.launch {
+                        if (audioPlayer === player) {
+                            audioPlayer = null
+                            audioUnavailableFlow.value = detail
+                        }
+                    }
                 }
             },
         )
-        if (!player.canStart()) {
-            audioUnavailableFlow.value = "This device has no ${codecName(codec)} decoder."
-            return
-        }
+        audioUnavailableFlow.value = null
         audioPlayer = player
         player.start()
     }
@@ -656,20 +663,19 @@ class RemoteSession(
         if (surface === next) return
         surface = next
         val codec = chosenCodec ?: return
-        decoder?.stop()
+        stopDecoder()
         startDecoder(codec, next)
         requestKeyframe(force = true)
     }
 
     /**
-     * Releases the decoder when the SurfaceView leaves the composition, as when the launcher is
-     * shown. The session keeps running; the next Surface restarts decoding with a fresh keyframe.
+     * Releases the decoder when the SurfaceView is destroyed. The session keeps running; the
+     * next Surface restarts decoding with a fresh keyframe.
      */
     fun detachSurface(leaving: Surface) {
         if (surface !== leaving) return
         surface = null
-        decoder?.stop()
-        decoder = null
+        stopDecoder()
     }
 
     /**
@@ -705,15 +711,10 @@ class RemoteSession(
         launcherTimeoutJob?.cancel()
         cancelLaunchReveal()
         reconnectStatusFlow.value = null
-        // Releasing the local player and decoder is best effort. The connection closing is what the
-        // host sees, so a failure here must not leave it open.
-        runCatching {
-            input.close()
-            audioPlayer?.stop()
-            decoder?.stop()
-        }
+        input.close()
+        audioPlayer?.stop()
         audioPlayer = null
-        decoder = null
+        closeVideoThread()
         connected.close()
     }
 
@@ -823,17 +824,22 @@ class RemoteSession(
         audioPlayer = null
         chosenAudioCodec = null
         audioUnavailableFlow.value = null
+        // A new connection starts a new sequence and may use different parameter sets.
+        stopDecoder()
+        chosenCodec = null
+        lastKeyframeRequestMs = null
         if (previous !== next) previous.close()
     }
 
     private suspend fun runSession(codecs: List<VideoCodec>) {
         val connection = connected.connection
         stats.reset(arrivalUs())
-        decoderFailures.set(0)
+        decoderFailures = 0
         // Advertise 4:4:4 and HDR only when an offered HEVC decoder reports that it can
         // decode them; the host then decides whether to send them.
-        val support = CodecCapabilities.videoSupport(codecs)
-        val audioCodecs = withContext(Dispatchers.IO) { AudioCodecs.available() }
+        val (support, audioCodecs) = withContext(Dispatchers.IO) {
+            CodecCapabilities.videoSupport(codecs) to AudioCodecs.available()
+        }
         supportedAudioCodecs = audioCodecs
         val options = SessionOptions(
             display = display,
@@ -860,30 +866,42 @@ class RemoteSession(
                 encodeRequest(ControlRequest.BeginSession(options, role)),
             ),
         )
-        while (!terminal.get()) {
-            val frame = connection.recv()
-            when (frame.channel) {
-                Channel.VIDEO -> onVideo(frame)
-                Channel.CONTROL -> onControl(frame)
-                Channel.AUDIO -> audioPlayer?.feed(frame.payload)
-                Channel.BLOB -> onBlob(frame)
-                else -> Unit
+        // Keep the one recv consumer and the ordering of control messages. The high-rate
+        // UniFFI lift, packet validation and media dispatch all stay off Compose's dispatcher.
+        withContext(Dispatchers.Default) {
+            while (!terminal.get()) {
+                val frame = connection.recv()
+                when (frame.channel) {
+                    Channel.VIDEO -> receiveVideo(frame, arrivalUs())
+                    Channel.CONTROL -> {
+                        val response = decodeResponse(frame.payload)
+                        withContext(Dispatchers.Main.immediate) {
+                            if (!terminal.get()) onControl(response)
+                        }
+                    }
+
+                    Channel.AUDIO -> audioPlayer?.feed(frame.payload)
+                    Channel.BLOB -> onBlob(frame)
+                    else -> Unit
+                }
             }
         }
     }
 
-    private fun onVideo(frame: Frame) {
-        val packet = VideoPacket.parse(frame.payload)
-        if (packet == null) {
-            // The host and client disagree about the packet layout; ask for a fresh keyframe rather
-            // than feeding a partial picture to the decoder.
-            requestKeyframe()
-            return
+    private fun receiveVideo(frame: Frame, arrivalUs: Long) {
+        Trace.beginSection("Pinnace receive video")
+        try {
+            val packet = VideoPacket.parse(frame.payload)
+            if (packet == null) {
+                requestKeyframe()
+                return
+            }
+            if (packet.keyframe) receivedKeyframes.incrementAndGet()
+            stats.onFrame(frame.payload.size, frame.tookUs, packet.sentAt, arrivalUs)
+            decoder?.feed(packet, presentationTimeUs = arrivalUs, arrivalUs = arrivalUs)
+        } finally {
+            Trace.endSection()
         }
-        if (packet.keyframe) receivedKeyframes.incrementAndGet()
-        val arrival = arrivalUs()
-        stats.onFrame(frame.payload.size, frame.tookUs, packet.sentAt, arrival)
-        decoder?.feed(packet, arrival)
     }
 
     private fun onBlob(frame: Frame) {
@@ -901,21 +919,14 @@ class RemoteSession(
         }
     }
 
-    private suspend fun onControl(frame: Frame) {
-        when (val response = decodeResponse(frame.payload)) {
+    private suspend fun onControl(response: ControlResponse?) {
+        when (response) {
             is ControlResponse.SessionReady -> {
                 readyThisRun = true
-                // The host chooses the codec from the list we offered, so the decoder is built
-                // from its answer, not from our own preference. A reconnection keeps the live
-                // decoder when the host chose the same codec again.
-                val previousCodec = chosenCodec
                 chosenCodec = response.videoCodec
-                val target = surface
-                if (target != null && (decoder == null || previousCodec != response.videoCodec)) {
-                    decoder?.stop()
-                    decoder = null
+                surface?.let { target ->
+                    stopDecoder()
                     startDecoder(response.videoCodec, target)
-                } else if (target != null) {
                     requestKeyframe(force = true)
                 }
                 chosenAudioCodec = response.audioCodec
@@ -1119,66 +1130,93 @@ class RemoteSession(
     }
 
     private fun startDecoder(codec: VideoCodec, surface: Surface) {
+        val thread = videoThread ?: HandlerThread("pinnace-video-decoder").also {
+            it.start()
+            videoThread = it
+        }
+        lateinit var created: VideoDecoder
         val listener = object : VideoDecoder.Listener {
             override fun onOutputFormatChanged(width: Int, height: Int) {
-                encodedSizeFlow.value = DisplaySize(width.toLong(), height.toLong())
+                scope.launch {
+                    if (decoder === created) encodedSizeFlow.value = DisplaySize(width.toLong(), height.toLong())
+                }
             }
 
             override fun onFrameRendered(presentationTimeUs: Long) {
-                renderedFrames.incrementAndGet()
+                if (decoder === created) renderedFrames.incrementAndGet()
             }
 
-            override fun onFramesDropped() {
-                requestKeyframe()
+            override fun onKeyframeNeeded() {
+                if (decoder === created) requestKeyframe(expected = created)
             }
 
             override fun onDecoderFailed(detail: String) {
-                if (terminal.get()) return
-                if (decoderFailures.incrementAndGet() > MAX_DECODER_RESTARTS) {
-                    end(
-                        RemoteSessionState.Failed(
-                            SessionFailure.VideoUnavailable(detail),
-                        ),
-                        close = true,
-                    )
-                    return
-                }
                 scope.launch {
-                    requestKeyframe()
+                    if (decoder !== created || terminal.get()) return@launch
+                    stopDecoder()
+                    if (++decoderFailures > MAX_DECODER_RESTARTS) {
+                        end(RemoteSessionState.Failed(SessionFailure.VideoUnavailable(detail)))
+                        return@launch
+                    }
                     val target = this@RemoteSession.surface ?: return@launch
-                    val codecToUse = chosenCodec ?: return@launch
-                    // The failed thread has already left its codec; make a fresh one.
-                    decoder = null
-                    startDecoder(codecToUse, target)
+                    startDecoder(codec, target)
+                    requestKeyframe()
                 }
             }
         }
-        val created = VideoDecoder(codec, surface, listener = listener)
+        val size = encodedSizeFlow.value
+        created = VideoDecoder(
+            codec, surface, Handler(thread.looper),
+            initialWidth = size?.width?.toInt() ?: 1920,
+            initialHeight = size?.height?.toInt() ?: 1080,
+            listener = listener,
+        )
         decoder = created
-        created.start()
     }
 
-    private fun requestKeyframe(force: Boolean = false) {
+    private fun stopDecoder() {
+        val previous = decoder ?: return
+        decoder = null
+        recoveryRequestFor.compareAndSet(previous, null)
+        previous.stop()
+    }
+
+    private fun closeVideoThread() {
+        stopDecoder()
+        videoThread?.quitSafely()
+        videoThread = null
+    }
+
+    private fun requestKeyframe(force: Boolean = false, expected: VideoDecoder? = decoder) {
         if (terminal.get()) return
-        val now = SystemClock.elapsedRealtime()
-        if (!force) {
-            val last = lastKeyframeRequest.get()
-            if (now - last < KEYFRAME_REQUEST_INTERVAL_MS) return
-            if (!lastKeyframeRequest.compareAndSet(last, now)) return
-        } else {
-            lastKeyframeRequest.set(now)
-        }
+        if (!force && (expected == null || !recoveryRequestFor.compareAndSet(null, expected))) return
+        val keyframes = receivedKeyframes.get()
         scope.launch {
             try {
+                if (!force) {
+                    while (decoder === expected) {
+                        val last = lastKeyframeRequestMs ?: break
+                        val remaining = KEYFRAME_REQUEST_INTERVAL_MS - (SystemClock.elapsedRealtime() - last)
+                        if (remaining <= 0) break
+                        delay(remaining)
+                    }
+                }
+                if (terminal.get() || decoder !== expected) return@launch
+                if (!force && receivedKeyframes.get() != keyframes && expected?.needsKeyframe() == false) {
+                    return@launch
+                }
+                lastKeyframeRequestMs = SystemClock.elapsedRealtime()
                 connected.connection.send(
                     Frame(Channel.CONTROL, encodeRequest(ControlRequest.RequestKeyframe)),
                 )
             } catch (_: PinnaceException) {
+            } finally {
+                if (!force) recoveryRequestFor.compareAndSet(expected, null)
             }
         }
     }
 
-    private fun end(state: RemoteSessionState, close: Boolean = true) {
+    private fun end(state: RemoteSessionState) {
         if (!terminal.compareAndSet(false, true)) return
         stateFlow.value = state
         reconnectStatusFlow.value = null
@@ -1188,12 +1226,11 @@ class RemoteSession(
         input.close()
         audioPlayer?.stop()
         audioPlayer = null
-        decoder?.stop()
-        decoder = null
-        if (close) connected.connection.close()
+        closeVideoThread()
+        connected.connection.close()
     }
 
-    private fun arrivalUs(): Long = SystemClock.elapsedRealtimeNanos() / 1_000
+    private fun arrivalUs(): Long = System.nanoTime() / 1_000
 
     private companion object {
         const val REPORT_INTERVAL_MS = 250L
