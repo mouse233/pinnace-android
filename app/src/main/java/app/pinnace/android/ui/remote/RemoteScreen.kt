@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -49,12 +51,12 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
@@ -63,6 +65,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -109,6 +112,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -307,7 +311,6 @@ fun RemoteScreen(
     var confirmLeave by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var bitrateOpen by remember { mutableStateOf(false) }
-    var fitOpen by remember { mutableStateOf(false) }
     var editingHost by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var touchBarOpen by remember { mutableStateOf(false) }
@@ -1022,7 +1025,7 @@ fun RemoteScreen(
                     },
                     onTakeControl = session::takeControl,
                     onStats = { statsVisible = true },
-                    onDisconnect = { confirmLeave = true },
+                    onMore = { moreOpen = true },
                     onDismiss = { session.hideLauncher() },
                     launcherEnabled = launcherSupported,
                     onOpen = {
@@ -1139,7 +1142,7 @@ fun RemoteScreen(
         }
 
         if (moreOpen) {
-            MoreSheet(
+            MorePanel(
                 active = activeWindow,
                 launcherSupported = launcherSupported,
                 textInputSupported = textInputSupported,
@@ -1153,12 +1156,11 @@ fun RemoteScreen(
                 onCloseWindow = { moreOpen = false; session.closeActiveWindow() },
                 onKeyboard = { moreOpen = false; keyboardOpen = true },
                 onSound = {
-                    moreOpen = false
                     soundOn = !soundOn
                     session.setAudio(soundOn)
                 },
                 onBitrate = { moreOpen = false; bitrateOpen = true },
-                onFit = { moreOpen = false; fitOpen = true },
+                onFit = session::setFitsContent,
                 onEdit = { moreOpen = false; editingHost = true },
                 onStats = { moreOpen = false; statsVisible = true },
                 onTakeControl = { moreOpen = false; session.takeControl() },
@@ -1235,14 +1237,6 @@ fun RemoteScreen(
                 current = maxBitrate,
                 onSelect = session::setMaxBitrate,
                 onDismiss = { bitrateOpen = false },
-            )
-        }
-
-        if (fitOpen) {
-            FitSheet(
-                fitsContent = fitsContent,
-                onSelect = session::setFitsContent,
-                onDismiss = { fitOpen = false },
             )
         }
 
@@ -1564,9 +1558,13 @@ private fun ImeRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The one panel both More buttons open: a grid of tiles with every action visible at once, a
+ * layout selector and a stream-quality row, and the session's exit actions along the bottom.
+ * It floats over the remote picture (or the launcher) instead of becoming a paging bottom sheet.
+ */
 @Composable
-private fun MoreSheet(
+private fun MorePanel(
     active: ActiveWindow?,
     launcherSupported: Boolean,
     textInputSupported: Boolean,
@@ -1581,110 +1579,270 @@ private fun MoreSheet(
     onKeyboard: () -> Unit,
     onSound: () -> Unit,
     onBitrate: () -> Unit,
-    onFit: () -> Unit,
+    onFit: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onStats: () -> Unit,
     onTakeControl: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Text(
-                text = stringResource(R.string.launcher_more),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            )
-            if (launcherSupported) {
-                MoreItem(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    label = stringResource(R.string.launcher_back_to_launcher),
-                    onClick = onLauncher,
-                )
-            }
-            if (active != null) {
-                MoreItem(
-                    icon = Icons.Default.Close,
-                    label = stringResource(R.string.launcher_close_window),
-                    onClick = onCloseWindow,
-                )
-            }
-            if (textInputSupported) {
-                MoreItem(
-                    icon = Icons.Default.Keyboard,
-                    label = stringResource(R.string.remote_keyboard),
-                    onClick = onKeyboard,
-                )
-            }
-            MoreItem(
-                icon = Icons.Default.AspectRatio,
-                label = stringResource(R.string.remote_fit),
-                supporting = stringResource(
-                    if (fitsContent) R.string.fit_to_screen else R.string.original_size,
+    val tiles = mutableListOf<MoreTileSpec>()
+    if (textInputSupported) {
+        tiles += MoreTileSpec(
+            icon = Icons.Default.Keyboard,
+            label = stringResource(R.string.remote_keyboard),
+            onClick = onKeyboard,
+        )
+    }
+    if (active != null) {
+        tiles += MoreTileSpec(
+            icon = Icons.Default.Close,
+            label = stringResource(R.string.launcher_close_window),
+            onClick = onCloseWindow,
+        )
+    }
+    if (soundSupported) {
+        tiles += MoreTileSpec(
+            icon = if (soundOn) {
+                Icons.AutoMirrored.Filled.VolumeUp
+            } else {
+                Icons.AutoMirrored.Filled.VolumeOff
+            },
+            label = stringResource(if (soundOn) R.string.sound_on else R.string.sound_off),
+            onClick = onSound,
+        )
+    }
+    tiles += MoreTileSpec(
+        icon = Icons.Default.Info,
+        label = stringResource(R.string.stats_title),
+        onClick = onStats,
+    )
+    if (!isController) {
+        tiles += MoreTileSpec(
+            icon = Icons.Default.TouchApp,
+            label = stringResource(R.string.take_control),
+            onClick = onTakeControl,
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Tapping anywhere outside the panel closes it; the picture underneath stays untouched.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
                 ),
-                onClick = onFit,
-            )
-            if (soundSupported) {
-                MoreItem(
-                    icon = if (soundOn) {
-                        Icons.AutoMirrored.Filled.VolumeUp
-                    } else {
-                        Icons.AutoMirrored.Filled.VolumeOff
-                    },
-                    label = stringResource(if (soundOn) R.string.sound_on else R.string.sound_off),
-                    onClick = onSound,
-                )
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(12.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .testTag("more-panel"),
+            shape = RoundedCornerShape(30.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                tiles.chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        row.forEach { tile ->
+                            MoreTile(tile = tile, modifier = Modifier.weight(1f))
+                        }
+                        repeat(3 - row.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                FitPicker(fitsContent = fitsContent, onSelect = onFit)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onBitrate)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Speed,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.remote_bitrate),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = bitrate,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MorePill(
+                        icon = Icons.Default.Settings,
+                        label = stringResource(R.string.remote_edit_host),
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (launcherSupported) {
+                        MorePill(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            label = stringResource(R.string.launcher_back_to_launcher),
+                            onClick = onLauncher,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    MorePill(
+                        icon = Icons.AutoMirrored.Filled.ExitToApp,
+                        label = stringResource(R.string.remote_disconnect),
+                        onClick = onDisconnect,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
-            MoreItem(
-                icon = Icons.Default.Speed,
-                label = stringResource(R.string.remote_bitrate),
-                supporting = bitrate,
-                onClick = onBitrate,
+        }
+    }
+}
+
+private class MoreTileSpec(
+    val icon: ImageVector,
+    val label: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun MoreTile(tile: MoreTileSpec, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = tile.onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                tile.icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
-            MoreItem(
-                icon = Icons.Default.Info,
-                label = stringResource(R.string.stats_title),
-                onClick = onStats,
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = tile.label,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FitPicker(fitsContent: Boolean, onSelect: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.remote_fit),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(3.dp),
+        ) {
+            FitOption(
+                label = stringResource(R.string.fit_to_screen),
+                selected = fitsContent,
+                onClick = { onSelect(true) },
             )
-            MoreItem(
-                icon = Icons.Default.Settings,
-                label = stringResource(R.string.remote_edit_host),
-                onClick = onEdit,
-            )
-            if (!isController) {
-                MoreItem(
-                    icon = Icons.Default.TouchApp,
-                    label = stringResource(R.string.take_control),
-                    onClick = onTakeControl,
-                )
-            }
-            MoreItem(
-                icon = Icons.AutoMirrored.Filled.ExitToApp,
-                label = stringResource(R.string.remote_disconnect),
-                color = MaterialTheme.colorScheme.error,
-                onClick = onDisconnect,
+            FitOption(
+                label = stringResource(R.string.original_size),
+                selected = !fitsContent,
+                onClick = { onSelect(false) },
             )
         }
     }
 }
 
 @Composable
-private fun MoreItem(
+private fun FitOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MorePill(
     icon: ImageVector,
     label: String,
-    supporting: String? = null,
-    color: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    ListItem(
-        headlineContent = { Text(label, color = color) },
-        supportingContent = if (supporting != null) {
-            { Text(supporting) }
-        } else {
-            null
-        },
-        leadingContent = { Icon(icon, contentDescription = null, tint = color) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1728,56 +1886,6 @@ private fun BitrateSheet(
                     },
                 )
             }
-        }
-    }
-}
-
-/**
- * Chooses whether the Mac lays its content out for this phone's viewport or keeps its original
- * size. The choice is the protocol's `fitsContent`, sent as `setFitsContent` while the session runs.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FitSheet(
-    fitsContent: Boolean,
-    onSelect: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Text(
-                text = stringResource(R.string.remote_fit),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            )
-            Text(
-                text = stringResource(R.string.fit_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            listOf(true to R.string.fit_to_screen, false to R.string.original_size)
-                .forEach { (fits, label) ->
-                    ListItem(
-                        headlineContent = { Text(stringResource(label)) },
-                        trailingContent = if (fits == fitsContent) {
-                            {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.clickable {
-                            onSelect(fits)
-                            onDismiss()
-                        },
-                    )
-                }
         }
     }
 }

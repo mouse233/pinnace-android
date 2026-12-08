@@ -43,8 +43,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -173,7 +171,7 @@ internal fun LauncherContent(
     onRetry: () -> Unit,
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
-    onDisconnect: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (snapshot == null) {
@@ -217,7 +215,7 @@ internal fun LauncherContent(
             onRetry = onRetry,
             onTakeControl = onTakeControl,
             onStats = onStats,
-            onDisconnect = onDisconnect,
+            onMore = onMore,
             modifier = modifier,
         )
     }
@@ -303,7 +301,7 @@ private fun ExpandedLauncher(
     onRetry: () -> Unit,
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
-    onDisconnect: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
@@ -319,7 +317,7 @@ private fun ExpandedLauncher(
                 isController = isController,
                 onTakeControl = onTakeControl,
                 onStats = onStats,
-                onDisconnect = onDisconnect,
+                onMore = onMore,
             )
         }
 
@@ -431,9 +429,8 @@ private fun LauncherHeader(
     isController: Boolean,
     onTakeControl: () -> Unit,
     onStats: () -> Unit,
-    onDisconnect: () -> Unit,
+    onMore: () -> Unit,
 ) {
-    var overflowOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().height(48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -459,22 +456,12 @@ private fun LauncherHeader(
                 contentDescription = stringResource(R.string.show_stats),
             )
         }
-        Box {
-            IconButton(onClick = { overflowOpen = true }) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.more_actions),
-                )
-            }
-            DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.remote_disconnect)) },
-                    onClick = {
-                        overflowOpen = false
-                        onDisconnect()
-                    },
-                )
-            }
+        // The same panel the remote bar's More button opens, so both reach every action.
+        IconButton(onClick = onMore) {
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.more_actions),
+            )
         }
     }
 }
