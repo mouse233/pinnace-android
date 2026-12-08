@@ -261,6 +261,8 @@ class RemoteSession(
     private var pumpJob: Job? = null
     private var reportJob: Job? = null
     private var launcherTimeoutJob: Job? = null
+    private var launchRevealJob: Job? = null
+    private var launchRevealGeneration = 0
 
     val framesRendered: Long get() = renderedFrames.get()
     val keyframesReceived: Long get() = receivedKeyframes.get()
@@ -371,6 +373,7 @@ class RemoteSession(
     /** Leaves the remote picture for the launcher and refreshes the host's window list. */
     fun showLauncher() {
         if (terminal.get() || HostFeature.LAUNCHER !in connected.host.features) return
+        cancelLaunchReveal()
         launchingFlow.value = null
         menuBarFlow.value = null
         menuFlow.value = null
@@ -387,6 +390,7 @@ class RemoteSession(
      */
     fun hideLauncher() {
         if (terminal.get() || modeFlow.value != RemoteMode.LAUNCHER) return
+        cancelLaunchReveal()
         modeFlow.value = RemoteMode.REMOTE
         launchingFlow.value = null
         if (HostFeature.MENU_BAR in connected.host.features) fetchMenuBar()
@@ -507,6 +511,7 @@ class RemoteSession(
             HostFeature.LAUNCHER in connected.host.features
 
     private fun beginLaunch(info: Launching, request: ControlRequest) {
+        cancelLaunchReveal()
         launchingFlow.value = info
         launcherProblemFlow.value = null
         scope.launch {
@@ -517,6 +522,43 @@ class RemoteSession(
                 launcherProblemFlow.value = LauncherProblem.LAUNCH_FAILED
             }
         }
+    }
+
+    /**
+     * Keeps the launch overlay up until the host has finished filling the window, then reveals the
+     * picture. The host says `launched` before `settle()` fills the window and may grow the stage
+     * for an app that refuses a smaller size, so switching to the picture on `launched` would show
+     * it at one scale and then jump to another.
+     */
+    private fun scheduleLaunchReveal() {
+        cancelLaunchReveal()
+        val generation = ++launchRevealGeneration
+        launchRevealJob = scope.launch {
+            val reveal = LaunchReveal()
+            while (isActive) {
+                val streaming = stateFlow.value as? RemoteSessionState.Streaming
+                    ?: return@launch
+                val size = encodedSizeFlow.value ?: streaming.display
+                if (reveal.observe(SystemClock.elapsedRealtime(), size)) break
+                delay(LAUNCH_REVEAL_POLL_MS)
+            }
+            if (isActive && generation == launchRevealGeneration) revealLaunchedWindow()
+        }
+    }
+
+    private fun revealLaunchedWindow() {
+        if (terminal.get() || modeFlow.value != RemoteMode.LAUNCHER) return
+        launchingFlow.value = null
+        modeFlow.value = RemoteMode.REMOTE
+        fetchMenuBar()
+        fetchTouchBar()
+        requestKeyframe(force = true)
+    }
+
+    private fun cancelLaunchReveal() {
+        launchRevealJob?.cancel()
+        launchRevealJob = null
+        launchRevealGeneration++
     }
 
     private fun sendControl(request: ControlRequest) {
@@ -655,6 +697,7 @@ class RemoteSession(
         pumpJob?.cancel()
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
+        cancelLaunchReveal()
         reconnectStatusFlow.value = null
         // Releasing the local player and decoder is best effort. The connection closing is what the
         // host sees, so a failure here must not leave it open.
@@ -767,6 +810,9 @@ class RemoteSession(
         reportJob?.cancel()
         reportJob = null
         launcherTimeoutJob?.cancel()
+        // A launch belongs to the connection that was lost; its reply will not arrive here.
+        cancelLaunchReveal()
+        launchingFlow.value = null
         audioPlayer?.stop()
         audioPlayer = null
         chosenAudioCodec = null
@@ -934,17 +980,16 @@ class RemoteSession(
                     appName = launch?.appName ?: connected.host.computerName,
                     appPath = launch?.appPath,
                 )
-                launchingFlow.value = null
-                modeFlow.value = RemoteMode.REMOTE
                 menuBarFlow.value = null
                 menuFlow.value = null
                 touchBarFlow.value = null
-                fetchMenuBar()
-                fetchTouchBar()
-                requestKeyframe(force = true)
+                // The window is on the display but not necessarily filled yet: keep the launcher
+                // and its overlay until the picture stops changing size.
+                scheduleLaunchReveal()
             }
 
             is ControlResponse.LaunchFailed -> {
+                cancelLaunchReveal()
                 launchingFlow.value = null
                 launcherProblemFlow.value = LauncherProblem.LAUNCH_FAILED
                 modeFlow.value = RemoteMode.LAUNCHER
@@ -955,12 +1000,15 @@ class RemoteSession(
             }
 
             ControlResponse.NoWindowOpened -> {
+                cancelLaunchReveal()
                 launchingFlow.value = null
                 launcherProblemFlow.value = LauncherProblem.NO_WINDOW_OPENED
                 modeFlow.value = RemoteMode.LAUNCHER
             }
 
             ControlResponse.WindowClosed -> {
+                cancelLaunchReveal()
+                launchingFlow.value = null
                 activeWindowFlow.value = null
                 menuBarFlow.value = null
                 menuFlow.value = null
@@ -1125,6 +1173,7 @@ class RemoteSession(
         reconnectStatusFlow.value = null
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
+        cancelLaunchReveal()
         input.close()
         audioPlayer?.stop()
         audioPlayer = null
@@ -1140,5 +1189,6 @@ class RemoteSession(
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3
         const val LAUNCHER_TIMEOUT_MS = 6_000L
+        const val LAUNCH_REVEAL_POLL_MS = 50L
     }
 }
