@@ -135,8 +135,11 @@ Rules enforced from the start:
   one-finger drag scrolls, sent as a phased trackpad scroll so AppKit applies the same
   rubber-band bounce as a touchscreen Mac. A flick hands the tracked velocity to the host
   (`MomentumBegan`), which glides it on with the trackpad decay; the next touch sends
-  `MomentumEnded` to catch it. Two fingers pan (scroll phases) and pinch (magnify phases); a
-  two-finger tap is a right click. A persistent
+  `MomentumEnded` to catch it. Two fingers commit to one intent once it is unambiguous — a pan
+  (scroll phases) or a pinch (magnify phases), never both in the same event stream, because AppKit
+  keeps a scroll gesture and drops a zoom sent inside it. `TwoFingerIntentTracker` makes that
+  call from spread change and centroid travel; the travel accumulated before the decision still
+  counts, so no movement is lost. A two-finger tap is a right click. A persistent
   bottom bar carries the frontmost app's icon and name, Actions, and More. Tapping the app chip
   opens the Mac menu bar (`FetchMenuBar` → `FetchMenu` → `PressMenuItem`); Actions is the app's
   Touch Bar (`FetchTouchBar`), rendered as buttons, scrubbers and sliders and driven by
@@ -180,11 +183,17 @@ messages and blobs; no wire message, host change or permission bypass was added.
 - `LauncherContents` (`windows`, `dock`, `apps`, `notice`) is mapped to app-domain types in
   `session/Launcher.kt`; the UI never touches generated UniFFI types. `Blob.AppIcon` and
   `Blob.WindowThumbnail` are decoded off the main thread and cached by app path/window id.
-- `LauncherScreen` is a dense, iOS-style launcher: a compact action bar without the host title,
-  search, a fixed-height two-row window grid whose cards show the app icon and name above the
-  thumbnail and the window title below, an icon-only Dock with running dots and badges, and an
-  adaptive all-apps grid. Window long-press offers open/close; Dock long-press asks the host for
-  its Dock menu. Search matches localized names, English `fileName`, and window titles.
+- The launcher is a drawer over the live picture (`LauncherDrawer`), not another screen. The
+  bottom bar's pull-up slides it up to a compact stage — one row of windows above the Dock; a
+  further upward swipe or drag expands it to two rows, search and the adaptive all-apps grid.
+  Dragging it down snaps back to compact and then closes it, and Back closes it too. The app
+  library scrolls on its own; when it is at the top and the finger keeps pulling down, the
+  leftover nested-scroll movement drags the drawer, so one downward swipe both scrolls and
+  collapses. `LauncherContent` draws the two stages from the snapshot: window cards keep each
+  window's aspect ratio at a shared, readable row height (148–220 dp), show the app icon and name
+  above the thumbnail and the window title below, with an icon-only Dock that has running dots
+  and badges. Window long-press offers open/close; Dock long-press asks the host for its Dock
+  menu. Search matches localized names, English `fileName`, and window titles.
 - Selecting a window sends `ShowWindow`; selecting an app or Dock item sends `OpenApp`. The host
   answers `Launched` (switches to the display), `AwaitingWindow` (keeps the overlay and waits),
   `NoWindowOpened`, or `LaunchFailed`. Launcher actions are enabled only while this client owns
@@ -193,10 +202,12 @@ messages and blobs; no wire message, host change or permission bypass was added.
   `FetchMenu(pid, index)` and choosing an item sends `PressMenuItem(pid, indexPath)`.
   `MenuFailed` is shown with a retry.
   Back to launcher sends a fresh `FetchLauncher`, which refreshes windows after a launch or close.
-- Display correctness: the safe content area (and, in the remote view, the area above the bar)
-  is reported with `ControlRequest.ResizeDisplay`; an incoming `Display` updates the encoded
-  size used for aspect fitting. `fitAspect` letterboxes instead of stretching, and touches on the
-  bars are outside the video pointer handler.
+- Display correctness: the picture (the area above the bar) reports the viewport in every mode
+  with `ControlRequest.ResizeDisplay`; because the launcher is drawn over that same picture,
+  opening and closing it never changes the display the host lays out, and every window launch
+  fits the same stage. An incoming `Display` updates the encoded size used for aspect fitting.
+  `fitAspect` letterboxes instead of stretching, and touches on the bars are outside the video
+  pointer handler.
 - The host's launcher is permission-sensitive: without Accessibility it may return a
   `notice`, which the UI renders with the exact System Settings path; without Screen Recording it
   omits thumbnails. None of this was exercised against a Mac.

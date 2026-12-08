@@ -357,6 +357,7 @@ fun RemoteScreen(
             bitrateOpen -> bitrateOpen = false
             moreOpen -> moreOpen = false
             statsVisible -> statsVisible = false
+            mode == RemoteMode.LAUNCHER && launcherSupported -> session.hideLauncher()
             mode == RemoteMode.REMOTE && launcherSupported -> {
                 closeKeyboard()
                 session.showLauncher()
@@ -563,46 +564,9 @@ fun RemoteScreen(
                 true
             },
     ) {
-        // While the launcher is showing there is no video viewport, so report the safe content
-        // area here. In the remote view the viewport above the bottom bar reports its own size.
-        if (streaming == null || mode == RemoteMode.LAUNCHER) {
-            Spacer(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .onSizeChanged { size ->
-                        if (!keyboardOpen) {
-                            session.resizeDisplay(
-                                viewportOf(size.width, size.height, density.density),
-                            )
-                        }
-                    },
-            )
-        }
-
-        if (streaming != null && mode == RemoteMode.LAUNCHER) {
-            LauncherScreen(
-                isController = isController,
-                snapshot = launcher,
-                icons = icons,
-                thumbnails = thumbnails,
-                launching = launching,
-                problem = launcherProblem,
-                dockMenu = dockMenu,
-                onOpenApp = session::openApp,
-                onShowWindow = session::showWindow,
-                onCloseWindow = session::closeWindow,
-                onFetchDockMenu = session::fetchDockMenu,
-                onPressDockMenuItem = session::pressDockMenuItem,
-                onDismissDockMenu = session::dismissDockMenu,
-                onRetry = {
-                    if (launcher == null) session.fetchLauncher() else session.showLauncher()
-                },
-                onTakeControl = session::takeControl,
-                onStats = { statsVisible = true },
-                onDisconnect = { confirmLeave = true },
-            )
-        } else if (streaming != null && mode == RemoteMode.REMOTE) {
+        if (streaming != null) {
+            // The picture reports the viewport in every mode: the launcher is a drawer over this
+            // same remote view, so opening it never changes the display the host lays out.
             // Report the viewport once the window settles. Entering PiP animates through
             // intermediate sizes, and reporting those would shrink the Mac's display to the tiny
             // window. This effect lives with the branch, so returning from the launcher reports
@@ -710,9 +674,12 @@ fun RemoteScreen(
                                     var singleScrolled = false
                                     var scrollBegun = false
                                     var magnifyBegun = false
+                                    var twoFingerPanBegun = false
                                     var previousCentroid: Offset? = null
                                     var previousPosition = first.position
                                     var travel = Offset.Zero
+                                    var panSinceStart = Offset.Zero
+                                    val twoFinger = TwoFingerIntentTracker()
 
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -729,50 +696,89 @@ fun RemoteScreen(
                                                 event.changes.first().uptimeMillis,
                                                 centroid,
                                             )
-                                            val zoom = event.calculateZoom()
-                                            if (!scrollBegun) {
-                                                session.scroll(
-                                                    fx(centroid), fy(centroid), 0.0, 0.0,
-                                                    ScrollGesturePhase.BEGAN,
+                                            val previous = previousCentroid
+                                            if (previous != null) {
+                                                val pan = centroid - previous
+                                                panSinceStart += pan
+                                                val zoom = event.calculateZoom()
+                                                // The gesture becomes a pan or a pinch once it is
+                                                // unambiguous; sending both at once made AppKit
+                                                // keep the scroll and drop the zoom.
+                                                twoFinger.observe(
+                                                    zoom = zoom,
+                                                    centroidTravel = pan.getDistance(),
+                                                    slop = slop,
                                                 )
-                                                scrollBegun = true
-                                                previousCentroid = centroid
-                                            } else {
-                                                val previous = previousCentroid
-                                                if (previous != null) {
-                                                    val pan = centroid - previous
-                                                    if (pan != Offset.Zero) {
+                                                when (twoFinger.intent) {
+                                                    TwoFingerIntent.Pending -> Unit
+                                                    TwoFingerIntent.Pan -> {
+                                                        if (!scrollBegun) {
+                                                            session.scroll(
+                                                                fx(centroid), fy(centroid),
+                                                                0.0, 0.0,
+                                                                ScrollGesturePhase.BEGAN,
+                                                            )
+                                                            scrollBegun = true
+                                                        }
+                                                        // Whatever the fingers travelled before
+                                                        // the gesture was recognised still counts.
+                                                        val delta = if (twoFingerPanBegun) {
+                                                            pan
+                                                        } else {
+                                                            panSinceStart
+                                                        }
+                                                        panSinceStart = Offset.Zero
+                                                        twoFingerPanBegun = true
                                                         multiMoved = true
                                                         // Scroll deltas are fractions of the
                                                         // displayed area, so a finger's travel maps
                                                         // to the same distance on the Mac.
-                                                        session.scroll(
-                                                            fx(centroid),
-                                                            fy(centroid),
-                                                            (pan.x / width).toDouble(),
-                                                            (pan.y / height).toDouble(),
-                                                            ScrollGesturePhase.CHANGED,
-                                                        )
+                                                        if (delta != Offset.Zero) {
+                                                            session.scroll(
+                                                                fx(centroid),
+                                                                fy(centroid),
+                                                                (delta.x / width).toDouble(),
+                                                                (delta.y / height).toDouble(),
+                                                                ScrollGesturePhase.CHANGED,
+                                                            )
+                                                        }
+                                                    }
+                                                    TwoFingerIntent.Pinch -> {
+                                                        // AppKit drops a zoom that arrives inside a
+                                                        // scroll gesture, so end one first.
+                                                        if (scrollBegun) {
+                                                            session.scroll(
+                                                                fx(centroid), fy(centroid),
+                                                                0.0, 0.0,
+                                                                ScrollGesturePhase.ENDED,
+                                                            )
+                                                            scrollBegun = false
+                                                        }
+                                                        if (!magnifyBegun) {
+                                                            session.magnify(
+                                                                fx(centroid), fy(centroid), 0.0,
+                                                                MagnifyPhase.BEGAN,
+                                                            )
+                                                            magnifyBegun = true
+                                                            session.magnify(
+                                                                fx(centroid),
+                                                                fy(centroid),
+                                                                twoFinger.pendingZoom.toDouble(),
+                                                                MagnifyPhase.CHANGED,
+                                                            )
+                                                        } else {
+                                                            session.magnify(
+                                                                fx(centroid),
+                                                                fy(centroid),
+                                                                (zoom - 1f).toDouble(),
+                                                                MagnifyPhase.CHANGED,
+                                                            )
+                                                        }
+                                                        multiMoved = true
                                                     }
                                                 }
-                                                if (zoom != 1f) {
-                                                    multiMoved = true
-                                                    if (!magnifyBegun) {
-                                                        session.magnify(
-                                                            fx(centroid), fy(centroid), 0.0,
-                                                            MagnifyPhase.BEGAN,
-                                                        )
-                                                        magnifyBegun = true
-                                                    }
-                                                    session.magnify(
-                                                        fx(centroid),
-                                                        fy(centroid),
-                                                        (zoom - 1f).toDouble(),
-                                                        MagnifyPhase.CHANGED,
-                                                    )
-                                                }
-                                                previousCentroid = centroid
                                             }
+                                            previousCentroid = centroid
                                             last = centroid
                                             pressed.forEach { it.consume() }
                                         } else if (!multi) {
@@ -918,7 +924,10 @@ fun RemoteScreen(
                         },
                         onMore = { moreOpen = true },
                         onPullUp = if (launcherSupported) {
-                            { session.showLauncher() }
+                            {
+                                closeKeyboard()
+                                session.showLauncher()
+                            }
                         } else {
                             null
                         },
@@ -995,13 +1004,41 @@ fun RemoteScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
-                    .padding(
-                        top = if (mode == RemoteMode.LAUNCHER) 72.dp else 8.dp,
-                        start = 12.dp,
-                        end = 12.dp,
-                    ),
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp),
             )
         }
+
+        // The launcher is a drawer over the picture, not another screen: the video keeps streaming
+        // behind it and the host's display keeps the size the picture reports.
+        if (!inPip && launcherSupported) {
+            LauncherDrawer(
+                open = streaming != null && mode == RemoteMode.LAUNCHER,
+                hostName = hostName,
+                isController = isController,
+                snapshot = launcher,
+                icons = icons,
+                thumbnails = thumbnails,
+                problem = launcherProblem,
+                isBusy = launching != null,
+                dockMenu = dockMenu,
+                onOpenApp = session::openApp,
+                onShowWindow = session::showWindow,
+                onCloseWindow = session::closeWindow,
+                onFetchDockMenu = session::fetchDockMenu,
+                onPressDockMenuItem = session::pressDockMenuItem,
+                onDismissDockMenu = session::dismissDockMenu,
+                onRetry = {
+                    if (launcher == null) session.fetchLauncher() else session.showLauncher()
+                },
+                onTakeControl = session::takeControl,
+                onStats = { statsVisible = true },
+                onDisconnect = { confirmLeave = true },
+                onDismiss = { session.hideLauncher() },
+            )
+        }
+
+        // Above the drawer: the launch card must stay readable while the launcher is open.
+        if (!inPip) launching?.let { LaunchingOverlay(launching = it) }
 
         when (val current = state) {
             is RemoteSessionState.Failed -> EndedOverlay(

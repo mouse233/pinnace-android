@@ -334,6 +334,18 @@ class RemoteSession(
         fetchLauncher()
     }
 
+    /**
+     * Puts the picture back without changing anything at the host: the launcher is drawn by this
+     * client, so closing its drawer only needs the display's own details again.
+     */
+    fun hideLauncher() {
+        if (terminal.get() || modeFlow.value != RemoteMode.LAUNCHER) return
+        modeFlow.value = RemoteMode.REMOTE
+        launchingFlow.value = null
+        if (HostFeature.MENU_BAR in connected.host.features) fetchMenuBar()
+        if (HostFeature.TOUCH_BAR in connected.host.features) fetchTouchBar()
+    }
+
     fun openApp(path: String, name: String) {
         if (!canLaunch()) return
         beginLaunch(
