@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
-import androidx.compose.foundation.lazy.itemsIndexed as rowItemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,7 +85,6 @@ import app.pinnace.android.session.LauncherSnapshot
 import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.session.MenuItemInfo
 import app.pinnace.android.session.filtered
-import kotlin.math.sqrt
 
 /** The three states the launcher drawer moves between. */
 internal enum class LauncherStage { Compact, Expanded }
@@ -114,57 +112,15 @@ internal fun launcherCardWidth(cardHeight: Dp, aspect: Float?): Dp {
 /** The size of one window card, before the card's own padding and chrome. */
 internal data class LauncherCardSize(val width: Dp, val height: Dp)
 
-/** How much shorter the widest window may be than [launcherCardHeight]'s card. */
-private const val MinStaggeredHeightFactor = 0.78f
-
-/** How much taller a portrait window may be than [launcherCardHeight]'s card. */
-private const val MaxStaggeredHeightFactor = 1.16f
-
 /**
- * The size of a window's card. The compact stage keeps one height for every card; the expanded
- * stage gives each card its window's shape at a similar area, so a wide window is short and wide
- * and a portrait one is tall and narrow. That is what lets the columns end at different heights
- * instead of every window being forced into the same rectangle.
+ * Packs the windows into columns of [rows] cards, filling each column top to bottom in list
+ * order. More windows add another column to the right, so the strip grows sideways and scrolls
+ * horizontally instead of turning into a taller and taller block.
  */
-internal fun launcherCardSize(
-    cardHeight: Dp,
-    aspect: Float?,
-    staggered: Boolean,
-): LauncherCardSize {
-    if (!staggered) {
-        return LauncherCardSize(launcherCardWidth(cardHeight, aspect), cardHeight)
-    }
-    val ratio = (aspect?.takeIf { it.isFinite() && it > 0f } ?: DefaultWindowAspect)
-        .coerceIn(MinWindowAspect, MaxWindowAspect)
-    val height = cardHeight * sqrt(DefaultWindowAspect / ratio)
-        .coerceIn(MinStaggeredHeightFactor, MaxStaggeredHeightFactor)
-    return LauncherCardSize(height * ratio, height)
-}
-
-/**
- * Packs the windows into two columns in list order, each going to the shorter column so far. No
- * column is filled in pairs first, so the windows keep their order and the columns do not line up
- * at the same heights.
- */
-internal fun staggeredWindowColumns(
+internal fun windowColumns(
     windows: List<LauncherWindowInfo>,
-    cardHeight: Dp,
-    gap: Dp = 8.dp,
-    captionHeight: Dp = 0.dp,
-): List<List<LauncherWindowInfo>> {
-    if (windows.isEmpty()) return emptyList()
-    val columns: List<MutableList<LauncherWindowInfo>> =
-        listOf(mutableListOf(), mutableListOf())
-    val heights = mutableListOf(0.dp, 0.dp)
-    windows.forEach { window ->
-        val target = if (heights[0] <= heights[1]) 0 else 1
-        val size = launcherCardSize(cardHeight, window.aspect, staggered = true)
-        columns[target].add(window)
-        heights[target] = heights[target] + size.height + captionHeight +
-            (if (columns[target].size > 1) gap else 0.dp)
-    }
-    return columns.filter { it.isNotEmpty() }
-}
+    rows: Int,
+): List<List<LauncherWindowInfo>> = windows.chunked(rows.coerceAtLeast(1))
 
 /** The app name and window title under each preview, outside the card's frame. */
 internal val WINDOW_CAPTION_HEIGHT = 40.dp
@@ -557,11 +513,10 @@ private fun LauncherLoading(
 }
 
 /**
- * The host's windows as a horizontally scrolling strip. The compact stage keeps one row at a
- * single height. The expanded stage gives each card its window's shape and packs the cards into
- * two columns by the shorter one, with alternate columns starting a little lower, so a wide
- * window and a portrait one differ in size and the strip ends at uneven heights rather than in a
- * rigid grid.
+ * The host's windows as a horizontally scrolling strip. The windows fill each column top to
+ * bottom and further windows add another column to the right, so the strip grows sideways rather
+ * than taller: one row in the compact stage, two in the expanded one. Every card keeps its
+ * window's own width at [cardHeight], so a wide window stays wide and a portrait one narrow.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -576,42 +531,27 @@ private fun WindowStrip(
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
 ) {
     val gap = 8.dp
-    val staggered = rows > 1
-    val columns = remember(windows, rows, cardHeight) {
-        if (staggered) {
-            staggeredWindowColumns(windows, cardHeight, gap, WINDOW_CAPTION_HEIGHT)
-        } else {
-            windows.map { listOf(it) }
+    val columns = remember(windows, rows) { windowColumns(windows, rows) }
+    val sizes = remember(windows, cardHeight) {
+        windows.associate {
+            it.id to LauncherCardSize(launcherCardWidth(cardHeight, it.aspect), cardHeight)
         }
     }
-    val sizes = remember(windows, cardHeight, staggered) {
-        windows.associate { it.id to launcherCardSize(cardHeight, it.aspect, staggered) }
-    }
-    val stripHeight = remember(columns, sizes, gap, staggered) {
-        if (!staggered) {
-            cardHeight + WINDOW_CAPTION_HEIGHT
-        } else {
-            val tallest = columns.maxOfOrNull { column ->
-                column.fold(0.dp) { sum, window ->
-                    sum + sizes.getValue(window.id).height + WINDOW_CAPTION_HEIGHT
-                } + gap * (column.size - 1).coerceAtLeast(0).toFloat()
-            } ?: cardHeight
-            // The extra gap is the alternate columns' lower start.
-            tallest + gap
-        }
+    val stripHeight = remember(columns, cardHeight, gap) {
+        // Only as many rows as the windows actually fill, so two windows don't leave an empty
+        // second row in the expanded stage.
+        val usedRows = columns.maxOfOrNull { it.size } ?: 1
+        cardHeight * usedRows + WINDOW_CAPTION_HEIGHT * usedRows + gap * (usedRows - 1)
     }
     LazyRow(
         modifier = Modifier.fillMaxWidth().height(stripHeight),
         horizontalArrangement = Arrangement.spacedBy(gap),
         contentPadding = PaddingValues(end = 4.dp),
     ) {
-        rowItemsIndexed(columns, key = { _, column -> column.first().id }) { index, column ->
+        rowItems(columns, key = { column -> column.first().id }) { column ->
             val widest = column.maxOf { window -> sizes.getValue(window.id).width }
             Column(
-                modifier = Modifier
-                    .width(widest)
-                    .fillMaxHeight()
-                    .padding(top = if (staggered && index % 2 == 1) gap else 0.dp),
+                modifier = Modifier.width(widest).fillMaxHeight(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {

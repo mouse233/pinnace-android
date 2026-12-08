@@ -32,6 +32,7 @@ import app.pinnace.android.ui.remote.LauncherContent
 import app.pinnace.android.ui.remote.LauncherDrawer
 import app.pinnace.android.ui.remote.LauncherStage
 import app.pinnace.android.ui.theme.PinnaceTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -167,9 +168,39 @@ class LauncherContentTest {
             "a 16:10 window must be wider than a 3:4 one",
             wide.width.value > tall.width.value,
         )
+        assertEquals(
+            "the two rows share one card height",
+            wide.height.value,
+            tall.height.value,
+            0.5f,
+        )
+    }
+
+    @Test
+    fun windowsFillTwoRowsAndGrowToTheRight() {
+        show(
+            LauncherSnapshot(
+                windows = listOf(
+                    window(id = 1, title = "One", aspect = 16f / 10f),
+                    window(id = 2, title = "Two", aspect = 16f / 10f),
+                    window(id = 3, title = "Three", aspect = 16f / 10f),
+                ),
+                dock = emptyList(),
+                apps = emptyList(),
+            ),
+        )
+
+        val first = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()
+        val third = compose.onNodeWithTag("window-3").getUnclippedBoundsInRoot()
         assertTrue(
-            "a 3:4 window must be taller than a 16:10 one so the strip staggers",
-            tall.height.value > wide.height.value,
+            "the third window starts a column to the right, not below",
+            third.left.value >= first.right.value,
+        )
+        assertEquals(
+            "the first cards of both columns share a top",
+            first.top.value,
+            third.top.value,
+            0.5f,
         )
     }
 
