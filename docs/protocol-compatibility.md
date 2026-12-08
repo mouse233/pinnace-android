@@ -204,7 +204,9 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
 ## 7. Open questions (must be resolved with a real host)
 
 - Actual video/audio capability negotiation on representative devices (HEVC Main SDR, H.264,
-  AAC-ELD) via `MediaCodecList`. The client no longer offers Opus, which it cannot decode.
+  AAC-ELD, Opus) via `MediaCodecList`. The client offers AAC-ELD and Opus, but only those whose
+  decoder it can create, configure and start; `OpusConfigTest` checks the OpusHead bytes, not
+  playback from a real host.
 - Host-side behaviour for a first-time Android client: exact pairing window, password prompt,
   identity persistence and reconnect after app restart.
 - TCP fallback timing and QUIC behaviour on Android emulators and real networks.

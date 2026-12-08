@@ -17,7 +17,7 @@ protocol completion are implemented but **not yet verified against a real, unmod
 PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
 Keystore-wrapped identity, strict IP parsing, the admission/pairing state machine, a
 `beginSession`/video decoder/receiver-report pipeline, pointer/scroll/magnify/key/text input with
-control ownership, an AAC-ELD audio path, and the Material 3 screens: device list with grid/list
+control ownership, an AAC-ELD/Opus audio path, and the Material 3 screens: device list with grid/list
 views, add/edit with address testing, the connect/pairing/password flow, a remote session with a
 SurfaceView, touch and trackpad gestures, IME text entry, statistics, and settings. After a
 session is ready, hosts that advertise the launcher feature show a Material 3 launcher built
@@ -40,7 +40,12 @@ out of scope: the client answers a camera request with `captureFailed(off)`. M11
 per-host connection settings to the Edit page — sound, automatic or custom performance, maximum
 frame rate and bitrate, and HDR — with automatic mode lowering quality on a metered network, and
 makes that page reachable both from the Devices menu and, without dropping the stream, from a live
-session's More sheet. A streaming display
+session's More sheet. A later pass closed the remaining client-side gaps: DNS-SD discovery of
+hosts with their pairing window open, authenticated reachability checks on the device list, the
+core's transport log in Settings, path diagnostics in the statistics sheet, Opus decoding when the
+device's decoder accepts it, automatic reconnection with backoff after a dropped connection, and
+passphrase-protected backup/restore of the device identity so pairings survive a reinstall. See
+[docs/release.md](docs/release.md) for what remains unverified. A streaming display
 also continues in a native picture-in-picture window: swiping home animates the picture into a
 PiP window with
 automatic entry, the same Surface keeps decoding, and the Mac's display keeps its resolution until
@@ -104,7 +109,8 @@ security review and the complete **Not tested** matrix.
 
 - PinnaceHost running on a Mac reachable by IP address (default port `5988`).
 - Android 12 (API 31) or later; `arm64-v8a` as the shipping ABI.
-- Direct IP connection only — no built-in VPN, relay, NAT traversal, discovery, or accounts.
+- Direct connections by address, or a host found through its DNS-SD advertisement — no built-in
+  VPN, relay, NAT traversal, or accounts.
 
 ## Building
 
@@ -126,7 +132,8 @@ attaches it to the workflow run. Release builds are unsigned; see
 
 1. Run PinnaceHost v0.1.5 on the Mac, grant Screen Recording (and Audio Recording for sound), and
    open its pairing window.
-2. Add the Mac's IPv4/IPv6 address and port (default `5988`) in the app.
+2. Add the Mac's IPv4/IPv6 address and port (default `5988`) in the app, or use the search action
+   to pick up a host advertising `_pinnace._tcp` with its pairing window open.
 3. Connect and enter the six-digit code; a Mac login password is asked only if the host wants one.
    On Android 17 the system also asks to allow local network access; the connection needs it, and
    after a denial the app offers a shortcut to its settings.
@@ -150,7 +157,8 @@ JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest
 ## Explicitly out of scope (MVP)
 
 - Tailscale, WireGuard, Cloudflare, ICE/STUN/TURN, relays.
-- mDNS/NSD discovery and network scanning.
+- Active network scanning. Discovery only consumes a host's DNS-SD advertisement, which the
+  protocol publishes while its pairing window is open.
 - Accounts, telemetry, ads, or developer-operated services.
 - Camera capture and Conversations. HDR and 4:4:4 are advertised only when the device's decoder
   reports them; neither path has been verified against a host or an HDR display.
