@@ -2174,7 +2174,7 @@ private fun formatBitrate(bitsPerSecond: Long): String = when {
     else -> "$bitsPerSecond bps"
 }
 
-private fun pathLabel(path: PathKind): String = when (path) {
+internal fun pathLabel(path: PathKind): String = when (path) {
     PathKind.DIRECT -> "Direct"
     PathKind.LAN -> "LAN"
     PathKind.PUNCHED -> "Punched"

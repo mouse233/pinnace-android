@@ -13,6 +13,14 @@
     <string name="status_paired">已配对</string>
     <string name="status_not_paired">未配对</string>
     <string name="status_last_seen">上次连接 %1$s</string>
+    <string name="status_unknown">未检查</string>
+    <string name="status_checking">正在检查…</string>
+    <string name="status_online">在线</string>
+    <string name="status_online_via">在线 · %1$s · %2$d 毫秒</string>
+    <string name="status_reachable">%1$d 毫秒，身份未验证</string>
+    <string name="status_offline">离线</string>
+    <string name="status_identity_changed">另一台设备</string>
+    <string name="status_check_failed">检查失败</string>
     <string name="more_actions">更多操作</string>
     <string name="menu_edit">编辑</string>
     <string name="menu_test">测试连接</string>
@@ -43,6 +51,11 @@
     <string name="at_least_one_address">请至少添加一个地址</string>
     <string name="test_reachable">%1$s 在 %2$d 毫秒内响应</string>
     <string name="test_refused">%1$s 拒绝了连接</string>
+    <string name="test_online">已在 %2$d 毫秒内通过 %1$s 验证主机身份。</string>
+    <string name="test_reachable_unpaired">%1$s 在 %2$d 毫秒内响应。配对后才能验证身份。</string>
+    <string name="test_identity_changed">此地址响应的是另一台设备，保存的密钥不匹配。</string>
+    <string name="test_unreachable">主机没有响应。</string>
+    <string name="test_probe_failed">检查失败：%1$s</string>
     <string name="test_timeout">%1$s 没有响应</string>
     <string name="test_failed">无法连接 %1$s：%2$s</string>
     <string name="test_no_address">请先添加地址再测试</string>
