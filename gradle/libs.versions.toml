@@ -18,7 +18,9 @@ concurrentFutures = "1.2.0"
 activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
-navigation3 = "1.2.2"
+# 1.3.0-alpha01 moved NavDisplay onto DeferredAnimatedContent, which fixes the predictive-back
+# handoff (b/430807423); alpha06 is the newest 1.3 build. See ADR 0004.
+navigation3 = "1.3.0-alpha06"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 datastore = "1.3.0"

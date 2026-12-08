@@ -17,8 +17,11 @@ Google navigation and motion model:
 
 ## Decision
 
-1. **Navigation 3 1.2.2** (latest stable, 2026-12-02) owns the back stack through
-   `rememberNavBackStack`. Keys are a `@Serializable sealed interface Route : NavKey`.
+1. **Navigation 3 1.3.0-alpha06** owns the back stack through `rememberNavBackStack`. Keys are a
+   `@Serializable sealed interface Route : NavKey`. The 1.3 line is required for predictive back:
+   1.3.0-alpha01 moved `NavDisplay` onto `DeferredAnimatedContent`, which carries the gesture-phase
+   transform into the commit/cancel animation and fixes the handoff bug (b/430807423). The stable
+   1.2.2 line seeks manually and visibly breaks that handoff when the gesture is released.
 2. The live `ConnectedHost` is **not** a key: it carries a socket and Rust handles and cannot be
    restored. `PinnaceNavigator` keeps it in snapshot state for as long as the Remote entry is
    composed, and drops it in `onDispose`, after the pop transition. A restored Remote key with no
@@ -33,9 +36,11 @@ Google navigation and motion model:
    - moving back uses `HorizontalSharedAxisNavigationTransitions.backwardTransform()`;
    - destinations on the same level use `FadeThroughNavigationTransitions.transform()`;
    - `predictivePopTransitionSpec` is not overridden. Material 3's gesture phase returns a
-     `MutableContentTransform`, which NavDisplay 1.2.2 cannot consume, so NavDisplay keeps its own
-     official default predictive-back transform for gesture progress, cancel and commit
-     (b/561731740);
+     `MutableContentTransform`, and even in Nav3 1.3.0-alpha06 the public predictive-pop spec still
+     takes a `ContentTransform`, so the Material 3 preset still cannot be supplied directly.
+     NavDisplay therefore keeps its own official default predictive-back transform, and
+     `DeferredAnimatedContent` now hands its gesture progress over to the backward transform for
+     cancel and commit;
    - `NavDisplay` runs inside `SharedTransitionLayout`, so shared transitions between scenes are
      available to entry content through `LocalNavAnimatedContentScope`.
 5. `rememberSaveableStateHolderNavEntryDecorator` and
@@ -51,13 +56,20 @@ fade and scale effects, which is exactly what this decision rejects. The Compose
 (2026.12.00) stays in place for the rest of the stack; only material3 is overridden in the version
 catalog. Material 3's own POM requires Compose `1.14.0-alpha02`, so Gradle resolves those
 foundation/ui/animation/runtime artifacts to that compatible version while every other Compose
-artifact keeps its BOM version. Navigation 3 stays on the stable 1.2.2.
+artifact keeps its BOM version.
+
+Navigation 3 is also an alpha, for the same reason: the predictive-back handoff fix exists only in
+the 1.3 line. `navigation3 1.3.0-alpha06` declares Compose animation/runtime `1.14.0-alpha02` and
+`minCompileSdk 37.2`, matching what material3 already pulls in and what this project compiles
+against; lifecycle 2.10.0, activity-compose 1.12.0, navigationevent 1.2.0 and savedstate
+1.6.0-alpha07 are all at or below the versions already resolved here.
 
 ## Consequences
 
 - Dependencies: Compose BOM 2026.12.00, material3 1.6.0-alpha02 (explicit override),
-  navigation3 1.2.2, lifecycle 2.11.1. Compose foundation/ui/animation/runtime resolve to the
-  `1.14.0-alpha02` that material3 requires.
+  navigation3 1.3.0-alpha06 (explicit override), lifecycle 2.11.1. Compose
+  foundation/ui/animation/runtime resolve to the `1.14.0-alpha02` that material3 and navigation3
+  require.
 - No navigation animation code, constants or easing curves exist in this repository. The
   navigation layer chooses a Google preset from entry depth metadata and nothing else.
 - Adding a destination means adding a `Route` subtype, an entry with its depth metadata, and a
