@@ -5,6 +5,13 @@
     <string name="devices_title">设备</string>
     <string name="settings_title">设置</string>
     <string name="add_device">添加设备</string>
+    <string name="nearby_hosts">查找附近主机</string>
+    <string name="nearby_title">附近的主机</string>
+    <string name="nearby_hint">此网络中已打开配对窗口的主机。仍然需要完成配对。</string>
+    <string name="nearby_searching">正在查找此网络中的主机…</string>
+    <string name="nearby_add">添加</string>
+    <string name="nearby_added">已添加 %1$s。打开它即可配对。</string>
+    <string name="nearby_key_hint">广播的密钥只是提示；是否信任主机由六位配对码决定。</string>
     <string name="add_first_device">添加你的 Mac</string>
     <string name="devices_empty_title">还没有设备</string>
     <string name="devices_empty_body">在 Mac 上运行 PinnaceHost，然后添加它的 IP 地址。连接是直连的，不涉及账号或发现服务。</string>
