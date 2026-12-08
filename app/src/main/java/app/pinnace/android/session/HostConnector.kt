@@ -102,6 +102,8 @@ class HostConnector(
                 audioEnabled = profile.audioEnabled,
                 maxBitrate = profile.maxBitrate,
                 maxFps = profile.maxFps,
+                fitsContent = profile.fitsContent,
+                observeOnly = profile.observeOnly,
             )
         } catch (error: Throwable) {
             try {
@@ -152,6 +154,10 @@ class ConnectedHost internal constructor(
     val maxBitrate: Int? = null,
     /** The saved profile's frame-rate ceiling, when the person set one. */
     val maxFps: Int? = null,
+    /** The saved profile's layout preference; `beginSession` seeds `SessionOptions.fitsContent`. */
+    val fitsContent: Boolean = true,
+    /** Start as `SessionRole.OBSERVE` so this phone watches until it sends `takeControl`. */
+    val observeOnly: Boolean = false,
 ) {
     val pathKind: PathKind get() = connection.pathKind()
     val carrier: Carrier get() = connection.carrier()

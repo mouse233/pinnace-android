@@ -11,6 +11,7 @@ import app.pinnace.android.media.VideoDecoder
 import app.pinnace.android.media.VideoPacket
 import app.pinnace.core.ffi.AudioCodec
 import app.pinnace.core.ffi.Blob
+import app.pinnace.core.ffi.CaptureFailure
 import app.pinnace.core.ffi.Channel
 import app.pinnace.core.ffi.ControlRequest
 import app.pinnace.core.ffi.ControlResponse
@@ -60,9 +61,9 @@ sealed interface RemoteSessionState {
 }
 
 /**
- * Runs [beginSession] on an admitted connection and turns the host's video into a Surface. Control
- * ownership starts with this client ([SessionRole.CONTROL]); input, audio and product UI follow in
- * M4 and M5.
+ * Runs [beginSession] on an admitted connection and turns the host's video into a Surface. A
+ * [SessionRole.CONTROL] session asks to operate the Mac; a [SessionRole.OBSERVE] one watches until
+ * it sends `takeControl`.
  *
  * The decoder is fed one validated access unit per picture; nothing is drawn unless a decoded frame
  * actually arrives, so a failed session never shows a placeholder.
@@ -74,6 +75,9 @@ class RemoteSession(
     private val audioEnabled: Boolean = false,
     private val initialMaxBitrate: Long? = null,
     private val maxFps: Long? = null,
+    initialFitsContent: Boolean = true,
+    /** `OBSERVE` watches without operating the Mac until it sends `takeControl`. */
+    private val role: SessionRole = SessionRole.CONTROL,
 ) {
 
     // The viewport the host fits content into. It can change while the session runs, as when the
@@ -113,6 +117,11 @@ class RemoteSession(
             .coerceIn(MIN_MAX_BITRATE_BPS, MAX_MAX_BITRATE_BPS),
     )
     val maxBitrate: StateFlow<Long> = maxBitrateFlow.asStateFlow()
+
+    private val fitsContentFlow = MutableStateFlow(initialFitsContent)
+
+    /** Whether the host lays the Mac's content out for this viewport or keeps its original size. */
+    val fitsContent: StateFlow<Boolean> = fitsContentFlow.asStateFlow()
 
     private val controllerFlow = MutableStateFlow<Controller?>(null)
     val controller: StateFlow<Controller?> = controllerFlow.asStateFlow()
@@ -247,6 +256,20 @@ class RemoteSession(
         maxBitrateFlow.value = value
         if (stateFlow.value !is RemoteSessionState.Streaming) return
         sendControl(ControlRequest.SetMaxBitrate(value))
+    }
+
+    /**
+     * Switches between fitted and original-size layout while the session runs. The host reflows its
+     * content and answers with a fresh keyframe; before `sessionReady` the value only seeds
+     * `SessionOptions.fitsContent`.
+     */
+    fun setFitsContent(fits: Boolean) {
+        if (terminal.get()) return
+        if (fitsContentFlow.value == fits) return
+        fitsContentFlow.value = fits
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
+        sendControl(ControlRequest.SetFitsContent(fits))
+        requestKeyframe(force = true)
     }
 
     /** Mutes or unmutes the host's sound for this session. */
@@ -554,13 +577,16 @@ class RemoteSession(
         val connection = connected.connection
         try {
             stats.reset(arrivalUs())
+            // Advertise 4:4:4 and HDR only when an offered HEVC decoder reports that it can
+            // decode them; the host then decides whether to send them.
+            val support = CodecCapabilities.videoSupport(codecs)
             val options = SessionOptions(
                 display = display,
                 maxBitrate = maxBitrateFlow.value,
-                fullChroma = false,
-                hdr = false,
+                fullChroma = support.fullChroma,
+                hdr = support.hdr,
                 maxFps = maxFps,
-                fitsContent = true,
+                fitsContent = fitsContentFlow.value,
                 videoCodecs = codecs,
                 // PinnaceHost v0.1.5 refuses a session unless AAC-ELD is offered, even while audio
                 // is off. Opus is not listed: this client cannot decode it, and a client must only
@@ -576,7 +602,7 @@ class RemoteSession(
             connection.send(
                 Frame(
                     Channel.CONTROL,
-                    encodeRequest(ControlRequest.BeginSession(options, SessionRole.CONTROL)),
+                    encodeRequest(ControlRequest.BeginSession(options, role)),
                 ),
             )
             while (!terminal.get()) {
@@ -807,6 +833,17 @@ class RemoteSession(
 
             is ControlResponse.UnlockFailed -> unlockFailureFlow.value = response.reason
             is ControlResponse.CloseButton -> closeButtonFlow.value = response.rect
+
+            // This client does not capture its camera. Answer a request for one with
+            // `captureFailed(off)` so the host stops waiting instead of leaving it unanswered.
+            is ControlResponse.CaptureWanted ->
+                if (response.camera != null) {
+                    sendControl(ControlRequest.CaptureFailed(CaptureFailure.OFF))
+                }
+
+            // No camera video is ever sent, so a camera keyframe request needs no answer; the
+            // branch exists so the message is handled rather than dropped as unknown.
+            ControlResponse.RequestCameraKeyframe -> Unit
             else -> Unit
         }
     }
