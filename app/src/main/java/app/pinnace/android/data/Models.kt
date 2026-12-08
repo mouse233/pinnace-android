@@ -30,6 +30,10 @@ data class HostProfile(
     val audioEnabled: Boolean = true,
     val maxBitrate: Int? = null,
     val maxFps: Int? = null,
+    /** Ask the host to lay the Mac's content out for this phone's viewport (`fitsContent`). */
+    val fitsContent: Boolean = true,
+    /** Start sessions as a watcher (`SessionRole.OBSERVE`) until the person takes control. */
+    val observeOnly: Boolean = false,
     val lastSeenEpochMs: Long? = null,
 ) {
     val isPaired: Boolean get() = hostKey != null

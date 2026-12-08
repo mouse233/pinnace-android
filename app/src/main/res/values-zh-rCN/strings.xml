@@ -117,6 +117,15 @@
     <string name="audio_unavailable">声音已关闭：%1$s</string>
     <string name="remote_bitrate">串流画质</string>
     <string name="bitrate_body">在 Wi-Fi 较弱或需要省电时调低上限。Mac 会按新上限重新配置编码器。</string>
+    <string name="remote_fit">布局</string>
+    <string name="fit_to_screen">适配屏幕</string>
+    <string name="original_size">原始尺寸</string>
+    <string name="fit_body">选择让 Mac 按此手机的视口排版窗口，还是保持原始尺寸。</string>
+    <string name="session_section">会话</string>
+    <string name="fit_content">内容适配屏幕</string>
+    <string name="fit_content_body">Mac 会按手机视口重新排版窗口。关闭后保持 Mac 的原始尺寸。</string>
+    <string name="observe_only">默认仅观看</string>
+    <string name="observe_only_body">在接管控制前，指针、键盘、启动软件和解锁均不可用。</string>
 
     <string name="unlock_title">Mac 已锁定</string>
     <string name="unlock_body">在 %2$s 上，%1$s 已锁定。解锁后可继续使用会话。</string>

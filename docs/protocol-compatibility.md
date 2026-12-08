@@ -39,6 +39,9 @@ What the client app owns:
 - Preview, bitrate, unlock and close-control messages (M8): `FetchPreview`/`Blob.Preview`,
   `SetMaxBitrate`, `Unlock`/`ScreenLocked`/`ScreenUnlocked`/`UnlockFailed`, and `CloseButton`
   driving the two-step close control. See section 3b.
+- Display preference, role and codec capability flags (M10): `SetFitsContent` /
+  `SessionOptions.fitsContent`, `SessionRole.OBSERVE`, `fullChroma`/`hdr` from the decoder's
+  reported capabilities, and the `HostFeature.TEXT_INPUT` gate. See section 3c.
 - Input encoding and coordinate mapping; IME/key handling; control ownership UI.
 - Launcher flow (M7 extension): `FetchLauncher`, `OpenApp`/`ShowWindow`, `CloseWindow`,
   `FetchMenuBar`/`FetchMenu`/`PressMenuItem`, `FetchDockMenu`/`PressDockMenuItem`, and
@@ -127,6 +130,21 @@ releases a device-credential prompt cannot reliably authorize an auth-bound key.
 itself is non-exportable and app-bound, the credential files are app-private and excluded from
 backup, and an identity reset deletes them with the saved host keys. All of this is **Not tested**
 against a real host.
+
+### 3c. Display, role and capabilities (M10)
+
+| Message / API | Use |
+| --- | --- |
+| `ControlRequest.SetFitsContent(fits)` / `SessionOptions.fitsContent` | More → Layout offers "Fit to screen" and "Original size"; the choice is sent while the session runs and followed by `requestKeyframe`. The per-host profile supplies the starting value (`HostProfile.fitsContent`) instead of a hard-coded `true`. |
+| `SessionRole.OBSERVE` | A per-host "Watch only by default" setting (`HostProfile.observeOnly`) makes `beginSession` ask for `OBSERVE`. The host keeps this session out of the operating role; `takeControl` moves it in. |
+| `SessionOptions.fullChroma` / `hdr` | `CodecCapabilities` queries the device's HEVC decoders for 4:4:4 color formats/profiles and HDR10/HDR10+ profiles, and each flag is set only when a decoder reports it. H.264-only offers keep both off. Splitting the decision from `MediaCodecList` made it JVM-testable. |
+| `HostFeature.TEXT_INPUT` | The More sheet's Keyboard item (and therefore the IME row) appears only when the host advertises the feature. |
+
+Full camera capture is deliberately out of scope by product decision (2026-12-08). The client
+offers no camera UI; instead it answers `captureWanted` with `CaptureFailed(OFF)` and consumes
+`requestCameraKeyframe` without a reply, since it never sends a camera `video` frame.
+`HostFeature.CAMERA` therefore has nothing to gate. All of the above is **Not tested** against a
+real host or an HDR display.
 
 ## 4. Android integration findings
 
