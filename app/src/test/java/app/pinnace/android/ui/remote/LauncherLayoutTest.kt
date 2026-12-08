@@ -10,13 +10,13 @@ class LauncherLayoutTest {
 
     @Test
     fun `a phone keeps cards large enough to read`() {
-        // 426 dp wide: a third of it would be 145 dp, below the readable floor.
-        assertEquals(148f, launcherCardHeight(426.dp).value, 0.01f)
+        // 426 dp wide: 30% of it would be 128 dp, the readable floor.
+        assertEquals(128f, launcherCardHeight(426.dp).value, 0.01f)
     }
 
     @Test
     fun `a tablet grows the cards with the drawer width`() {
-        assertEquals(220f, launcherCardHeight(900.dp).value, 0.01f)
+        assertEquals(190f, launcherCardHeight(900.dp).value, 0.01f)
     }
 
     @Test
@@ -49,23 +49,28 @@ class LauncherLayoutTest {
     }
 
     @Test
-    fun `the expanded strip fills two rows then adds a column to the right`() {
+    fun `the expanded strip balances the windows across two rows`() {
         val windows = (1L..5L).map { window(id = it, aspect = 1.6f) }
-        val columns = windowColumns(windows, rows = 2)
+        val rows = windowRows(windows, rows = 2)
         assertEquals(
-            listOf(listOf(1L, 2L), listOf(3L, 4L), listOf(5L)),
-            columns.map { column -> column.map { it.id } },
+            listOf(listOf(1L, 2L, 3L), listOf(4L, 5L)),
+            rows.map { row -> row.map { it.id } },
         )
     }
 
     @Test
-    fun `the compact strip keeps one window per column`() {
+    fun `the compact strip is one row`() {
         val windows = (1L..3L).map { window(id = it, aspect = 1.6f) }
-        val columns = windowColumns(windows, rows = 1)
+        val rows = windowRows(windows, rows = 1)
         assertEquals(
-            listOf(listOf(1L), listOf(2L), listOf(3L)),
-            columns.map { column -> column.map { it.id } },
+            listOf(listOf(1L, 2L, 3L)),
+            rows.map { row -> row.map { it.id } },
         )
+    }
+
+    @Test
+    fun `an empty strip has no rows`() {
+        assertTrue(windowRows(emptyList(), rows = 2).isEmpty())
     }
 
     private fun window(id: Long, aspect: Float) = LauncherWindowInfo(
@@ -79,7 +84,7 @@ class LauncherLayoutTest {
     )
 
     private companion object {
-        // 150 dp preview + 40 dp caption + 160 dp chrome + 30 dp handle.
-        const val EXPECTED_COMPACT_HEIGHT = 380f
+        // 150 dp preview + 36 dp caption + 160 dp chrome + 30 dp handle.
+        const val EXPECTED_COMPACT_HEIGHT = 376f
     }
 }

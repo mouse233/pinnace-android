@@ -177,12 +177,12 @@ class LauncherContentTest {
     }
 
     @Test
-    fun windowsFillTwoRowsAndGrowToTheRight() {
+    fun windowsFillTwoRowsWithoutStrictColumns() {
         show(
             LauncherSnapshot(
                 windows = listOf(
                     window(id = 1, title = "One", aspect = 16f / 10f),
-                    window(id = 2, title = "Two", aspect = 16f / 10f),
+                    window(id = 2, title = "Two", aspect = 3f / 4f),
                     window(id = 3, title = "Three", aspect = 16f / 10f),
                 ),
                 dock = emptyList(),
@@ -191,17 +191,22 @@ class LauncherContentTest {
         )
 
         val first = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithTag("window-2").getUnclippedBoundsInRoot()
         val third = compose.onNodeWithTag("window-3").getUnclippedBoundsInRoot()
-        assertTrue(
-            "the third window starts a column to the right, not below",
-            third.left.value >= first.right.value,
-        )
+
+        // The first row is laid left to right with one equal gap between neighbours.
+        assertEquals("the first row shares a top", first.top.value, second.top.value, 0.5f)
+        assertTrue("the second window is to the right", second.left.value > first.right.value)
         assertEquals(
-            "the first cards of both columns share a top",
-            first.top.value,
-            third.top.value,
+            "neighbours in a row keep one gap",
+            8f,
+            second.left.value - first.right.value,
             0.5f,
         )
+
+        // The second row starts at the same left edge; it is not aligned in a column with row 1.
+        assertEquals("the second row starts at the strip's edge", first.left.value, third.left.value, 0.5f)
+        assertTrue("the third window is below the first row", third.top.value > first.bottom.value)
     }
 
     @Test
