@@ -108,7 +108,10 @@ class RemoteSession(
     /** Where the active window's traffic-light cluster is, in fractions of the display. */
     val closeButton: StateFlow<WireRect?> = closeButtonFlow.asStateFlow()
 
-    private val maxBitrateFlow = MutableStateFlow(initialMaxBitrate ?: DEFAULT_MAX_BITRATE_BPS)
+    private val maxBitrateFlow = MutableStateFlow(
+        (initialMaxBitrate ?: DEFAULT_MAX_BITRATE_BPS)
+            .coerceIn(MIN_MAX_BITRATE_BPS, MAX_MAX_BITRATE_BPS),
+    )
     val maxBitrate: StateFlow<Long> = maxBitrateFlow.asStateFlow()
 
     private val controllerFlow = MutableStateFlow<Controller?>(null)
@@ -175,6 +178,11 @@ class RemoteSession(
 
     @Volatile
     private var audioPlayer: AudioPlayer? = null
+
+    // The host's sound can be turned on after the session started, so the player is created when
+    // it is first wanted rather than only before beginSession.
+    @Volatile
+    private var audioWanted: Boolean = audioEnabled
 
     private val renderedFrames = AtomicLong()
     private val receivedKeyframes = AtomicLong()
@@ -244,6 +252,9 @@ class RemoteSession(
     /** Mutes or unmutes the host's sound for this session. */
     fun setAudio(on: Boolean) {
         if (terminal.get()) return
+        audioWanted = on
+        // A session that started muted has no player yet; make one before asking for packets.
+        if (on && stateFlow.value is RemoteSessionState.Streaming) startAudio()
         scope.launch {
             try {
                 connected.connection.send(
@@ -476,7 +487,7 @@ class RemoteSession(
     }
 
     private fun startAudio() {
-        if (!audioEnabled) return
+        if (!audioWanted || audioPlayer != null) return
         val player = AudioPlayer(
             codec = AudioCodec.AAC_ELD,
             listener = object : AudioPlayer.Listener {
@@ -552,8 +563,9 @@ class RemoteSession(
                 fitsContent = true,
                 videoCodecs = codecs,
                 // PinnaceHost v0.1.5 refuses a session unless AAC-ELD is offered, even while audio
-                // is off; the list describes codecs we could take, and `audio` says whether to send.
-                audioCodecs = listOf(AudioCodec.AAC_ELD, AudioCodec.OPUS),
+                // is off. Opus is not listed: this client cannot decode it, and a client must only
+                // advertise codecs it can play.
+                audioCodecs = listOf(AudioCodec.AAC_ELD),
                 audio = audioPlayer != null,
             )
             // Allowed in the admitted phase, so the host can draw a still of its screen while the
@@ -639,6 +651,9 @@ class RemoteSession(
                     audioPlayer?.stop()
                     audioPlayer = null
                     audioUnavailableFlow.value = "The host chose ${response.audioCodec} audio."
+                } else if (audioWanted && audioPlayer == null) {
+                    // The person asked for sound after the session started muted.
+                    startAudio()
                 }
                 connected.connection.enterSession()
                 stateFlow.value = RemoteSessionState.Streaming(

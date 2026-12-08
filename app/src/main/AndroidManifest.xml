@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Normal permission for the ConnectivityManager callback that tells the core the phone's
+         network changed, so it can re-race its paths instead of waiting for recv to fail. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 17 gates connections to LAN addresses; direct host connections need this. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Normal permission for BiometricPrompt/BIOMETRIC_STRONG before releasing a saved

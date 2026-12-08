@@ -12,9 +12,9 @@ wire protocol.
 Milestones **M0** (upstream audit and toolchain) and **M1** (native core) are complete. **M2**
 (direct connection and authentication), the **M3** media pipeline, the **M4** input/audio layer,
 the **M5** product UI, the **M6** release preparation, the **M7** launcher and display
-correctness work, and the **M8** preview, bitrate, unlock and close-control completion are
-implemented but **not yet verified against a real, unmodified PinnaceHost** — no reachable Mac
-was available. The app has host-profile storage, a
+correctness work, the **M8** preview, bitrate, unlock and close-control completion, and the **M9**
+protocol completion are implemented but **not yet verified against a real, unmodified
+PinnaceHost** — no reachable Mac was available. The app has host-profile storage, a
 Keystore-wrapped identity, strict IP parsing, the admission/pairing state machine, a
 `beginSession`/video decoder/receiver-report pipeline, pointer/scroll/magnify/key/text input with
 control ownership, an AAC-ELD audio path, and the Material 3 screens: device list with grid/list
@@ -28,9 +28,13 @@ safe drawing area above the bar, touches on black bars are ignored, and viewport
 `resizeDisplay`. M8 adds the host's remaining client-facing messages: a screen preview fetched
 before the session starts (kept in memory only), a live bitrate cap, a locked-Mac unlock overlay
 with Android biometric/device-credential auth for an optionally saved password, and the
-two-step traffic-light close control. Claims stay at that level until they are true: **no
-authenticated session or remote desktop has been rendered from a real host yet**, and the
-launcher's real-host content, icons, thumbnails and launch results are equally unverified.
+two-step traffic-light close control. M9 closes the five remaining MVP protocol gaps: a
+`ConnectivityManager` callback re-races the connection's paths after a network change, only
+codecs the client can decode are advertised, the profile's bitrate/frame/audio settings seed the
+session, a banner names the device operating the Mac (or says none does) with take-control, and
+the IME row follows the host's focused field and caret. Claims stay at that level until they are
+true: **no authenticated session or remote desktop has been rendered from a real host yet**, and
+the launcher's real-host content, icons, thumbnails and launch results are equally unverified.
 
 Verified on 2026-12-07:
 
@@ -40,9 +44,10 @@ Verified on 2026-12-07:
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
 - Debug APK builds with AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0, Compose BOM 2026.12.00 against
   API 37.1; `lintDebug` passes.
-- Unit tests pass 45/45: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
+- Unit tests pass 53/53: strict IPv4/IPv6 and port parsing, TCP reachability probing, X11
   keysym mapping, AAC-ELD AudioSpecificConfig generation, launcher search/menu-path mapping,
-  aspect-fit viewport math, close-control rectangle mapping, and the memory-only preview cache.
+  aspect-fit viewport math, IME row placement, close-control rectangle mapping, and the
+  memory-only preview cache.
 - Instrumented tests pass 18/18 on an API 37 ARM64 emulator with 16 KB page size: four
   native-core codec/identity smoke tests, four admission tests against a fake host built from the
   upstream passkey functions, five video-packet validation tests, one end-to-end media test that
@@ -62,7 +67,8 @@ Verified on 2026-12-07:
   rendering, or the launcher (`fetchLauncher`, icons/thumbnails, `openApp`/`showWindow`,
   `closeWindow`, menu bar/menu, Dock menu) against a Mac. The launcher also needs PinnaceHost's
   Accessibility permission; without it the host returns a notice and the app shows it. Preview,
-  bitrate, unlock and the two-step close control are likewise untested against a host.
+  bitrate, unlock and the two-step close control are likewise untested against a host, as are the
+  ownership banner, the caret-following IME row and network-change recovery.
 
 See [docs/protocol-compatibility.md](docs/protocol-compatibility.md) for the full evidence and
 open questions, and [docs/release.md](docs/release.md) for the installable artifact, CI scope,

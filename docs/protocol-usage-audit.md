@@ -4,7 +4,7 @@ Audited 2026-12-08 against the pinned PinnaceHost v0.1.5 (`c8f41be`). The protoc
 taken from `native/PinnaceHost/Protocol/v1.md` and the generated
 `core/protocol/src/main/java/app/pinnace/core/ffi/pinnace_ffi.kt`; the Android side counts only
 production code under `app/src/main`. The baseline is `eaafd04` (M7). Section 8 records what M8
-changed.
+changed and section 8b what M9 changed.
 
 This audit complements [protocol-compatibility.md](protocol-compatibility.md), which documents the
 verified upstream pin, the FFI audit and the *Not tested* matrix. This document answers a narrower
@@ -60,13 +60,13 @@ After M8, five responses remain unhandled: `captureWanted`, `requestCameraKeyfra
 ## 3. Responses stored but not consumed
 
 - `textInputFocus` / `textInputMoved` were written to `textInputFlow` but no UI collected them.
-  The IME is a fixed bottom row: it does not follow the host's focused field or its insertion
-  point. Basic text entry (`text`, `leaveTextInput`) works. **Still true after M8.**
+  The IME used to be a fixed bottom row. **Closed by M9:** the row now follows the host's field
+  and caret, and a caret marker is drawn on the picture.
 - `screenLocked` / `screenUnlocked` only maintained `lockedUser` at baseline. M8 adds the
   full-screen unlock overlay and the `unlock` request. **Closed by M8.**
-- `controller` only maps `Controller.You` to control gating. `Controller.Other(name)` and
-  `Controller.Nobody` are not shown, so the UI cannot say who is operating the Mac. **Still
-  true.**
+- `controller` only maps `Controller.You` to control gating. **Closed by M9:** a banner names the
+  device that operates the Mac (`Controller.Other(name)`), or says none does
+  (`Controller.Nobody`), and offers to take control.
 - `HostInfo` fields: `locked` was never read at baseline (M8 reads it as the initial lock
   state); `controller` and `surfaceProviders` are still unread.
 
@@ -81,20 +81,18 @@ After M8, five responses remain unhandled: `captureWanted`, `requestCameraKeyfra
 
 - `fullChroma = false` and `hdr = false` are fixed. HEVC Main10/HDR/4:4:4 are not supported (the
   whitepaper lists them for v0.4).
-- `maxFps` is always `null`; `HostProfile.maxFps` is not wired to `SessionOptions`.
-- **Opus is declared but cannot play.** `audioCodecs` lists `OPUS`, but `AudioPlayer` only starts
-  with AAC-ELD; if the host chose Opus the client would stop the player and report it as
-  unsupported. The client should not advertise a codec it cannot decode.
+- `maxFps` came from `HostProfile.maxFps`, which was dead. **Closed by M9:** it is passed to
+  `SessionOptions` and the session starts with the profile's limit.
+- **Opus was declared but cannot play.** **Closed by M9:** `audioCodecs` now lists only AAC-ELD,
+  the one codec `AudioPlayer` decodes.
 - `SessionRole.OBSERVE` is never used; every session asks for `CONTROL`.
-- `HostFeature` gating was limited to `LAUNCHER`, `MENU_BAR` and `TOUCH_BAR`. M8 adds `UNLOCK`.
-  `TEXT_INPUT`, `AUDIO`, `CAMERA` and `SURFACES` remain ungated. In particular, audio is requested
-  even when the host does not list `AUDIO`, although the protocol asks clients not to request
-  capabilities the host did not advertise.
-- `HostProfile.audioEnabled` is dead: `RemoteScreen` constructs `RemoteSession` with
-  `audioEnabled = true`.
-- `HostProfile.maxBitrate` is dead: it is not passed to `RemoteSession`, which used the 20 Mbit/s
-  default. M8 adds a session-level quality control, but the per-host preference is still not
-  wired.
+- `HostFeature` gating was limited to `LAUNCHER`, `MENU_BAR` and `TOUCH_BAR`. M8 adds `UNLOCK`;
+  M9 adds `AUDIO`, which also hides the sound item in the More sheet. `TEXT_INPUT`, `CAMERA` and
+  `SURFACES` remain ungated.
+- `HostProfile.audioEnabled` was dead. **Closed by M9:** it seeds the sound setting and
+  `SessionOptions.audio`, and turning sound on later starts the player lazily.
+- `HostProfile.maxBitrate` was dead. **Closed by M9:** it seeds `SessionOptions.maxBitrate`
+  (clamped to 0.5–100 Mbit/s) on top of M8's in-session quality control.
 
 ## 6. Transport FFI exposed but unused
 
@@ -104,24 +102,25 @@ MVP.
 - `Listener` (host-side accept), `Connection.admit` (host side).
 - `IceAgent`, `IceServer`, `IceCredentials`, `AnswerOutcome` (ICE/STUN/TURN).
 - `Tailnet`, `TailnetLogin`, `tailnetGenerateMachineKey`, `tailnetLoginWithAuthKey`.
-- `PathGroup.settled/refresh/networkChanged/best/active/keepAddresses`.
+- `PathGroup.settled/refresh/best/active/keepAddresses` (`networkChanged` is used since M9).
 - `Connection.peerIp`, `videoBacklog`, `isSameTailnetUser`.
 - `setLogSink`: the core's logs are not bridged.
 - DNS-SD / `_pinnace._tcp` discovery and `SavedAddress`.
 
-**`PathGroup.networkChanged()` deserves separate attention.** The app has no
-`ConnectivityManager` callback (verified by grep), so a Wi-Fi ↔ cellular switch is never reported
-to the core. The session only notices when `recv` fails and ends. The whitepaper lists network
-recovery in the MVP.
+**`PathGroup.networkChanged()` was not reported.** At baseline the app had no
+`ConnectivityManager` callback, so a Wi-Fi ↔ cellular switch was never reported to the core and
+the session only noticed when `recv` failed. **Closed by M9:** `RemoteScreen` registers a default
+network callback (debounced, skipping its first `onAvailable`) and calls
+`ConnectedHost.networkChanged()`; the live connection stays on its path until another answers.
 
 ## 7. Classification
 
-**MVP gaps (real functionality missing)**
+**MVP gaps (all closed by M9)**
 
-1. `maxBitrate` / `maxFps` settings and per-host `audioEnabled` — M8 makes the bitrate adjustable
-   per session; per-host preferences and `maxFps` are still missing.
+1. `maxBitrate` / `maxFps` settings and per-host `audioEnabled` — M8 made the bitrate adjustable
+   per session; M9 wires the profile's defaults.
 2. Network-change recovery via `networkChanged`.
-3. The Opus declaration (implement decoding or stop advertising it).
+3. The Opus declaration (Opus is no longer advertised).
 4. `Controller.Other` / `Controller.Nobody` status in the UI.
 5. IME positioning from `textInputFocus` / `textInputMoved`.
 
@@ -152,6 +151,33 @@ responses (5 dropped) and 4/4 blobs:
 
 The same PR corrects the README's stale "Touch Bar UI out of scope" entry and adds section 3b to
 [protocol-compatibility.md](protocol-compatibility.md).
+
+## 8b. M9 update (protocol completion)
+
+M9 closes the five MVP gaps without adding protocol surface; the counts stay 27/33 requests,
+33/38 responses (5 dropped) and 4/4 blobs.
+
+- **Network changes** are reported from a default `ConnectivityManager.NetworkCallback`
+  (`ACCESS_NETWORK_STATE`), debounced and ignoring the callback's first `onAvailable`, which
+  describes the network the session is already on. `ConnectedHost.networkChanged()` re-confirms
+  every path while the live connection keeps working.
+- **Audio codecs**: `audioCodecs` lists only AAC-ELD. `HostProfile.audioEnabled` seeds
+  `SessionOptions.audio`, and `HostFeature.AUDIO` must be present for the sound item to appear.
+  A session started muted creates its player when sound is turned on instead of needing a restart.
+- **Per-host limits**: the profile read during admission is carried on `ConnectedHost`
+  (`audioEnabled`, `maxBitrate`, `maxFps`) into `RemoteSession`; the bitrate is clamped to
+  0.5–100 Mbit/s.
+- **Ownership**: `RemoteSession.controller` is collected. While another device operates the Mac,
+  a banner reads `Controller.Other(name)` (or the generic hint when the name is blank); with
+  `Controller.Nobody` it says no device does. Both offer `takeControl`.
+- **Text input**: `textInputFocus` / `textInputMoved` frame and caret place the text row next to
+  the host's field, flipping above it when the keyboard covers the space below, and a caret marker
+  is drawn on the picture. Pure placement logic lives in `ImePlacement.kt` with JVM tests.
+
+Still unused after M9: six requests (`setFitsContent`, `captureFailed`, `fetchSurfaceThreads`,
+`watchSurfaceThread` ×2, `performSurfaceAction`) and five responses (`captureWanted`,
+`requestCameraKeyframe`, `surfaceThreads`, `surfaceUpdate`, `surfaceActionFailed`), plus the
+camera, ICE/tailnet and discovery APIs listed in section 6.
 
 ## 9. Documentation drift at baseline
 

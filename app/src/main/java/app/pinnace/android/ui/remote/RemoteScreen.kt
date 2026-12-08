@@ -1,5 +1,8 @@
 package app.pinnace.android.ui.remote
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -19,13 +22,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,12 +88,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -99,6 +108,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.pinnace.android.R
@@ -119,6 +129,8 @@ import app.pinnace.android.session.TouchBarSliderInfo
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.core.ffi.AudioCodec
 import app.pinnace.core.ffi.Carrier
+import app.pinnace.core.ffi.CgRect
+import app.pinnace.core.ffi.Controller
 import app.pinnace.core.ffi.DisplaySize
 import app.pinnace.core.ffi.HostFeature
 import app.pinnace.core.ffi.MagnifyPhase
@@ -129,6 +141,7 @@ import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.VideoCodec
 import java.util.Locale
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -136,6 +149,9 @@ import kotlinx.coroutines.withContext
 
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
+private const val NETWORK_CHANGE_DEBOUNCE_MS = 1_000L
+private const val IME_ROW_HEIGHT_DP = 72
+private const val IME_ROW_MAX_WIDTH_DP = 420
 
 private val BITRATE_OPTIONS = listOf(
     3_000_000L,
@@ -171,13 +187,21 @@ fun RemoteScreen(
     val container = LocalWindowInfo.current.containerSize
     val initialWidth = container.width.takeIf { it > 0 } ?: metrics.widthPixels
     val initialHeight = container.height.takeIf { it > 0 } ?: metrics.heightPixels
+    // The host advertises whether it can share sound at all; the profile says whether this person
+    // wants it by default.
+    val audioSupported = connected.audioEnabled && HostFeature.AUDIO in connected.host.features
+    // The profile's stream settings are fixed for the life of the connection the host admitted,
+    // so they are read once rather than re-keying the session (and leaking it) on recomposition.
     val session = remember(connected) {
         RemoteSession(
             connected = connected,
             scope = scope,
             // The host's stage is measured in points; the phone measures in pixels.
             display = viewportOf(initialWidth, initialHeight, density.density),
-            audioEnabled = true,
+            audioEnabled = connected.audioEnabled &&
+                HostFeature.AUDIO in connected.host.features,
+            initialMaxBitrate = connected.maxBitrate?.toLong(),
+            maxFps = connected.maxFps?.toLong(),
         )
     }
 
@@ -185,6 +209,8 @@ fun RemoteScreen(
     val quality by session.quality.collectAsState()
     val encodedSize by session.encodedSize.collectAsState()
     val isController by session.isController.collectAsState()
+    val controller by session.controller.collectAsState()
+    val textInput by session.textInput.collectAsState()
     val audioUnavailable by session.audioUnavailable.collectAsState()
     val mode by session.mode.collectAsState()
     val launcher by session.launcher.collectAsState()
@@ -212,7 +238,9 @@ fun RemoteScreen(
 
     var keyboardOpen by remember { mutableStateOf(false) }
     var statsVisible by remember { mutableStateOf(false) }
-    var soundOn by remember { mutableStateOf(true) }
+    var soundOn by remember { mutableStateOf(audioSupported) }
+    // Where the fitted picture sits in the window, so the text row can follow the host's field.
+    var videoBounds by remember { mutableStateOf(Rect.Zero) }
     var draft by remember { mutableStateOf("") }
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -308,6 +336,44 @@ fun RemoteScreen(
             view.keepScreenOn = false
             biometric.cancel()
             session.stop()
+        }
+    }
+
+    // Wi-Fi to cellular leaves the old sockets talking to nothing; the core can confirm its paths
+    // again without waiting for a read to time out. The callback's first answer describes the
+    // network the session already uses, so only later changes count.
+    DisposableEffect(connected) {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        var first = true
+        var lastAt = 0L
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun changed() {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastAt < NETWORK_CHANGE_DEBOUNCE_MS) return
+                lastAt = now
+                connected.networkChanged()
+            }
+
+            override fun onAvailable(network: Network) {
+                if (first) {
+                    first = false
+                    return
+                }
+                changed()
+            }
+
+            override fun onLost(network: Network) = changed()
+        }
+        try {
+            manager?.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {
+            // Without the callback the session still notices a dead path through recv.
+        }
+        onDispose {
+            try {
+                manager?.unregisterNetworkCallback(callback)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -479,10 +545,12 @@ fun RemoteScreen(
                         aspect = aspect,
                     )
                     Box(
-                        modifier = Modifier.size(
-                            width = with(density) { fit.width.toDp() },
-                            height = with(density) { fit.height.toDp() },
-                        ),
+                        modifier = Modifier
+                            .size(
+                                width = with(density) { fit.width.toDp() },
+                                height = with(density) { fit.height.toDp() },
+                            )
+                            .onGloballyPositioned { videoBounds = it.boundsInRoot() },
                     ) {
                         AndroidView(
                             factory = { ctx ->
@@ -704,6 +772,10 @@ fun RemoteScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                        val caret = textInput?.caret
+                        if (keyboardOpen && isController && caret != null) {
+                            CaretIndicator(caret = caret, modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
 
@@ -768,22 +840,63 @@ fun RemoteScreen(
             }
 
             if (keyboardOpen) {
-                ImeRow(
-                    draft = draft,
-                    onDraftChange = { draft = it },
-                    onSend = ::sendDraft,
-                    onClose = ::closeKeyboard,
-                    textField = textField,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .imePadding()
-                        .navigationBarsPadding()
-                        .padding(8.dp),
+                val margin = with(density) { 8.dp.toPx() }
+                // The row follows the host's focused field and the keyboard, instead of sitting at
+                // the bottom of the window where it may cover the field it is typing into.
+                val placement = imeRowPlacement(
+                    frame = textInput?.frame,
+                    caret = textInput?.caret,
+                    videoLeft = videoBounds.left,
+                    videoTop = videoBounds.top,
+                    videoWidth = videoBounds.width,
+                    videoHeight = videoBounds.height,
+                    rootWidth = container.width.toFloat(),
+                    rootHeight = container.height.toFloat(),
+                    imeBottom = WindowInsets.ime.getBottom(density).toFloat(),
+                    rowWidth = with(density) { IME_ROW_MAX_WIDTH_DP.dp.toPx() },
+                    rowHeight = with(density) { IME_ROW_HEIGHT_DP.dp.toPx() },
+                    margin = margin,
+                    safeTop = WindowInsets.safeDrawing.getTop(density).toFloat(),
                 )
+                if (placement != null) {
+                    ImeRow(
+                        draft = draft,
+                        onDraftChange = { draft = it },
+                        onSend = ::sendDraft,
+                        onClose = ::closeKeyboard,
+                        textField = textField,
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    placement.x.roundToInt(),
+                                    placement.y.roundToInt(),
+                                )
+                            }
+                            .width(with(density) { placement.width.toDp() })
+                            .height(with(density) { IME_ROW_HEIGHT_DP.dp }),
+                    )
+                }
             }
         } else if (state is RemoteSessionState.Starting) {
             StartingOverlay(hostName = hostName, preview = preview)
+        }
+
+        // The host tells every session who operates the Mac. Say why taps do nothing, and offer
+        // to take over, rather than leaving the picture silently unresponsive.
+        val watching = controller
+        if (streaming != null && watching != null && watching != Controller.You) {
+            ControlBanner(
+                controller = watching,
+                onTakeControl = session::takeControl,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(
+                        top = if (mode == RemoteMode.LAUNCHER) 72.dp else 8.dp,
+                        start = 12.dp,
+                        end = 12.dp,
+                    ),
+            )
         }
 
         when (val current = state) {
@@ -807,6 +920,7 @@ fun RemoteScreen(
                 active = activeWindow,
                 launcherSupported = launcherSupported,
                 isController = isController,
+                soundSupported = audioSupported,
                 soundOn = soundOn,
                 bitrate = formatBitrate(maxBitrate),
                 onDismiss = { moreOpen = false },
@@ -924,6 +1038,86 @@ fun RemoteScreen(
                     onBiometric = ::startBiometricUnlock,
                     onSubmitPassword = ::submitUnlock,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Marks the host's insertion point on the picture while this phone types, so the person can see
+ * where text will land. The host reports it through `textInputFocus` and `textInputMoved`.
+ */
+@Composable
+private fun CaretIndicator(caret: CgRect, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier = modifier) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        if (width <= 0f || height <= 0f) return@BoxWithConstraints
+        val density = LocalDensity.current
+        val minimum = with(density) { 2.dp.toPx() }
+        val caretWidth = (caret.width.toFloat() * width).coerceAtLeast(minimum)
+        val caretHeight = (caret.height.toFloat() * height).coerceAtLeast(minimum)
+        val left = (caret.x.toFloat() * width)
+            .coerceIn(0f, (width - caretWidth).coerceAtLeast(0f))
+        val top = (caret.y.toFloat() * height)
+            .coerceIn(0f, (height - caretHeight).coerceAtLeast(0f))
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                .size(
+                    width = with(density) { caretWidth.toDp() },
+                    height = with(density) { caretHeight.toDp() },
+                )
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.dp)),
+        )
+    }
+}
+
+/**
+ * Says who operates the Mac when it is not this phone. The host broadcasts the answer to every
+ * session whenever ownership changes, including to sessions that only watch.
+ */
+@Composable
+private fun ControlBanner(
+    controller: Controller,
+    onTakeControl: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val message = when (controller) {
+        is Controller.Other -> if (controller.name.isBlank()) {
+            stringResource(R.string.watching_hint)
+        } else {
+            stringResource(R.string.watching_other, controller.name)
+        }
+
+        Controller.Nobody -> stringResource(R.string.watching_nobody)
+        Controller.You -> return
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.TouchApp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            TextButton(onClick = onTakeControl) {
+                Text(stringResource(R.string.take_control))
             }
         }
     }
@@ -1121,6 +1315,7 @@ private fun MoreSheet(
     active: ActiveWindow?,
     launcherSupported: Boolean,
     isController: Boolean,
+    soundSupported: Boolean,
     soundOn: Boolean,
     bitrate: String,
     onDismiss: () -> Unit,
@@ -1159,15 +1354,17 @@ private fun MoreSheet(
                 label = stringResource(R.string.remote_keyboard),
                 onClick = onKeyboard,
             )
-            MoreItem(
-                icon = if (soundOn) {
-                    Icons.AutoMirrored.Filled.VolumeUp
-                } else {
-                    Icons.AutoMirrored.Filled.VolumeOff
-                },
-                label = stringResource(if (soundOn) R.string.sound_on else R.string.sound_off),
-                onClick = onSound,
-            )
+            if (soundSupported) {
+                MoreItem(
+                    icon = if (soundOn) {
+                        Icons.AutoMirrored.Filled.VolumeUp
+                    } else {
+                        Icons.AutoMirrored.Filled.VolumeOff
+                    },
+                    label = stringResource(if (soundOn) R.string.sound_on else R.string.sound_off),
+                    onClick = onSound,
+                )
+            }
             MoreItem(
                 icon = Icons.Default.Speed,
                 label = stringResource(R.string.remote_bitrate),

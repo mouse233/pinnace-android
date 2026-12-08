@@ -75,11 +75,11 @@ Rules enforced from the start:
 
 - `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the screen's
   density-independent size (dp, which the host's protocol calls points) as the session display
-  (the host fits content into it), a 20 Mbit/s default ceiling, and the
-  device's decoder list. PinnaceHost v0.1.5 only encodes HEVC
-  and refuses a session unless the client also lists AAC-ELD, so both are advertised even while
-  audio is off; a device without an HEVC decoder will get `sessionFailed(unsupportedCodecs)` from
-  a stock host.
+  (the host fits content into it), the profile's bitrate ceiling (20 Mbit/s when unset) and frame
+  limit, and the device's decoder list. PinnaceHost v0.1.5 only encodes HEVC and refuses a
+  session unless AAC-ELD is listed, so HEVC and AAC-ELD alone are advertised; Opus is not
+  advertised because `AudioPlayer` cannot decode it. A device without an HEVC decoder will get
+  `sessionFailed(unsupportedCodecs)` from a stock host.
 - On `sessionReady` it calls `Connection.enterSession()`, reports `Streaming`, and starts the
   four-per-second receiver reports. `Quality`, `Display`, `Controller` and lock state are kept in
   observable flows for the UI.
@@ -101,10 +101,13 @@ Rules enforced from the start:
   unchanged-button pointer move travels as a QUIC datagram or on the control stream.
 - `RemoteSession` sends input only while the host reports `Controller.You`; `takeControl()` sends
   `takeControl` and waits for the host's answer. `controller` and `isController` are observable.
+  When another device operates the Mac, `RemoteScreen` shows a banner naming it from
+  `Controller.Other(name)`, or says nobody operates it for `Controller.Nobody`, with a
+  take-control action.
 - `KeySyms` maps printable Latin-1 characters to themselves and special keys to X11 keysyms.
   Characters outside Latin-1 return null and must go through the text input (`Text`), which the
-  IME uses; `leaveTextInput` is sent when the IME closes. `TextInputFocus`/`TextInputMoved` are
-  exposed for the session UI.
+  IME uses; `leaveTextInput` is sent when the IME closes. `TextInputFocus`/`TextInputMoved` place
+  the text row beside the host's field and draw its caret (see M9 below).
 - `AudioPlayer` decodes AAC-ELD (the only codec PinnaceHost v0.1.5 encodes) through MediaCodec
   with an explicit AudioSpecificConfig, and plays 48 kHz stereo on an `AudioTrack`. An empty
   packet flushes the decoder. If the device cannot create an AAC decoder the session runs without
@@ -220,6 +223,26 @@ an upstream change.
   overlay is only shown while this client is the controller, which is also the only session the
   host sends the rectangle to. `closeControlBounds` is unit-tested for mapping, minimum touch
   size, and clamping.
+
+## Protocol completion (M9)
+
+The five MVP gaps recorded in [protocol-usage-audit.md](protocol-usage-audit.md) §7.
+
+- **Network changes.** `RemoteScreen` registers a default `ConnectivityManager.NetworkCallback`
+  (`ACCESS_NETWORK_STATE`, a normal permission) and calls `ConnectedHost.networkChanged()`, which
+  re-races the path group. Calls are debounced, and the callback's first `onAvailable` is ignored
+  because it describes the network the session already uses.
+- **Audio.** Only AAC-ELD is advertised. `HostProfile.audioEnabled` seeds
+  `SessionOptions.audio`, and `HostFeature.AUDIO` gates both `beginSession`'s audio request and
+  the More sheet's sound item. The `AudioPlayer` is created on demand, so turning sound on in a
+  session that started muted does not need a reconnect.
+- **Per-host limits.** `HostConnector` carries the profile's `audioEnabled`, `maxBitrate` and
+  `maxFps` on `ConnectedHost`; `RemoteScreen` seeds the session from them, and the bitrate is
+  clamped to 0.5–100 Mbit/s.
+- **IME positioning.** `imeRowPlacement` maps the host's normalized field and caret into the
+  window and chooses below/above the field, clamped to the keyboard and the safe area;
+  `CaretIndicator` draws the insertion point on the picture. The pure logic is covered by
+  `ImePlacementTest` (8 tests).
 
 ## Planned module split
 
