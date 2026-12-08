@@ -1,0 +1,29 @@
+package app.pinnace.android.ui.navigation
+
+import androidx.navigation3.runtime.NavKey
+import kotlinx.serialization.Serializable
+
+/**
+ * Every destination in the app.
+ *
+ * Keys are serializable so Navigation 3 can restore the back stack after process death. The
+ * [Remote] key only names the host; the live [app.pinnace.android.session.ConnectedHost] cannot be
+ * serialized and is owned by [PinnaceNavigator] instead.
+ */
+@Serializable
+sealed interface Route : NavKey {
+    @Serializable
+    data object Devices : Route
+
+    @Serializable
+    data object Settings : Route
+
+    @Serializable
+    data class EditHost(val profileId: String? = null) : Route
+
+    @Serializable
+    data class Connect(val profileId: String) : Route
+
+    @Serializable
+    data class Remote(val profileId: String) : Route
+}

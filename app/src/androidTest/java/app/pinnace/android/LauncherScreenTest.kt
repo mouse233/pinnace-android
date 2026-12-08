@@ -32,9 +32,7 @@ class LauncherScreenTest {
         compose.setContent {
             PinnaceTheme {
                 LauncherScreen(
-                    hostName = "Test Mac",
                     isController = true,
-                    controller = null,
                     snapshot = snapshot,
                     icons = emptyMap(),
                     thumbnails = emptyMap(),
