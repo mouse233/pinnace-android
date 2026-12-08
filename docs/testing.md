@@ -74,9 +74,13 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
 - `LauncherTest` covers launcher search (localized name, English `fileName`, window titles) and
   index paths for nested menus including separators. `VideoFitTest` covers aspect-fit and
   letterbox math, including missing or invalid aspect ratios.
-- `LauncherScreenTest` renders `LauncherScreen` with a synthetic snapshot on the device and
-  asserts the window/Dock/all-apps sections and that search filters the app grid. It proves
-  layout and semantics only; it does not decode host icons/thumbnails or send launcher messages.
+- `LauncherContentTest` renders the launcher with a synthetic snapshot on the device: it asserts
+  the window/Dock/all-apps sections, that search filters the app grid, that each window card
+  keeps its own aspect ratio at a shared row height, and that the drawer opens compact, expands
+  to the app library on a swipe up and steps back down and closes on swipes down. It proves
+  layout, gesture wiring and semantics only; it does not decode host icons/thumbnails or send
+  launcher messages. `LauncherLayoutTest` covers the card-size and compact-height math, and
+  `TwoFingerIntentTrackerTest` covers the pan/pinch classification.
 - `AppUiSmokeTest` launches the real `MainActivity` and asserts the device list, add-device and
   settings screens. It needs no host and does not depend on saved profiles.
 - The product UI was exercised on the emulator by hand: empty devices, add/edit a host, saved
@@ -85,8 +89,9 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
   reached with a fake `ConnectedHost`, never with a host that streams video.
 - The launcher has not been reached through a real session. Its snapshot, window/aspect cards,
   Dock row, app grid, search, notice/problem cards and action sheets were rendered from synthetic
-  data in `LauncherScreenTest`; the remote bottom bar was checked by compiling the real
-  `RemoteScreen` but was not rendered without a host.
+  data in `LauncherContentTest`, and its drawer stages and gestures in the same file; the remote
+  bottom bar was checked by compiling the real `RemoteScreen` but was not rendered without a
+  host.
   Real `LauncherContents`, `.icns`/PNG icon blobs, JPEG thumbnails, `OpenApp`/`ShowWindow`
   results, menu fetching and display resizing are **Not tested**.
 - No real PinnaceHost session has been established from Android yet. Until that happens,

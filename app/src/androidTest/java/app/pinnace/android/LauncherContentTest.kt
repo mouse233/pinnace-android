@@ -1,0 +1,246 @@
+package app.pinnace.android
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.pinnace.android.session.LauncherAppInfo
+import app.pinnace.android.session.LauncherDockInfo
+import app.pinnace.android.session.LauncherSnapshot
+import app.pinnace.android.session.LauncherWindowInfo
+import app.pinnace.android.ui.remote.LauncherContent
+import app.pinnace.android.ui.remote.LauncherDrawer
+import app.pinnace.android.ui.remote.LauncherStage
+import app.pinnace.android.ui.theme.PinnaceTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The launcher is drawn from a snapshot, so its sections, search and window shapes can be
+ * exercised without a host. The real host's blobs and messages are covered by the session tests
+ * and manual checks.
+ */
+@RunWith(AndroidJUnit4::class)
+class LauncherContentTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun show(
+        snapshot: LauncherSnapshot,
+        stage: LauncherStage = LauncherStage.Expanded,
+    ) {
+        compose.setContent {
+            PinnaceTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    var query by remember { mutableStateOf("") }
+                    LauncherContent(
+                        stage = stage,
+                        cardHeight = 150.dp,
+                        query = query,
+                        onQueryChange = { query = it },
+                        hostName = "Test Mac",
+                        isController = true,
+                        snapshot = snapshot,
+                        icons = emptyMap(),
+                        thumbnails = emptyMap(),
+                        problem = null,
+                        isBusy = false,
+                        onOpenApp = {},
+                        onShowWindow = {},
+                        onWindowLongPress = {},
+                        onAppLongPress = {},
+                        onRetry = {},
+                        onTakeControl = {},
+                        onStats = {},
+                        onDisconnect = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun windowsAndDockSectionsRender() {
+        show(
+            LauncherSnapshot(
+                windows = listOf(
+                    LauncherWindowInfo(
+                        id = 1,
+                        pid = 10,
+                        title = "Notes — Test",
+                        appName = "Notes",
+                        appPath = "/Applications/Notes.app",
+                        width = 800.0,
+                        height = 600.0,
+                    ),
+                ),
+                dock = listOf(
+                    LauncherDockInfo("/Applications/Notes.app", "Notes", true, null),
+                ),
+                apps = emptyList(),
+            ),
+        )
+
+        compose.onNodeWithText("Windows").assertIsDisplayed()
+        compose.onNodeWithText("Dock").assertIsDisplayed()
+        compose.onNodeWithText("Notes — Test").assertIsDisplayed()
+    }
+
+    @Test
+    fun searchFiltersTheAppGrid() {
+        show(
+            LauncherSnapshot(
+                windows = emptyList(),
+                dock = emptyList(),
+                apps = listOf(
+                    LauncherAppInfo("/Applications/Notes.app", "Notes", "notes"),
+                    LauncherAppInfo("/Applications/Mail.app", "Mail", "mail"),
+                ),
+            ),
+        )
+
+        compose.onNodeWithText("All apps").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("notes")
+
+        compose.onNodeWithText("Notes").assertIsDisplayed()
+        compose.onAllNodesWithText("Mail").assertCountEquals(0)
+    }
+
+    @Test
+    fun compactStageShowsWindowsAndDockWithoutTheAppLibrary() {
+        show(
+            LauncherSnapshot(
+                windows = listOf(window(id = 1, title = "Terminal", aspect = 16f / 10f)),
+                dock = listOf(
+                    LauncherDockInfo("/Applications/Notes.app", "Notes", false, null),
+                ),
+                apps = listOf(LauncherAppInfo("/Applications/Mail.app", "Mail", "mail")),
+            ),
+            stage = LauncherStage.Compact,
+        )
+
+        compose.onNodeWithText("Windows").assertIsDisplayed()
+        compose.onNodeWithText("Dock").assertIsDisplayed()
+        compose.onNodeWithText("All apps").assertDoesNotExist()
+        compose.onNodeWithText("Search apps and windows").assertDoesNotExist()
+    }
+
+    @Test
+    fun windowCardsKeepEachWindowsShape() {
+        show(
+            LauncherSnapshot(
+                windows = listOf(
+                    window(id = 1, title = "Wide", aspect = 16f / 10f),
+                    window(id = 2, title = "Tall", aspect = 3f / 4f),
+                ),
+                dock = emptyList(),
+                apps = emptyList(),
+            ),
+        )
+
+        val wide = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()
+        val tall = compose.onNodeWithTag("window-2").getUnclippedBoundsInRoot()
+        assertEquals(wide.height.value, tall.height.value, 0.5f)
+        assertTrue(
+            "a 16:10 window must be wider than a 3:4 one at the same height",
+            wide.width.value > tall.width.value,
+        )
+    }
+
+    @Test
+    fun drawerOpensCompactAndExpandsToTheAppLibrary() {
+        var dismissed = false
+        compose.setContent {
+            PinnaceTheme {
+                var open by remember { mutableStateOf(true) }
+                LauncherDrawer(
+                    open = open,
+                    hostName = "Test Mac",
+                    isController = true,
+                    snapshot = LauncherSnapshot(
+                        windows = listOf(window(id = 1, title = "Terminal", aspect = 1.6f)),
+                        dock = listOf(
+                            LauncherDockInfo("/Applications/Terminal.app", "Terminal", true, null),
+                        ),
+                        apps = listOf(LauncherAppInfo("/Applications/Mail.app", "Mail", "mail")),
+                    ),
+                    icons = emptyMap(),
+                    thumbnails = emptyMap(),
+                    problem = null,
+                    isBusy = false,
+                    dockMenu = null,
+                    onOpenApp = { _, _ -> },
+                    onShowWindow = {},
+                    onCloseWindow = {},
+                    onFetchDockMenu = {},
+                    onPressDockMenuItem = { _, _ -> },
+                    onDismissDockMenu = {},
+                    onRetry = {},
+                    onTakeControl = {},
+                    onStats = {},
+                    onDisconnect = {},
+                    onDismiss = {
+                        open = false
+                        dismissed = true
+                    },
+                )
+            }
+        }
+
+        // It opens at the compact stage: one row of windows and the Dock, no app library.
+        compose.onNodeWithText("Windows").assertIsDisplayed()
+        compose.onNodeWithText("Dock").assertIsDisplayed()
+        compose.onNodeWithText("All apps").assertDoesNotExist()
+
+        // Dragging up expands it to two rows, search and every app.
+        compose.onRoot().performTouchInput { swipeUp() }
+        compose.onNodeWithText("All apps").assertIsDisplayed()
+        compose.onNodeWithText("Search apps and windows").assertIsDisplayed()
+
+        // Dragging down walks back: expanded → compact → closed. The first drag starts on the
+        // window strip, above the app grid, which would otherwise scroll instead.
+        compose.onRoot().performTouchInput {
+            swipeDown(startY = height * 0.10f, endY = height * 0.55f)
+        }
+        compose.onNodeWithText("All apps").assertDoesNotExist()
+        compose.onRoot().performTouchInput {
+            swipeDown(startY = height * 0.68f, endY = height * 0.96f)
+        }
+        compose.onNodeWithText("Windows").assertDoesNotExist()
+        assertTrue(dismissed)
+    }
+
+    private fun window(id: Long, title: String, aspect: Float) = LauncherWindowInfo(
+        id = id,
+        pid = id.toInt(),
+        title = title,
+        appName = title,
+        appPath = null,
+        width = aspect * 1000.0,
+        height = 1000.0,
+    )
+}
