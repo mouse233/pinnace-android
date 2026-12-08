@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.view.Surface
 import app.pinnace.android.input.InputSender
 import app.pinnace.android.input.KeySyms
+import app.pinnace.android.media.AudioCodecs
 import app.pinnace.android.media.AudioPlayer
 import app.pinnace.android.media.CodecCapabilities
 import app.pinnace.android.media.ReceiverStats
@@ -39,6 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface RemoteSessionState {
     data object Starting : RemoteSessionState
@@ -202,6 +205,14 @@ class RemoteSession(
     // it is first wanted rather than only before beginSession.
     @Volatile
     private var audioWanted: Boolean = audioEnabled
+
+    /** The audio codecs this device can decode; offered in beginSession. */
+    @Volatile
+    private var supportedAudioCodecs: List<AudioCodec> = emptyList()
+
+    /** The codec the host chose in `sessionReady`; nil until then. */
+    @Volatile
+    private var chosenAudioCodec: AudioCodec? = null
 
     private val renderedFrames = AtomicLong()
     private val receivedKeyframes = AtomicLong()
@@ -517,7 +528,8 @@ class RemoteSession(
             terminal.set(true)
             return
         }
-        startAudio()
+        // The player waits for `sessionReady`, because the host chooses the codec from the list
+        // this device can actually decode.
         pumpJob = scope.launch { pump(codecs) }
     }
 
@@ -531,10 +543,15 @@ class RemoteSession(
         start()
     }
 
-    private fun startAudio() {
+    private fun startAudio(codec: AudioCodec? = chosenAudioCodec) {
         if (!audioWanted || audioPlayer != null) return
+        if (codec == null) return
+        if (codec !in supportedAudioCodecs) {
+            audioUnavailableFlow.value = "This device has no ${codecName(codec)} decoder."
+            return
+        }
         val player = AudioPlayer(
-            codec = AudioCodec.AAC_ELD,
+            codec = codec,
             listener = object : AudioPlayer.Listener {
                 override fun onAudioFailed(detail: String) {
                     audioUnavailableFlow.value = detail
@@ -542,11 +559,16 @@ class RemoteSession(
             },
         )
         if (!player.canStart()) {
-            audioUnavailableFlow.value = "This device has no AAC-ELD decoder."
+            audioUnavailableFlow.value = "This device has no ${codecName(codec)} decoder."
             return
         }
         audioPlayer = player
         player.start()
+    }
+
+    private fun codecName(codec: AudioCodec): String = when (codec) {
+        AudioCodec.AAC_ELD -> "AAC-ELD"
+        AudioCodec.OPUS -> "Opus"
     }
 
     /**
@@ -602,6 +624,8 @@ class RemoteSession(
             // Advertise 4:4:4 and HDR only when an offered HEVC decoder reports that it can
             // decode them; the host then decides whether to send them.
             val support = CodecCapabilities.videoSupport(codecs)
+            val audioCodecs = withContext(Dispatchers.IO) { AudioCodecs.available() }
+            supportedAudioCodecs = audioCodecs
             val options = SessionOptions(
                 display = display,
                 maxBitrate = maxBitrateFlow.value,
@@ -610,11 +634,11 @@ class RemoteSession(
                 maxFps = maxFps,
                 fitsContent = fitsContentFlow.value,
                 videoCodecs = codecs,
-                // PinnaceHost v0.1.5 refuses a session unless AAC-ELD is offered, even while audio
-                // is off. Opus is not listed: this client cannot decode it, and a client must only
-                // advertise codecs it can play.
-                audioCodecs = listOf(AudioCodec.AAC_ELD),
-                audio = audioPlayer != null,
+                // Only codecs this device can play. PinnaceHost v0.1.5 refuses a session unless
+                // AAC-ELD is offered, so it stays first when available; Opus follows when the
+                // platform decoder accepts it too.
+                audioCodecs = audioCodecs,
+                audio = audioWanted && audioCodecs.isNotEmpty(),
             )
             // Allowed in the admitted phase, so the host can draw a still of its screen while the
             // session starts. The blob is cached only in memory.
@@ -695,13 +719,15 @@ class RemoteSession(
                 // from its answer, not from our own preference.
                 chosenCodec = response.videoCodec
                 surface?.let { startDecoder(response.videoCodec, it) }
-                if (response.audioCodec != AudioCodec.AAC_ELD) {
+                chosenAudioCodec = response.audioCodec
+                if (response.audioCodec !in supportedAudioCodecs) {
                     audioPlayer?.stop()
                     audioPlayer = null
-                    audioUnavailableFlow.value = "The host chose ${response.audioCodec} audio."
-                } else if (audioWanted && audioPlayer == null) {
-                    // The person asked for sound after the session started muted.
-                    startAudio()
+                    audioUnavailableFlow.value =
+                        "The host chose ${codecName(response.audioCodec)} audio, which this device cannot decode."
+                } else if (audioWanted) {
+                    // The host chose a codec this device offered, so the player can be made now.
+                    startAudio(response.audioCodec)
                 }
                 connected.connection.enterSession()
                 stateFlow.value = RemoteSessionState.Streaming(
