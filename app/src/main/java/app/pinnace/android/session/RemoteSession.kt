@@ -26,7 +26,9 @@ import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.TextInputState
+import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.VideoCodec
+import app.pinnace.core.ffi.WireRect
 import app.pinnace.core.ffi.decodeBlob
 import app.pinnace.core.ffi.decodeResponse
 import app.pinnace.core.ffi.encodeReceiverReport
@@ -70,7 +72,7 @@ class RemoteSession(
     private val scope: CoroutineScope,
     display: DisplaySize,
     private val audioEnabled: Boolean = false,
-    private val maxBitrate: Long? = null,
+    private val initialMaxBitrate: Long? = null,
     private val maxFps: Long? = null,
 ) {
 
@@ -88,8 +90,26 @@ class RemoteSession(
     private val encodedSizeFlow = MutableStateFlow<DisplaySize?>(null)
     val encodedSize: StateFlow<DisplaySize?> = encodedSizeFlow.asStateFlow()
 
-    private val lockedUserFlow = MutableStateFlow<MacUser?>(null)
+    // `hello` already says whether the screen is locked; later changes come as `screenLocked` and
+    // `screenUnlocked` once the session is ready.
+    private val lockedUserFlow = MutableStateFlow<MacUser?>(connected.host.locked)
     val lockedUser: StateFlow<MacUser?> = lockedUserFlow.asStateFlow()
+
+    private val unlockFailureFlow = MutableStateFlow<UnlockFailure?>(null)
+    val unlockFailure: StateFlow<UnlockFailure?> = unlockFailureFlow.asStateFlow()
+
+    private val previewFlow = MutableStateFlow<ByteArray?>(null)
+
+    /** The host's screen as a JPEG from `fetchPreview`, kept only in memory. */
+    val preview: StateFlow<ByteArray?> = previewFlow.asStateFlow()
+
+    private val closeButtonFlow = MutableStateFlow<WireRect?>(null)
+
+    /** Where the active window's traffic-light cluster is, in fractions of the display. */
+    val closeButton: StateFlow<WireRect?> = closeButtonFlow.asStateFlow()
+
+    private val maxBitrateFlow = MutableStateFlow(initialMaxBitrate ?: DEFAULT_MAX_BITRATE_BPS)
+    val maxBitrate: StateFlow<Long> = maxBitrateFlow.asStateFlow()
 
     private val controllerFlow = MutableStateFlow<Controller?>(null)
     val controller: StateFlow<Controller?> = controllerFlow.asStateFlow()
@@ -196,6 +216,31 @@ class RemoteSession(
     fun text(text: String) = input.text(text)
     fun leaveTextInput() = input.leaveTextInput()
 
+    /**
+     * Unlocks the Mac's lock screen with its login password. The host checks it as its login window
+     * would and answers `screenUnlocked` or `unlockFailed`; only valid once the session is ready.
+     */
+    fun unlock(password: String) {
+        if (terminal.get() || password.isEmpty()) return
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
+        unlockFailureFlow.value = null
+        sendControl(ControlRequest.Unlock(password))
+    }
+
+    fun clearUnlockFailure() {
+        unlockFailureFlow.value = null
+    }
+
+    /** Changes the host's bitrate cap while the session runs; no effect before `sessionReady`. */
+    fun setMaxBitrate(bitsPerSecond: Long) {
+        if (terminal.get()) return
+        val value = bitsPerSecond.coerceIn(MIN_MAX_BITRATE_BPS, MAX_MAX_BITRATE_BPS)
+        if (maxBitrateFlow.value == value) return
+        maxBitrateFlow.value = value
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
+        sendControl(ControlRequest.SetMaxBitrate(value))
+    }
+
     /** Mutes or unmutes the host's sound for this session. */
     fun setAudio(on: Boolean) {
         if (terminal.get()) return
@@ -248,6 +293,7 @@ class RemoteSession(
         menuFlow.value = null
         touchBarFlow.value = null
         touchBarFailedFlow.value = false
+        closeButtonFlow.value = null
         modeFlow.value = RemoteMode.LAUNCHER
         fetchLauncher()
     }
@@ -276,8 +322,17 @@ class RemoteSession(
     /** Closes the window on the session display, as its close button would. */
     fun closeActiveWindow() {
         if (!canLaunch()) return
-        val active = activeWindowFlow.value ?: return
-        sendControl(ControlRequest.CloseWindow(active.windowId?.toUInt()))
+        sendControl(ControlRequest.CloseWindow(activeWindowFlow.value?.windowId?.toUInt()))
+    }
+
+    /**
+     * Closes the active window from the close control drawn over the traffic lights. The host only
+     * sends `closeButton` to the operating session, and an absent id means "the active window on
+     * the display", which also covers a window that was already on the stage when we connected.
+     */
+    fun closeWindowFromButton() {
+        if (terminal.get() || !isControllerFlow.value) return
+        sendControl(ControlRequest.CloseWindow(activeWindowFlow.value?.windowId?.toUInt()))
     }
 
     fun closeWindow(window: LauncherWindowInfo) {
@@ -490,7 +545,7 @@ class RemoteSession(
             stats.reset(arrivalUs())
             val options = SessionOptions(
                 display = display,
-                maxBitrate = maxBitrate ?: DEFAULT_MAX_BITRATE_BPS,
+                maxBitrate = maxBitrateFlow.value,
                 fullChroma = false,
                 hdr = false,
                 maxFps = maxFps,
@@ -500,6 +555,11 @@ class RemoteSession(
                 // is off; the list describes codecs we could take, and `audio` says whether to send.
                 audioCodecs = listOf(AudioCodec.AAC_ELD, AudioCodec.OPUS),
                 audio = audioPlayer != null,
+            )
+            // Allowed in the admitted phase, so the host can draw a still of its screen while the
+            // session starts. The blob is cached only in memory.
+            connection.send(
+                Frame(Channel.CONTROL, encodeRequest(ControlRequest.FetchPreview)),
             )
             connection.send(
                 Frame(
@@ -562,7 +622,8 @@ class RemoteSession(
             is Blob.TouchBarPreview ->
                 touchBarPreviewsFlow.update { it + (blob.title to blob.jpeg) }
 
-            is Blob.Preview -> Unit
+            // An empty preview means the host could not capture its screen; keep no stale picture.
+            is Blob.Preview -> if (blob.jpeg.isNotEmpty()) previewFlow.value = blob.jpeg
             null -> Unit
         }
     }
@@ -668,6 +729,7 @@ class RemoteSession(
                 menuBarFlow.value = null
                 menuFlow.value = null
                 touchBarFlow.value = null
+                closeButtonFlow.value = null
                 modeFlow.value = RemoteMode.LAUNCHER
                 fetchLauncher()
             }
@@ -718,8 +780,18 @@ class RemoteSession(
 
             is ControlResponse.TextInputFocus -> textInputFlow.value = response.state
             is ControlResponse.TextInputMoved -> textInputFlow.value = response.state
-            is ControlResponse.ScreenLocked -> lockedUserFlow.value = response.user
-            ControlResponse.ScreenUnlocked -> lockedUserFlow.value = null
+            is ControlResponse.ScreenLocked -> {
+                lockedUserFlow.value = response.user
+                unlockFailureFlow.value = null
+            }
+
+            ControlResponse.ScreenUnlocked -> {
+                lockedUserFlow.value = null
+                unlockFailureFlow.value = null
+            }
+
+            is ControlResponse.UnlockFailed -> unlockFailureFlow.value = response.reason
+            is ControlResponse.CloseButton -> closeButtonFlow.value = response.rect
             else -> Unit
         }
     }
@@ -810,6 +882,8 @@ class RemoteSession(
 
     private companion object {
         const val DEFAULT_MAX_BITRATE_BPS = 20_000_000L
+        const val MIN_MAX_BITRATE_BPS = 500_000L
+        const val MAX_MAX_BITRATE_BPS = 100_000_000L
         const val REPORT_INTERVAL_MS = 250L
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3

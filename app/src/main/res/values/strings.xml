@@ -64,6 +64,8 @@
     <string name="connect_password_label">Mac password</string>
     <string name="password_for">Enter the login password for %1$s on %2$s.</string>
     <string name="password_rejected">That password was not accepted.</string>
+    <string name="save_password_for_unlock">Save password for biometric unlock</string>
+    <string name="save_password_hint">Stored encrypted on this phone, so a locked Mac can be unlocked with your fingerprint or screen lock.</string>
     <string name="connect">Connect</string>
     <string name="cancelled">Cancelled</string>
     <string name="failure_no_addresses">This device has no address. Add one first.</string>
@@ -111,6 +113,20 @@
     <string name="send">Send</string>
     <string name="close_keyboard">Close keyboard</string>
     <string name="audio_unavailable">Sound is off: %1$s</string>
+    <string name="remote_bitrate">Stream quality</string>
+    <string name="bitrate_body">Lower the cap on weak Wi-Fi or to save battery. The Mac reconfigures its encoder for the new limit.</string>
+
+    <string name="unlock_title">Mac is locked</string>
+    <string name="unlock_body">%1$s on %2$s is locked. Unlock it to keep using the session.</string>
+    <string name="unlock_password_label">Mac password</string>
+    <string name="unlock_button">Unlock</string>
+    <string name="unlock_with_biometrics">Unlock with biometrics</string>
+    <string name="unlock_saved_hint">The saved Mac password is released only after you confirm it’s you.</string>
+    <string name="unlock_enter_password">Enter the password instead</string>
+    <string name="unlock_wrong_password">The Mac did not accept that password.</string>
+    <string name="unlock_too_many">Too many attempts. Wait a moment before trying again.</string>
+    <string name="unlock_unavailable">This host does not allow remote unlock.</string>
+    <string name="unlock_saved_unreadable">The saved password could not be read. Enter it again.</string>
 
     <string name="launcher_windows">Windows</string>
     <string name="launcher_dock">Dock</string>

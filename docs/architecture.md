@@ -64,7 +64,8 @@ Rules enforced from the start:
   prompt without re-sending `requestCode`; `tooSoon` is retried after the protocol's one-second
   pause.
 - A missing password is only asked for when the host sends `passwordRequired`; a rejected password
-  is re-prompted on the same connection. Passwords and codes are never logged or persisted.
+  is re-prompted on the same connection. Neither is ever logged. A Mac login password is persisted
+  only with an explicit opt-in at that prompt (see M8); pairing codes are never persisted.
 - The host key is written to the profile only after a proven pairing. A different key where a
   pinned key was expected is a `HostIdentityMismatch`, never a silent re-pair.
 - `ConnectionDiagnostics.probeTcp` only proves that something accepts the host's TCP port. It is
@@ -189,6 +190,36 @@ messages and blobs; no wire message, host change or permission bypass was added.
 - The host's launcher is permission-sensitive: without Accessibility it may return a
   `notice`, which the UI renders with the exact System Settings path; without Screen Recording it
   omits thumbnails. None of this was exercised against a Mac.
+
+## Preview, bitrate, unlock and close control (M8)
+
+These complete the remaining messages the pinned host exposes on the client path; none required
+an upstream change.
+
+- **Preview.** `RemoteSession` sends `FetchPreview` in the admitted phase, just before
+  `beginSession`, and handles `Blob.Preview` in `onBlob`. `AppContainer.previews` holds the last
+  JPEG per profile in memory only; `StartingOverlay` draws it behind a scrim and `DevicesScreen`
+  uses it on host cards. The whitepaper forbids silently persisting a Mac screen, so nothing is
+  written to disk and an empty capture never replaces an earlier picture.
+- **Bitrate.** More → Stream quality sends `SetMaxBitrate` while streaming and seeds
+  `SessionOptions.maxBitrate` for the next session. `RemoteSession` clamps the value to
+  0.5–100 Mbit/s; the host reconfigures its encoder.
+- **Unlock.** `HostInfo.locked` and `ScreenLocked`/`ScreenUnlocked` drive a full-screen
+  `UnlockOverlay`; `UnlockFailed` distinguishes a wrong password from too many attempts.
+  `ControlRequest.Unlock` is only sent once the session is streaming. With explicit opt-in at
+  admission, `CredentialStore` keeps the proven Mac password encrypted with an AES-GCM key in
+  Android Keystore (`files/credentials`, app-private, no backup). Tapping the unlock button shows
+  the platform `BiometricPrompt` (`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`); only a successful
+  prompt releases the password. This is an app-level gate: a device-credential prompt cannot
+  reliably authorize an auth-bound cipher, so the key is not auth-bound. A saved password the
+  host rejects is deleted; a profile deletion and an identity reset delete saved passwords too.
+- **Close control.** `ControlResponse.CloseButton` carries the active window's traffic-light
+  cluster in display fractions. `CloseButtonOverlay` blocks that area (so it never becomes
+  pointer input), and tapping it draws a larger client-side close button; a second tap sends
+  `CloseWindow` with the known window id or nil for "the active window on the display". The
+  overlay is only shown while this client is the controller, which is also the only session the
+  host sends the rectangle to. `closeControlBounds` is unit-tested for mapping, minimum touch
+  size, and clamping.
 
 ## Planned module split
 
