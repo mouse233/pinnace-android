@@ -35,7 +35,7 @@ jobs:
           fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install \
-            "platforms;android-37.1" \
+            "platforms;android-37.2" \
             "build-tools;36.0.0" \
             "ndk;30.0.16248370"
 
