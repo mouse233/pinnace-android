@@ -32,7 +32,6 @@ import app.pinnace.android.ui.remote.LauncherContent
 import app.pinnace.android.ui.remote.LauncherDrawer
 import app.pinnace.android.ui.remote.LauncherStage
 import app.pinnace.android.ui.theme.PinnaceTheme
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -164,10 +163,13 @@ class LauncherContentTest {
 
         val wide = compose.onNodeWithTag("window-1").getUnclippedBoundsInRoot()
         val tall = compose.onNodeWithTag("window-2").getUnclippedBoundsInRoot()
-        assertEquals(wide.height.value, tall.height.value, 0.5f)
         assertTrue(
-            "a 16:10 window must be wider than a 3:4 one at the same height",
+            "a 16:10 window must be wider than a 3:4 one",
             wide.width.value > tall.width.value,
+        )
+        assertTrue(
+            "a 3:4 window must be taller than a 16:10 one so the strip staggers",
+            tall.height.value > wide.height.value,
         )
     }
 
