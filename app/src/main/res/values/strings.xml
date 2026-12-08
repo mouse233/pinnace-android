@@ -131,6 +131,10 @@
     <string name="stats_display">Display</string>
     <string name="stats_display_window">A window</string>
     <string name="stats_display_desktop">The desktop</string>
+    <string name="stats_best_path">Best path</string>
+    <string name="stats_active_path">In use</string>
+    <string name="stats_peer">Peer</string>
+    <string name="stats_refresh_paths">Refresh paths</string>
     <string name="host_noun_macos">Mac</string>
     <string name="host_noun_windows">PC</string>
     <string name="host_noun_linux">computer</string>

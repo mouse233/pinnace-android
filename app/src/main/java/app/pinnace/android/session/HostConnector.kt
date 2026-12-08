@@ -5,6 +5,7 @@ import app.pinnace.android.connection.RouteProvider
 import app.pinnace.android.connection.addTo
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
+import app.pinnace.core.ffi.ActivePath
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.Connection
 import app.pinnace.core.ffi.HostInfo
@@ -168,6 +169,47 @@ class ConnectedHost internal constructor(
     val pathKind: PathKind get() = connection.pathKind()
     val carrier: Carrier get() = connection.carrier()
     val rttMs: UInt get() = connection.rttMs()
+
+    /** The address the host's packets came from, as this device sees it. */
+    val peerIp: String?
+        get() = try {
+            connection.peerIp()
+        } catch (_: PinnaceException) {
+            null
+        }
+
+    /** The best kind among the ways confirmed to this host, if any is. */
+    fun bestPath(): PathKind? = try {
+        group.best()
+    } catch (_: PinnaceException) {
+        null
+    }
+
+    /** The way the connection is going by now, with the label it was added under. */
+    fun activePath(): ActivePath? = try {
+        group.active()
+    } catch (_: PinnaceException) {
+        null
+    }
+
+    /**
+     * Confirms anew every way the host isn't known to answer over, so a stalled path is dropped
+     * before the next check. The live connection keeps its current way until another answers.
+     */
+    fun refreshPaths() {
+        try {
+            group.refresh()
+        } catch (_: PinnaceException) {
+        }
+    }
+
+    /** Waits until no way is still being confirmed; then [bestPath] is the final answer. */
+    suspend fun settlePaths() {
+        try {
+            group.settled()
+        } catch (_: PinnaceException) {
+        }
+    }
 
     /**
      * Confirms every way to the host anew, as after the phone moved from Wi-Fi to cellular. The
