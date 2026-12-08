@@ -73,12 +73,14 @@ Rules enforced from the start:
 
 ## Media pipeline (M3)
 
-- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL`, the screen's
-  density-independent size (dp, which the host's protocol calls points) as the session display
-  (the host fits content into it), the profile's bitrate ceiling (20 Mbit/s when unset) and frame
-  limit, and the device's decoder list. PinnaceHost v0.1.5 only encodes HEVC and refuses a
-  session unless AAC-ELD is listed, so HEVC and AAC-ELD alone are advertised; Opus is not
-  advertised because `AudioPlayer` cannot decode it. A device without an HEVC decoder will get
+- `RemoteSession` sends `beginSession` with `SessionRole.CONTROL` (or `OBSERVE` for a host whose
+  profile says "watch only"), the screen's density-independent size (dp, which the host's protocol
+  calls points) as the session display (the host fits content into it, per the profile's
+  `fitsContent`), the profile's bitrate ceiling (20 Mbit/s when unset) and frame limit, and the
+  device's decoder list. `fullChroma` and `hdr` come from what an offered HEVC decoder reports,
+  not from constants. PinnaceHost v0.1.5 only encodes HEVC and refuses a session unless AAC-ELD
+  is listed, so HEVC and AAC-ELD alone are advertised; Opus is not advertised because
+  `AudioPlayer` cannot decode it. A device without an HEVC decoder will get
   `sessionFailed(unsupportedCodecs)` from a stock host.
 - On `sessionReady` it calls `Connection.enterSession()`, reports `Streaming`, and starts the
   four-per-second receiver reports. `Quality`, `Display`, `Controller` and lock state are kept in
@@ -299,4 +301,5 @@ app does not create a VPN.
 
 - `ConnectionRoute` / future route providers.
 - Session options derive from real `MediaCodecList` / audio capability probes, not constants.
-- Search, discovery, Conversations and camera remain out of the MVP; no placeholder UI.
+- Search, discovery, Conversations and camera capture remain out of the MVP; no placeholder UI.
+  The client answers a host's camera request with `captureFailed(off)` instead of ignoring it.

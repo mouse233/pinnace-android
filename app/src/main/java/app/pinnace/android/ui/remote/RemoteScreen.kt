@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -138,6 +139,7 @@ import app.pinnace.core.ffi.HostFeature
 import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.ScrollGesturePhase
+import app.pinnace.core.ffi.SessionRole
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.VideoCodec
@@ -206,6 +208,8 @@ fun RemoteScreen(
                 HostFeature.AUDIO in connected.host.features,
             initialMaxBitrate = connected.maxBitrate?.toLong(),
             maxFps = connected.maxFps?.toLong(),
+            initialFitsContent = connected.fitsContent,
+            role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
         )
     }
 
@@ -235,10 +239,12 @@ fun RemoteScreen(
     val lockedUser by session.lockedUser.collectAsState()
     val unlockFailure by session.unlockFailure.collectAsState()
     val maxBitrate by session.maxBitrate.collectAsState()
+    val fitsContent by session.fitsContent.collectAsState()
 
     val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
     val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
+    val textInputSupported = HostFeature.TEXT_INPUT in connected.host.features
 
     val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
@@ -255,6 +261,7 @@ fun RemoteScreen(
     var confirmLeave by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var bitrateOpen by remember { mutableStateOf(false) }
+    var fitOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var touchBarOpen by remember { mutableStateOf(false) }
     var selectedMenu by remember { mutableStateOf<Int?>(null) }
@@ -982,10 +989,12 @@ fun RemoteScreen(
             MoreSheet(
                 active = activeWindow,
                 launcherSupported = launcherSupported,
+                textInputSupported = textInputSupported,
                 isController = isController,
                 soundSupported = audioSupported,
                 soundOn = soundOn,
                 bitrate = formatBitrate(maxBitrate),
+                fitsContent = fitsContent,
                 onDismiss = { moreOpen = false },
                 onLauncher = { moreOpen = false; session.showLauncher() },
                 onCloseWindow = { moreOpen = false; session.closeActiveWindow() },
@@ -996,6 +1005,7 @@ fun RemoteScreen(
                     session.setAudio(soundOn)
                 },
                 onBitrate = { moreOpen = false; bitrateOpen = true },
+                onFit = { moreOpen = false; fitOpen = true },
                 onStats = { moreOpen = false; statsVisible = true },
                 onTakeControl = { moreOpen = false; session.takeControl() },
                 onDisconnect = { moreOpen = false; confirmLeave = true },
@@ -1062,6 +1072,14 @@ fun RemoteScreen(
                 current = maxBitrate,
                 onSelect = session::setMaxBitrate,
                 onDismiss = { bitrateOpen = false },
+            )
+        }
+
+        if (fitOpen) {
+            FitSheet(
+                fitsContent = fitsContent,
+                onSelect = session::setFitsContent,
+                onDismiss = { fitOpen = false },
             )
         }
 
@@ -1377,16 +1395,19 @@ private fun ImeRow(
 private fun MoreSheet(
     active: ActiveWindow?,
     launcherSupported: Boolean,
+    textInputSupported: Boolean,
     isController: Boolean,
     soundSupported: Boolean,
     soundOn: Boolean,
     bitrate: String,
+    fitsContent: Boolean,
     onDismiss: () -> Unit,
     onLauncher: () -> Unit,
     onCloseWindow: () -> Unit,
     onKeyboard: () -> Unit,
     onSound: () -> Unit,
     onBitrate: () -> Unit,
+    onFit: () -> Unit,
     onStats: () -> Unit,
     onTakeControl: () -> Unit,
     onDisconnect: () -> Unit,
@@ -1412,10 +1433,20 @@ private fun MoreSheet(
                     onClick = onCloseWindow,
                 )
             }
+            if (textInputSupported) {
+                MoreItem(
+                    icon = Icons.Default.Keyboard,
+                    label = stringResource(R.string.remote_keyboard),
+                    onClick = onKeyboard,
+                )
+            }
             MoreItem(
-                icon = Icons.Default.Keyboard,
-                label = stringResource(R.string.remote_keyboard),
-                onClick = onKeyboard,
+                icon = Icons.Default.AspectRatio,
+                label = stringResource(R.string.remote_fit),
+                supporting = stringResource(
+                    if (fitsContent) R.string.fit_to_screen else R.string.original_size,
+                ),
+                onClick = onFit,
             )
             if (soundSupported) {
                 MoreItem(
@@ -1517,6 +1548,56 @@ private fun BitrateSheet(
                     },
                 )
             }
+        }
+    }
+}
+
+/**
+ * Chooses whether the Mac lays its content out for this phone's viewport or keeps its original
+ * size. The choice is the protocol's `fitsContent`, sent as `setFitsContent` while the session runs.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FitSheet(
+    fitsContent: Boolean,
+    onSelect: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            Text(
+                text = stringResource(R.string.remote_fit),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            )
+            Text(
+                text = stringResource(R.string.fit_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            listOf(true to R.string.fit_to_screen, false to R.string.original_size)
+                .forEach { (fits, label) ->
+                    ListItem(
+                        headlineContent = { Text(stringResource(label)) },
+                        trailingContent = if (fits == fitsContent) {
+                            {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.clickable {
+                            onSelect(fits)
+                            onDismiss()
+                        },
+                    )
+                }
         }
     }
 }

@@ -4,7 +4,7 @@ Audited 2026-12-08 against the pinned PinnaceHost v0.1.5 (`c8f41be`). The protoc
 taken from `native/PinnaceHost/Protocol/v1.md` and the generated
 `core/protocol/src/main/java/app/pinnace/core/ffi/pinnace_ffi.kt`; the Android side counts only
 production code under `app/src/main`. The baseline is `eaafd04` (M7). Section 8 records what M8
-changed and section 8b what M9 changed.
+changed, section 8b what M9 changed and section 8c what M10 changed.
 
 This audit complements [protocol-compatibility.md](protocol-compatibility.md), which documents the
 verified upstream pin, the FFI audit and the *Not tested* matrix. This document answers a narrower
@@ -13,14 +13,15 @@ missing functionality.
 
 ## Summary
 
-| Surface | Defined | Used at baseline | Closed by M8 | Still unused |
-| --- | ---: | ---: | ---: | ---: |
-| Control requests | 33 | 24 | 3 | 6 |
-| Control responses | 38 | 31 handled, 7 dropped | 2 | 5 |
-| Blobs | 4 | 3 | 1 | 0 |
+| Surface | Defined | Used at baseline | Closed by M8 | Closed by M10 | Still unused |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control requests | 33 | 24 | 3 | 2 | 4 |
+| Control responses | 38 | 31 handled, 7 dropped | 2 | 2 | 3 |
+| Blobs | 4 | 3 | 1 | 0 | 0 |
 
-"M8" is the preview/bitrate/unlock/close-control work in PR #4. The remaining gaps are listed
-below with the code that would need to change.
+"M8" is the preview/bitrate/unlock/close-control work in PR #4; "M10" is the display, capability
+and role work in section 8c. The remaining gaps are listed below with the code that would need to
+change.
 
 ## 1. Control requests never sent at baseline (9)
 
@@ -28,16 +29,16 @@ below with the code that would need to change.
 | --- | --- | --- | --- |
 | `fetchPreview` (#5) | JPEG of the host's screen | Never sent; an incoming `Blob.Preview` was discarded | Done in M8 |
 | `setMaxBitrate` (#10) | Change the bitrate cap mid-session | Never sent; the session always used the 20 Mbit/s default | Done in M8 |
-| `setFitsContent` (#11) | Switch between fitted and original size | Never sent; `fitsContent` is hard-coded `true` in `RemoteSession` | **Missing** |
+| `setFitsContent` (#11) | Switch between fitted and original size | Never sent; `fitsContent` is hard-coded `true` in `RemoteSession` | Done in M10 |
 | `unlock` (#23) | Unlock the Mac's lock screen with its login password | Never sent; `screenLocked` only updated a state flow with no UI | Done in M8 |
-| `captureFailed` (#25) | Why the phone cannot provide its camera | The camera direction is not implemented | **Missing** |
+| `captureFailed` (#25) | Why the phone cannot provide its camera | The camera direction is not implemented | Done in M10 (declines) |
 | `fetchSurfaceThreads` (#29) | List structured agent/terminal threads | Surfaces/Conversations are not implemented | **Missing** |
 | `watchSurfaceThread` (#30) | Stream incremental thread updates | Not implemented | **Missing** |
 | `unwatchSurfaceThread` (#31) | Stop streaming a thread | Not implemented | **Missing** |
 | `performSurfaceAction` (#32) | Perform an action on a thread | Not implemented | **Missing** |
 
-After M8, six requests remain unused: `setFitsContent`, `captureFailed`, and the four surface
-messages.
+After M8, six requests remained unused. M10 closes `setFitsContent` and `captureFailed` (the
+client declines a camera request rather than capturing); the four surface messages remain.
 
 ## 2. Control responses dropped at baseline (7)
 
@@ -47,15 +48,16 @@ silently discarded.
 | Response | Effect of dropping it | Status |
 | --- | --- | --- |
 | `unlockFailed` | A failed unlock had no feedback (and `unlock` was never sent) | Done in M8 |
-| `captureWanted` | The host could ask for the phone's camera; the request was ignored | **Missing** |
-| `requestCameraKeyframe` | Camera keyframe recovery was impossible | **Missing** |
+| `captureWanted` | The host could ask for the phone's camera; the request was ignored | Done in M10 (declines) |
+| `requestCameraKeyframe` | Camera keyframe recovery was impossible | Done in M10 (no camera sent) |
 | `closeButton` | The host's traffic-light coordinates were unused; closing still worked only through the More sheet | Done in M8 |
 | `surfaceThreads` | No Conversations list | **Missing** |
 | `surfaceUpdate` | No thread content or status stream | **Missing** |
 | `surfaceActionFailed` | No action feedback | **Missing** |
 
-After M8, five responses remain unhandled: `captureWanted`, `requestCameraKeyframe`,
-`surfaceThreads`, `surfaceUpdate`, `surfaceActionFailed`.
+After M8, five responses remained unhandled. M10 handles `captureWanted` (declining with
+`captureFailed`) and `requestCameraKeyframe` (no camera video is sent); the three surface
+responses remain.
 
 ## 3. Responses stored but not consumed
 
@@ -79,16 +81,21 @@ After M8, five responses remain unhandled: `captureWanted`, `requestCameraKeyfra
 
 ## 5. SessionOptions, codecs and feature gating
 
-- `fullChroma = false` and `hdr = false` are fixed. HEVC Main10/HDR/4:4:4 are not supported (the
-  whitepaper lists them for v0.4).
+- `fullChroma = false` and `hdr = false` were fixed. **Closed by M10:** the session asks the
+  device's HEVC decoder (profile levels and color formats) and advertises each flag only when a
+  decoder reports it, so an H.264-only or SDR-only device keeps both off.
 - `maxFps` came from `HostProfile.maxFps`, which was dead. **Closed by M9:** it is passed to
   `SessionOptions` and the session starts with the profile's limit.
 - **Opus was declared but cannot play.** **Closed by M9:** `audioCodecs` now lists only AAC-ELD,
   the one codec `AudioPlayer` decodes.
-- `SessionRole.OBSERVE` is never used; every session asks for `CONTROL`.
+- `SessionRole.OBSERVE` was never used; every session asked for `CONTROL`. **Closed by M10:** a
+  per-host "watch only" setting starts the session as `OBSERVE`, and the existing take-control
+  path switches it to operating.
 - `HostFeature` gating was limited to `LAUNCHER`, `MENU_BAR` and `TOUCH_BAR`. M8 adds `UNLOCK`;
-  M9 adds `AUDIO`, which also hides the sound item in the More sheet. `TEXT_INPUT`, `CAMERA` and
-  `SURFACES` remain ungated.
+  M9 adds `AUDIO`, which also hides the sound item in the More sheet. **M10 adds `TEXT_INPUT`,
+  which hides the Keyboard item (and with it the IME row).** `CAMERA` still has no UI to gate:
+  the client never captures, but it now answers `captureWanted` with `captureFailed(off)`.
+  `SURFACES` remains ungated because nothing is implemented.
 - `HostProfile.audioEnabled` was dead. **Closed by M9:** it seeds the sound setting and
   `SessionOptions.audio`, and turning sound on later starts the player lazily.
 - `HostProfile.maxBitrate` was dead. **Closed by M9:** it seeds `SessionOptions.maxBitrate`
@@ -115,7 +122,7 @@ network callback (debounced, skipping its first `onAvailable`) and calls
 
 ## 7. Classification
 
-**MVP gaps (all closed by M9)**
+**MVP gaps (all closed by M10)**
 
 1. `maxBitrate` / `maxFps` settings and per-host `audioEnabled` — M8 made the bitrate adjustable
    per session; M9 wires the profile's defaults.
@@ -123,12 +130,18 @@ network callback (debounced, skipping its first `onAvailable`) and calls
 3. The Opus declaration (Opus is no longer advertised).
 4. `Controller.Other` / `Controller.Nobody` status in the UI.
 5. IME positioning from `textInputFocus` / `textInputMoved`.
+6. The display preference and role — M10 sends `setFitsContent` from More → Layout, offers a
+   per-host default, gates the IME row on `HostFeature.TEXT_INPUT`, and starts a watch-only
+   session as `SessionRole.OBSERVE`.
 
 **Roadmap features (host exposes them; whitepaper puts them later)**
 
-- Camera return path, remote unlock (done in M8), Surfaces/Conversations, screen preview (done in
-  M8), the two-step close control (done in M8), HDR/4:4:4.
-- `setFitsContent` has no UI; it is a display preference rather than a new capability.
+- Camera return path: the client answers `captureWanted` with `captureFailed(off)` instead of
+  sending pictures, so the messages are handled but capture is not implemented. Surfaces/Conversations
+  remain unimplemented.
+- HDR and 4:4:4 are no longer a blanket roadmap item: M10 advertises them only when the device's
+  decoder reports the capability. Marking them done still needs a real host and an HDR-capable
+  display.
 
 **Later milestones**
 
@@ -178,6 +191,31 @@ Still unused after M9: six requests (`setFitsContent`, `captureFailed`, `fetchSu
 `watchSurfaceThread` ×2, `performSurfaceAction`) and five responses (`captureWanted`,
 `requestCameraKeyframe`, `surfaceThreads`, `surfaceUpdate`, `surfaceActionFailed`), plus the
 camera, ICE/tailnet and discovery APIs listed in section 6.
+
+## 8c. M10 update (display, capabilities and role)
+
+M10 changes the counts to 29/33 requests, 35/38 responses (3 dropped) and 4/4 blobs. It does not
+add protocol surface; surfaces remain untouched.
+
+- **`setFitsContent`** is sent from More → Layout ("Fit to screen" / "Original size") while the
+  session runs, followed by a keyframe request. The per-host profile carries the default
+  (`HostProfile.fitsContent`), and `SessionOptions.fitsContent` is seeded from it instead of being
+  hard-coded `true`.
+- **`fullChroma` / `hdr`** are no longer fixed `false`. `CodecCapabilities` asks the device's HEVC
+  decoders for 4:4:4 (`COLOR_FormatYUV444Flexible` or `HEVCProfileMain444`) and HDR
+  (`HEVCProfileMain10HDR10` / `...HDR10Plus`), and the session advertises each flag only when a
+  decoder reports it. HEVC-only, as the protocol specifies, so an H.264-only offer keeps both off.
+  The decision is split into a pure function with JVM tests.
+- **`SessionRole.OBSERVE`** is used by a per-host "Watch only by default" setting
+  (`HostProfile.observeOnly`): `beginSession` asks for `OBSERVE`, and the existing take-control
+  path moves the session to operating. Pointer, keyboard, launches and unlock stay off until then.
+- **`HostFeature.TEXT_INPUT`** now hides the More sheet's Keyboard item and with it the IME row.
+  The request is never sent to a host that does not advertise the feature.
+
+- **Camera requests are answered, not captured.** Full camera capture stays out of scope (product
+  decision, 2026-12-08). `captureWanted` with a camera is answered with `captureFailed(off)`, and
+  `requestCameraKeyframe` is consumed without a reply because no camera `video` frame is ever sent.
+  No camera UI exists, so `HostFeature.CAMERA` still has nothing to gate.
 
 ## 9. Documentation drift at baseline
 

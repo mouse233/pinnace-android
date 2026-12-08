@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -72,6 +73,8 @@ fun EditHostScreen(
     val context = LocalContext.current
     var existing by remember { mutableStateOf<HostProfile?>(null) }
     var name by remember { mutableStateOf("") }
+    var fitsContent by remember { mutableStateOf(true) }
+    var observeOnly by remember { mutableStateOf(false) }
     val addresses = remember { mutableStateListOf(AddressField()) }
     var invalidHost by remember { mutableStateOf(false) }
     var invalidPort by remember { mutableStateOf(false) }
@@ -94,6 +97,8 @@ fun EditHostScreen(
         val profile = container.hosts.get(profileId) ?: return@LaunchedEffect
         existing = profile
         name = profile.name
+        fitsContent = profile.fitsContent
+        observeOnly = profile.observeOnly
         addresses.clear()
         if (profile.addresses.isEmpty()) {
             addresses.add(AddressField())
@@ -129,6 +134,8 @@ fun EditHostScreen(
                         id = UUID.randomUUID().toString(),
                         name = fallback,
                         addresses = parsed,
+                        fitsContent = fitsContent,
+                        observeOnly = observeOnly,
                     ),
                 )
             } else {
@@ -137,6 +144,8 @@ fun EditHostScreen(
                         name = fallback,
                         addresses = parsed,
                         hostName = current.hostName,
+                        fitsContent = fitsContent,
+                        observeOnly = observeOnly,
                     ),
                 )
             }
@@ -287,6 +296,21 @@ fun EditHostScreen(
             }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(stringResource(R.string.session_section), style = MaterialTheme.typography.titleSmall)
+            SessionSwitch(
+                title = stringResource(R.string.fit_content),
+                body = stringResource(R.string.fit_content_body),
+                checked = fitsContent,
+                onCheckedChange = { fitsContent = it },
+            )
+            SessionSwitch(
+                title = stringResource(R.string.observe_only),
+                body = stringResource(R.string.observe_only_body),
+                checked = observeOnly,
+                onCheckedChange = { observeOnly = it },
+            )
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(stringResource(R.string.pairing_section), style = MaterialTheme.typography.titleSmall)
             val current = existing
             if (current?.isPaired == true) {
@@ -331,5 +355,29 @@ fun EditHostScreen(
                 TextButton(onClick = { forgetOpen = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun SessionSwitch(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
