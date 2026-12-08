@@ -221,6 +221,11 @@
     <string name="reset">重置</string>
     <string name="identity_reset_done">已创建新的设备身份。所有 Mac 都需要重新配对。</string>
     <string name="identity_reset_failed">无法重置设备身份：%1$s</string>
+    <string name="settings_diagnostics">诊断</string>
+    <string name="settings_core_log_hint">Rust 核心最近的传输记录。敏感信息会被遮盖，且不会写入磁盘。</string>
+    <string name="settings_core_log_empty">还没有核心传输记录。</string>
+    <string name="settings_core_log_refresh">刷新</string>
+    <string name="settings_core_log_clear">清除</string>
     <string name="settings_about">关于</string>
     <string name="about_version">Pinnace %1$s</string>
     <string name="about_unofficial">PinnaceHost 的非官方客户端，仅支持直接 IP 连接。</string>
