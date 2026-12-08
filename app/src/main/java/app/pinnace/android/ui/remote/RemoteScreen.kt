@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -253,6 +254,14 @@ fun RemoteScreen(
     // must come from the one in use now.
     val link by session.link.collectAsState()
     val mode by session.mode.collectAsState()
+    // The picture recedes as the launcher comes up and returns as it goes away. The expressive
+    // spatial spring is the theme's own curve for a surface changing place and size.
+    val launcherFraction by animateFloatAsState(
+        targetValue = if (mode == RemoteMode.LAUNCHER) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "launcher-backdrop",
+    )
+    val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
     val icons by session.icons.collectAsState()
     val thumbnails by session.thumbnails.collectAsState()
@@ -670,11 +679,15 @@ fun RemoteScreen(
                         containerHeight = constraints.maxHeight.toFloat(),
                         aspect = aspect,
                     )
+                    // The picture keeps the host's viewport (the BoxWithConstraints above) but
+                    // its own bounds shrink behind the launcher. Resizing the surface rather
+                    // than transforming it keeps the decoded picture sharp; the report above is
+                    // unaffected, so the host's display never changes with the launcher.
                     Box(
                         modifier = Modifier
                             .size(
-                                width = with(density) { fit.width.toDp() },
-                                height = with(density) { fit.height.toDp() },
+                                width = with(density) { (fit.width * backdrop.scale).toDp() },
+                                height = with(density) { (fit.height * backdrop.scale).toDp() },
                             )
                             .onGloballyPositioned {
                                 videoBounds = it.boundsInRoot()
@@ -704,10 +717,10 @@ fun RemoteScreen(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(session, inPip) {
-                                // The PiP window is for watching; taps there should not click
-                                // into the Mac by accident.
-                                if (inPip) return@pointerInput
+                                .pointerInput(session, inPip, mode) {
+                                // The PiP window and the launcher are for watching; taps there
+                                // should not click into the Mac by accident.
+                                if (inPip || mode != RemoteMode.REMOTE) return@pointerInput
                                 awaitEachGesture {
                                     val first = awaitFirstDown(requireUnconsumed = false)
                                     val size = this.size
@@ -950,6 +963,13 @@ fun RemoteScreen(
                         if (keyboardOpen && isController && !inPip && caret != null) {
                             CaretIndicator(caret = caret, modifier = Modifier.fillMaxSize())
                         }
+                        // Dim the picture while the launcher is in front, so the sheet reads as
+                        // the active surface instead of another panel drawn over a lit one.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = backdrop.dim)),
+                        )
                     }
                 }
 
