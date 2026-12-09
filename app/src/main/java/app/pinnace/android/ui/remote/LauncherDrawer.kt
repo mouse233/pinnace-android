@@ -183,6 +183,17 @@ internal fun LauncherDrawer(
         var stageJob by remember { mutableStateOf<Job?>(null) }
         val stageSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
+        // The expanded content (header, app library, the two-row window strip) is composed as soon
+        // as the sheet reaches the compact detent, while it is still clipped and transparent. The
+        // release then only cross-fades pictures that already exist, instead of composing several
+        // dozen cards in the first frame after the finger lifts. A drag from the bar pays this
+        // cost once, at the moment the compact sheet is first fully visible, not at the swap.
+        var warmExpanded by remember { mutableStateOf(false) }
+        val compactReached = open || heightPx >= compactPx - 0.5f
+        LaunchedEffect(compactReached) {
+            if (compactReached) warmExpanded = true
+        }
+
         fun switchStage(target: LauncherStage, animate: Boolean = true) {
             val goal = target.fraction
             if (stage == target && stageFraction == goal) return
@@ -289,6 +300,7 @@ internal fun LauncherDrawer(
         LaunchedEffect(open, heightPx, closedPx) {
             if (!open && heightPx <= closedPx + 0.5f) {
                 switchStage(LauncherStage.Compact, animate = false)
+                warmExpanded = false
             }
         }
         // The one progress value every part of the transition reads: the bar's opacity, the
@@ -453,6 +465,7 @@ internal fun LauncherDrawer(
                                 problem = problem,
                                 isBusy = isBusy,
                                 stageFraction = stageFraction,
+                                warmExpanded = warmExpanded,
                                 scrollEnabled = stageFraction >= 1f,
                                 onOpenApp = { app -> onOpenApp(app.path, app.name) },
                                 onShowWindow = onShowWindow,
