@@ -134,7 +134,7 @@ echo "Building wireguard-go + gVisor for arm64-v8a and x86_64 with NDK $NDK_VERS
         -androidapi 31 \
         -javapkg=app.pinnace.wireguard \
         -trimpath \
-        -ldflags='-s -w' \
+        -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' \
         -o "$TEMP/wireguard.aar" \
         .
 )
