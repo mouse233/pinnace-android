@@ -2,6 +2,7 @@ package app.pinnace.android.ui.remote
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Trace
 import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -95,17 +96,24 @@ internal class BlobImageCache(
     }
 
     private fun decode(blob: ByteArray, targetPx: Int): ImageBitmap? {
-        if (targetPx <= 0) {
-            return BitmapFactory.decodeByteArray(blob, 0, blob.size)?.asImageBitmap()
+        // Visible to Perfetto as a slice when a frame looks expensive; the decode itself runs on
+        // the cache's IO scope, never on the UI thread.
+        Trace.beginSection("Pinnace blob decode")
+        try {
+            if (targetPx <= 0) {
+                return BitmapFactory.decodeByteArray(blob, 0, blob.size)?.asImageBitmap()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(blob, 0, blob.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            return BitmapFactory.decodeByteArray(blob, 0, blob.size, options)?.asImageBitmap()
+        } finally {
+            Trace.endSection()
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(blob, 0, blob.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return BitmapFactory.decodeByteArray(blob, 0, blob.size, options)?.asImageBitmap()
     }
 }
 
