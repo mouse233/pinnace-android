@@ -1,8 +1,12 @@
 package app.pinnace.android.session
 
+import app.pinnace.android.connection.ConnectionRoute
 import app.pinnace.android.connection.DirectRouteProvider
+import app.pinnace.android.connection.RouteLease
 import app.pinnace.android.connection.RouteProvider
+import app.pinnace.android.connection.RouteUnavailable
 import app.pinnace.android.connection.addTo
+import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
 import app.pinnace.core.ffi.ActivePath
@@ -13,6 +17,7 @@ import app.pinnace.core.ffi.Identity
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.PinnaceException
+import kotlinx.coroutines.CancellationException
 
 /**
  * Opens a direct connection to a saved host and drives it through admission. Trust is saved only when the
@@ -34,24 +39,46 @@ class HostConnector(
     ): ConnectedHost {
         val profile = hosts.get(profileId)
             ?: throw SessionException(SessionFailure.Unknown("host profile $profileId is gone"))
-        if (routeProvider.routesFor(profile).isEmpty()) {
+        val lease = try {
+            routeProvider.acquire(profile)
+        } catch (error: RouteUnavailable) {
+            val failure = if (profile.connectionMode == ConnectionMode.WireGuard) {
+                SessionFailure.WireGuardUnavailable(error.message ?: "The WireGuard tunnel is unavailable.")
+            } else {
+                SessionFailure.NoAddresses
+            }
+            throw SessionException(failure, error)
+        }
+        if (lease.routes.isEmpty()) {
+            lease.close()
             throw SessionException(SessionFailure.NoAddresses)
         }
 
-        val identity = loadIdentity()
+        val identity = try {
+            loadIdentity()
+        } catch (error: Throwable) {
+            lease.close()
+            throw error
+        }
         val group = try {
             PathGroup(identity, profile.hostKey?.let { listOf(it) })
         } catch (error: PinnaceException) {
             identity.destroy()
+            lease.close()
             throw SessionException(error.asSessionFailure(), error)
         }
 
         var connection: Connection? = null
         try {
-            routeProvider.addTo(group, profile)
+            lease.addTo(group)
 
             val confirmed = try {
-                group.confirmed(connectTimeoutMs)
+                val wait = if (profile.connectionMode == ConnectionMode.WireGuard) {
+                    maxOf(connectTimeoutMs, 12_000u)
+                } else {
+                    connectTimeoutMs
+                }
+                group.confirmed(wait)
             } catch (error: PinnaceException) {
                 throw SessionException(error.asSessionFailure(), error)
             }
@@ -107,6 +134,8 @@ class HostConnector(
                 hdrEnabled = profile.hdrEnabled,
                 fitsContent = profile.fitsContent,
                 observeOnly = profile.observeOnly,
+                route = lease.routes.first(),
+                lease = lease,
             )
         } catch (error: Throwable) {
             try {
@@ -121,12 +150,15 @@ class HostConnector(
                 identity.destroy()
             } catch (_: Exception) {
             }
+            lease.close()
             throw error
         }
     }
 
     private suspend fun loadIdentity(): Identity = try {
         identityStorage.loadOrCreate()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: Exception) {
         throw SessionException(
             SessionFailure.IdentityUnavailable(
@@ -165,6 +197,9 @@ class ConnectedHost internal constructor(
     val fitsContent: Boolean = true,
     /** Start as `SessionRole.OBSERVE` so this phone watches until it sends `takeControl`. */
     val observeOnly: Boolean = false,
+    /** The carrier route this session was opened with, for diagnostics. */
+    val route: ConnectionRoute,
+    private val lease: RouteLease,
 ) {
     val pathKind: PathKind get() = connection.pathKind()
     val carrier: Carrier get() = connection.carrier()
@@ -216,6 +251,8 @@ class ConnectedHost internal constructor(
      * live connection stays on its current path until another one answers.
      */
     fun networkChanged() {
+        // The process-wide ConnectivityManager callback rebinds every running
+        // tunnel, so this path only re-races the Rust core's own routes.
         try {
             group.networkChanged()
         } catch (_: PinnaceException) {
@@ -237,5 +274,6 @@ class ConnectedHost internal constructor(
             identity.destroy()
         } catch (_: Exception) {
         }
+        lease.close()
     }
 }

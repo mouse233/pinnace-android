@@ -17,10 +17,15 @@ Pinnace for Android 是面向 Android 手机、平板和折叠屏的 macOS 远�
 
 - **Native first**：Kotlin、Jetpack Compose、Material 3 Expressive、Android 系统媒体与输入 API。
 - **Protocol first**：使用上游 Pinnace Protocol v1 和 Rust Core，不发明另一套 wire protocol，不使用 VNC/RDP/WebRTC 替代 Pinnace 协议。
-- **Direct connection first**：MVP 仅允许用户显式输入 IP 地址直连；不内置 Tailscale、WireGuard、ICE/TURN、Cloudflare 或其他远程网络服务。
+- **Direct connection first**：MVP 仅允许用户显式输入 IP 地址直连；不内置 Tailscale、WireGuard、ICE/TURN、Cloudflare 或其他远程网络服务。v0.3 的 WireGuard 扩展已按后文单独实现，仍不使用 `VpnService` 或系统 VPN 槽位。
 - **Low latency first**：实时画面直接进入硬件解码 Surface；优先保证交互延迟与稳定性，而不是追求所有高级功能。
 - **Privacy first**：无账号体系、无广告、无遥测、无开发者中继；所有网络活动与用户配置的主机、必要的会话操作有关。
 - **Tablet first, not tablet only**：充分利用横屏和平板空间，同时提供手机竖屏布局；不能锁定单一方向或假设固定屏幕比例。
+
+> **扩展状态（2026-12-09）**：本仓库在 MVP 之后实现了内嵌用户态 WireGuard 路由。它使用官方
+> wireguard-go 与 gVisor，通过 gomobile 打包，不使用 `VpnService`、系统 TUN、Root 或系统路由；
+> Rust Core 与 Pinnace 协议未修改。实现细节、限制与未验证项见
+> [ADR 0005](docs/adr/0005-embedded-wireguard.md) 与 [docs/release.md](docs/release.md)。
 
 ## 2. MVP 范围与非目标
 
@@ -39,7 +44,9 @@ Pinnace for Android 是面向 Android 手机、平板和折叠屏的 macOS 远�
 
 以下功能明确不属于 MVP，不得作为占位按钮或假实现对外展示：
 
-- 内置 Tailscale、WireGuard、VpnService、Cloudflare、ICE/STUN/TURN、NAT 穿透、自动端口映射和中继。
+- 内置 Tailscale、VpnService、Cloudflare、ICE/STUN/TURN、NAT 穿透、自动端口映射和中继。
+- WireGuard 不在 MVP 内；v0.3 扩展以用户态 wireguard-go + gVisor 实现，不使用 `VpnService`，
+  仅承载 Pinnace 自身流量，可与其他系统 VPN 共存。
 - mDNS / NSD 自动发现、任意网段扫描；以后可作为独立发现模块加入。
 - Conversations（结构化 Agent/终端会话）、跨设备全局搜索、账号同步、iCloud 自动信任。
 - 原生 Mac Dock、窗口缩略图列表、菜单栏、Touch Bar、摄像头回传、远程解锁快捷功能、HDR、4:4:4、高级自适应质量 UI。
@@ -130,7 +137,9 @@ pinnace-android/
 
 **直连不等于明文 TCP**：优先采用上游 QUIC 与 TLS/TCP 的连接选择机制。复用上游的 `connect` 与 carrier race，若 FFI 未暴露完整多地址行为，Kotlin 仅协调候选地址，避免重写 carrier 内部竞速。赢家必须为经过对应身份验证的可用连接；关闭失败和落选连接。首次配对不得并行触发多个 Host 配对码流程，先选择一个有效连接进行 admission。
 
-系统层已经配置好的 VPN（例如独立 Tailscale App 或 WireGuard App）可正常按 OS 路由访问其 IP，这仍然只是 IP 直连。不得自行建立 VPN 或绕过用户系统路由。私有地址不可路由时明确提示，不暗示可以自动穿透 NAT。
+系统层已经配置好的 VPN（例如独立 Tailscale App 或 WireGuard App）可正常按 OS 路由访问其 IP，这仍然只是 IP 直连。直连路由不得自行建立 VPN 或绕过用户系统路由。私有地址不可路由时明确提示，不暗示可以自动穿透 NAT。
+
+v0.3 的 WireGuard 路由是应用进程内的用户态隧道，不是系统 VPN：不建立 `VpnService`、不占用 VPN 槽位、不接管其他应用流量。它通过 loopback TCP/UDP forwarder 把隧道内固定目标交给现有 `PathGroup.addAddress`，因此 QUIC/TLS、host key pinning、配对与认证仍由未修改的 Rust Core 完成。WireGuard 路由失败时绝不回退到直连地址。
 
 ### 5.1 扩展接口（概念 API，实际名称可调整）
 
@@ -148,7 +157,7 @@ interface RouteConnector {
 }
 ```
 
-`HostProfile`、`PeerTrust`、`TransportSession` 为本项目抽象而非声称上游已有的 API。MVP 只实现 `DirectIpRouteProvider` 和直连 adapter；上游 FFI 可能接受一组地址，实际 `connect` 可改为接收候选集合。未来可扩展 Tailscale/WireGuard route 或单独的 tunnel lifecycle，但不要提前引入具体 SDK、空实现、VPN manifest、授权页面。路由与身份分离，同一已配对 Host 在换 IP 后仍须通过固定公钥验证。
+`HostProfile`、`PeerTrust`、`TransportSession` 为本项目抽象而非声称上游已有的 API。MVP 只实现 `DirectIpRouteProvider` 和直连 adapter；实际实现另有 `ConnectionRoute.WireGuard(localAddress, tunnelName, target)`，其 `localAddress` 是 Go forwarder 的 loopback 端点。`RouteProvider.acquire()` 返回带引用计数的 `RouteLease`，统一管理隧道与 forwarder 生命周期。未来仍可扩展 Tailscale route。路由与身份分离，同一已配对 Host 在换 IP 后仍须通过固定公钥验证。
 
 ### 5.2 连接状态与探测
 
@@ -276,7 +285,7 @@ PinnaceHost → upstream Rust transport / frame decoder
 | Shortcuts | MVP 仅在实际支持的远程会话工具栏提供基础快捷键；若暂未实现，不显示原版 Above/Below 设置（Android 不复制 Dynamic Island 逻辑） |
 | Danger zone | Delete Device，独立确认对话框，清楚说明删除本地记录和信任 |
 
-使用 M3 TextField、ListItem、Switch、Slider、DropdownMenu 或稳定的 segmented control、supporting text、必要 divider。不要照抄 iOS 表单胶囊背景。网络地址是 IP，不要把 Tailscale 图标或 Reachable via Tailscale 状态显示在 MVP 页面。系统 VPN 已开启时也不要误判其类型。
+使用 M3 TextField、ListItem、Switch、Slider、DropdownMenu 或稳定的 segmented control、supporting text、必要 divider。不要照抄 iOS 表单胶囊背景。网络地址是 IP。未实现的 Tailscale 不得显示图标或虚假状态；已实现的 WireGuard 路由可以显示隧道名、真实隧道内目标与实际 carrier，但不得把 loopback 地址显示为 Host 地址。系统 VPN 已开启时也不要误判其类型。
 
 ### 8.4 Pairing / Connecting
 
@@ -293,7 +302,7 @@ PinnaceHost → upstream Rust transport / frame decoder
 
 ### 8.6 Settings
 
-仅包含真正生效的全局选项：Appearance、默认连接偏好（如果已经实现）、Diagnostics、About、版本、上游链接、许可证和非官方声明。不新增 Tailscale/WireGuard/Cloudflare 配置项，不加登录页面。隐私说明明确预览缓存策略与无后台探测策略。
+仅包含真正生效的全局选项：Appearance、默认连接偏好（如果已经实现）、WireGuard 隧道管理（已实现）、Diagnostics、About、版本、上游链接、许可证和非官方声明。不新增 Tailscale/Cloudflare 配置项，不加登录页面。隧道按需启动，不默认常驻后台。隐私说明明确预览缓存策略与无后台探测策略。
 
 ## 9. 数据与生命周期
 
@@ -350,19 +359,19 @@ PinnaceHost → upstream Rust transport / frame decoder
 2. 优先完成 M0–M2，再进入媒体和 UI。禁止先提交大批未连接真实协议的漂亮页面来宣称 MVP 完成。可用 fake 数据做 Preview/UI tests，但生产构建不得把 mock 当真实 Host。
 3. 每个里程碑独立、小而完整的 commit，附验证命令和结果；native patch 独立记录。不要未经授权 push、发布、创建付费服务或修改用户设备网络配置。
 4. 遇到 Android 交叉编译阻碍、FFI 缺口、Host 实际 codec 限制、许可证问题，先检查真实源码并提出最小修复；若无法完成，保留可工作的部分并报告 blocker。不要降级 TLS、安全校验或伪造结果。
-5. 禁止把 Tailscale、WireGuard、Cloudflare、mDNS、Conversations 等后续功能顺手做进 MVP。只保留未来扩展所需的明确抽象，不引入空泛的插件框架。
+5. 禁止把 Tailscale、Cloudflare、mDNS、Conversations 等后续功能顺手做进 MVP。WireGuard 已由产品负责人在 MVP 后明确授权，按 [ADR 0005](docs/adr/0005-embedded-wireguard.md) 实现；其余后续功能仍不得顺手加入。只保留未来扩展所需的明确抽象，不引入空泛的插件框架。
 6. UI 只使用 Android 原生 Compose + M3 Expressive；视频 Surface 属必要平台互操作例外。禁止 WebView / HTML UI、Flutter、React Native、iOS 视觉复刻与无意义占位页面。
 7. 代码实现结束后输出：实际实现范围、未实现范围、架构或版本偏差、测试与真实设备证据、构建命令、已知问题、下一步建议。任何尚未验证的声明必须标注。
 
 ## 13. 后续路线（MVP 完成后另行批准）
 
 - v0.2：局域网发现、丰富的 Mac 原生 Dock/窗口/菜单、原生快捷键设置、改进多语言 IME。
-- v0.3：内置 Tailscale（优先评估上游已有 Rust tailnet 模块）与 WireGuard 路由，依据实际 API 和 Android 平台限制决定用户态方案；Cloudflare/ICE/TURN 独立评估。不得提前承诺无需 VPN 或必定打洞成功。
+- v0.3：WireGuard 用户态路由已在本分支实现（wireguard-go + gVisor，无 `VpnService`）；内置 Tailscale（优先评估上游已有 Rust tailnet 模块）仍待评估。Cloudflare/ICE/TURN 独立评估。不得提前承诺无需 VPN 或必定打洞成功。
 - v0.4：HDR、摄像头回传、Touch Bar、Conversations（上游结构化 agent/terminal threads）、搜索与其他进阶交互。版本编号仅为建议，不代表交付承诺。
 
 ## 14. 规范参考与证据边界
 
-上游文档与官方 Android/Kotlin 文档已于 2026-12-07 核对。本白皮书不是已经完成的移植报告；尚未实际编译 Rust Android Core、生成 Android bindings、连接真机 Host、测量性能或确定最终 Gradle/KGP 兼容组合。Agent 必须以固定 commit 的实测结果更新文档。
+上游文档与官方 Android/Kotlin 文档已于 2026-12-07 核对；WireGuard 扩展的依赖与 API 于 2026-12-09 按固定 Go module 版本核对。本白皮书不是已经完成的移植报告。Rust Android Core、UniFFI bindings、Gradle/KGP 组合和用户态 WireGuard 已实际编译，Go 测试已完成真实 wireguard-go 双端 loopback 互通；但仍未连接真实 Mac/WireGuard Peer，未测量真机性能。Agent 必须以固定 commit 的实测结果更新文档，不得把模拟测试描述为真实互操作测试。
 
 - PinnaceHost: https://github.com/hiouttime/PinnaceHost
 - Protocol v1: https://github.com/hiouttime/PinnaceHost/blob/main/Protocol/v1.md

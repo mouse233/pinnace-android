@@ -32,6 +32,16 @@ class PinnaceNavigator(
         backStack.add(Route.Settings)
     }
 
+    fun openWireGuard() {
+        if (backStack.lastOrNull() !is Route.Settings) return
+        backStack.add(Route.WireGuardTunnels)
+    }
+
+    fun editWireGuardTunnel(tunnelId: String?) {
+        if (backStack.lastOrNull() !is Route.WireGuardTunnels) return
+        backStack.add(Route.WireGuardEdit(tunnelId))
+    }
+
     fun editHost(profileId: String?) {
         if (backStack.lastOrNull() !is Route.Devices) return
         backStack.add(Route.EditHost(profileId))

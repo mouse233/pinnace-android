@@ -60,7 +60,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () -> Unit) {
     val settings by container.settings.settings.collectAsState(AppSettings())
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -252,6 +252,20 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             }
             message?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                stringResource(R.string.settings_wireguard),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                stringResource(R.string.settings_wireguard_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(onClick = onWireGuard) {
+                Text(stringResource(R.string.settings_wireguard))
             }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

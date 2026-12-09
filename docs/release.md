@@ -74,10 +74,12 @@ The generated UniFFI bindings are committed so the build needs no binding genera
 | Backups | `allowBackup=false` plus `data_extraction_rules.xml` exclude every app domain from cloud backup and device transfer. |
 | Cleartext | `android:usesCleartextTraffic="false"`; the app makes no HTTP requests and contains no WebView. |
 | Secrets | Pairing codes are never logged or persisted; Mac passwords are never logged and are persisted only with explicit opt-in (see the row above). No telemetry, analytics, ads or developer service. |
-| Permissions | `INTERNET`, Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for any LAN socket when targeting 37), the normal `ACCESS_NETWORK_STATE` permission for the network-change callback, and the normal `USE_BIOMETRIC` permission used by the optional unlock prompt. No VPN, overlay, notification, storage or location permission. The local-network prompt appears only when connecting or testing a host, with an explanation and an app-settings path after denial. |
+| WireGuard keys | The private key and any preshared keys live only in a Keystore-sealed (AES-256-GCM, non-exportable key) app-private document; DataStore keeps only id, name and timestamp. Secrets are redacted from model `toString`, never logged, and deleted with the tunnel. Imported `.conf` plaintext is not retained. |
+| WireGuard transport | Official wireguard-go + gVisor in the app process; no `VpnService`, system TUN device, root or system route. The loopback forwarder binds only `127.0.0.1` on a random port and dials one fixed target inside `AllowedIPs`; it is not a general proxy. Another local app that discovers the port can reach the same target but cannot bypass Pinnace admission or host-key pinning. |
+| Permissions | `INTERNET`, Android 17's runtime `ACCESS_LOCAL_NETWORK` (required for a direct LAN socket when targeting 37), the normal `ACCESS_NETWORK_STATE` permission for the network-change callback, and the normal `USE_BIOMETRIC` permission used by the optional unlock prompt. No VPN, overlay, notification, storage or location permission. A WireGuard route needs neither LAN nor VPN permission. The local-network prompt appears only when directly connecting to or testing a host. |
 | Exported components | Only `MainActivity` with the launcher intent; no other exported receiver, service or provider. |
 | Native memory | UniFFI/JNA objects are `Disposable`; `ConnectedHost.close()` and `RemoteSession.stop()` release connection, path group and identity, and are idempotent. MediaCodec and AudioTrack are released on stop. |
-| 16 KB pages | Every packaged `.so`, including JNA's, is checked for `0x4000` `LOAD` alignment by `scripts/build-native.sh`; the emulator used for tests is a 16 KB image. |
+| 16 KB pages | Every packaged `.so`, including JNA's and `libgojni.so`, is checked for `0x4000` `LOAD` alignment (`scripts/build-native.sh`, `scripts/build-wireguard.sh`); CI also runs `zipalign -c -P 16 4` on the APK. The emulator used for tests is a 16 KB image. |
 | Debuggability | `debuggable` only in the debug build; release builds are not debuggable. |
 | Logging | Production code uses no `Log` calls for protocol, identity or media data. |
 
@@ -119,6 +121,12 @@ today).
 | Automatic reconnect after a drop | Implemented, **Not tested** | `ReconnectPolicy` retries a failed transport five times with 0.5–8 s backoff and re-admits the host on the same profile; `ReconnectPolicyTest` covers the schedule and retry decision. No real network interruption was exercised. |
 | Identity backup / restore / reset | Implemented, **Not tested** | Settings exports the identity through the system file picker sealed with PBKDF2-HMAC-SHA256 + AES-256-GCM and restores it on any install; `IdentityArchiveTest` (6) covers round-trip, wrong passphrase, tampering and format checks. The Keystore-wrapped file itself was not exercised after an entry loss on a device. |
 | Performance (1080p60, 30-minute run, p95 latency) | **Not tested** | Requires a real Mac and network; no numbers are claimed. |
+| Build size | Measured | `libgojni.so`: 6.52 MB (arm64-v8a), 6.95 MB (x86_64), stripped. The debug APK (both ABIs, unstripped dex) measures ~116 MB; it grew by roughly the two native libraries. These are debug/unminified artifacts, not a store-size claim. |
+| WireGuard data path (TCP/UDP, IPv4/IPv6, handshake, forwarder) | Automated, **not remote interop** | Go tests start two real wireguard-go devices over loopback and pass a real handshake, TCP/UDP on both families, the shared-port forwarder, `AllowedIPs` enforcement, status and cleanup. No remote peer, Android device or real Mac was available. |
+| Android instrumented suite | Passed on an emulator | 34 tests, 0 failures, on Android 37 arm64 16 KB (`Pixel_10_Pro`), including the four WireGuard native tests and the Keystore storage round trip. |
+| WireGuard Android library load/parse/start | Passed on an emulator | `WireGuardNativeTest` ran on Android 37 arm64 16 KB (`Pixel_10_Pro`): 4 tests, 0 failures; it loads the Go library, parses, rejects unsupported directives, starts/stops a userspace tunnel, and binds the loopback forwarder. |
+| Real WireGuard peer/Mac session | **Not tested** | The route hands the Rust core a loopback address; admission, pairing and media over that path still need a real PinnaceHost reachable through a real tunnel. |
+| WireGuard performance/power/handover | **Not tested** | No hardware measurement; the extra loopback hop and userspace stack cost are not quantified. |
 
 ## Known limitations
 
@@ -128,9 +136,14 @@ today).
 - PinnaceHost v0.1.5 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
   encodes those. A device without an HEVC decoder receives `unsupportedCodecs` from a stock host.
   The client advertises only decoders it can use: HEVC/H.264 video and AAC-ELD audio.
-- No Tailscale, WireGuard, relay, ICE or accounts. Hosts are reached by an IP literal or found
-  through DNS-SD; host names are not resolved. The `RouteProvider` seam exists but has one
-  implementation.
+- Embedded WireGuard is implemented as a userspace route (ADR 0005). It does not use
+  `VpnService`, does not capture other apps' traffic and does not resolve host names; the
+  PinnaceHost address inside the tunnel must be an IP literal covered by `AllowedIPs`.
+  `PostUp`/`PostDown`/`Table` and similar directives are rejected. QR import decodes an image
+  chosen from the photo picker (ZXing, on device); there is no live camera scanner and no camera
+  permission. No Tailscale, relay, ICE or
+  accounts; direct hosts are reached by IP literal or DNS-SD. WireGuard identity is separate from
+  Pinnace identity and host-key pinning.
 - Single session. A streaming display can continue in a native PiP window, but there is no
   background service or persistent notification; leaving without PiP is left to the OS.
 - The remote screen requests the safe viewport size and sends `resizeDisplay` when it changes

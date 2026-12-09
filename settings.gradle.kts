@@ -18,3 +18,4 @@ rootProject.name = "pinnace-android"
 
 include(":app")
 include(":core:protocol")
+include(":core:wireguard")
