@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,8 +38,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
@@ -60,13 +64,17 @@ internal fun WindowLaunchTransition(
     canCapture: () -> Boolean,
     onFinished: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    drawerTopInRoot: Float = Float.POSITIVE_INFINITY,
 ) = key(launch.id) {
     val entrance = remember { Animatable(0f) }
+    val dim = remember { Animatable(0f) }
     val reveal = remember { Animatable(0f) }
     val motion = MaterialTheme.motionScheme
     val latestCapture by rememberUpdatedState(canCapture)
     val latestFinished by rememberUpdatedState(onFinished)
     var previousPicture by remember { mutableStateOf<ImageBitmap?>(null) }
+    var promptBottomInRoot by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    val promptUncovered = promptBottomInRoot.isFinite() && drawerTopInRoot >= promptBottomInRoot
 
     LaunchedEffect(surfaceView) {
         if (surfaceView != null && launch.hasPreviousPicture && latestCapture()) {
@@ -76,11 +84,19 @@ internal fun WindowLaunchTransition(
     }
     LaunchedEffect(launch.revealing) {
         if (launch.revealing) {
-            reveal.animateTo(1f, motion.fastEffectsSpec())
+            // An already-visible warm window can complete immediately if no overlay was drawn.
+            if (!launch.hasPreviousPicture || previousPicture != null || dim.value > 0f || entrance.value > 0f) {
+                reveal.animateTo(1f, motion.fastEffectsSpec())
+            }
             latestFinished(launch.id)
         } else {
-            entrance.animateTo(1f, motion.fastEffectsSpec())
+            dim.animateTo(1f, motion.fastEffectsSpec())
         }
+    }
+    LaunchedEffect(launch.revealing, promptUncovered) {
+        // Give the prompt its own visible entrance. The host can finish while the drawer
+        // still covers the center, in which case the prompt stays out of the transition.
+        if (!launch.revealing && promptUncovered) entrance.animateTo(1f, motion.fastEffectsSpec())
     }
 
     val glow = MaterialTheme.colorScheme.primary
@@ -107,7 +123,7 @@ internal fun WindowLaunchTransition(
             Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    val opacity = if (launch.hasPreviousPicture) 0.48f * entrance.value else 1f
+                    val opacity = if (launch.hasPreviousPicture) 0.48f * dim.value else 1f
                     alpha = opacity * (1f - reveal.value)
                 }
                 .background(Color.Black),
@@ -117,6 +133,8 @@ internal fun WindowLaunchTransition(
             modifier = Modifier
                 .widthIn(max = 280.dp)
                 .padding(horizontal = 24.dp)
+                .onGloballyPositioned { promptBottomInRoot = it.boundsInRoot().bottom }
+                .then(if (promptUncovered) Modifier else Modifier.clearAndSetSemantics {})
                 .graphicsLayer { alpha = entrance.value * (1f - reveal.value) }
                 .testTag("window-launch-transition"),
             horizontalAlignment = Alignment.CenterHorizontally,

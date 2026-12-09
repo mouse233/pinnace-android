@@ -1,6 +1,5 @@
 package app.pinnace.android.ui.remote
 
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -23,8 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalAbsoluteTonalElevation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,11 +42,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -108,6 +115,7 @@ internal fun LauncherDrawer(
     moreExpanded: Boolean = false,
     moreMenu: @Composable (Boolean) -> Unit = {},
     onProgressChange: (Float) -> Unit = {},
+    onTopChange: (Float) -> Unit = {},
     bar: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
@@ -119,6 +127,7 @@ internal fun LauncherDrawer(
     val latestOnOpen by rememberUpdatedState(onOpen)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val latestOnProgress by rememberUpdatedState(onProgressChange)
+    val latestOnTopChange by rememberUpdatedState(onTopChange)
 
     BoxWithConstraints(
         modifier = modifier
@@ -156,12 +165,14 @@ internal fun LauncherDrawer(
         var settleJob by remember { mutableStateOf<Job?>(null) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
-        fun settleTo(target: Float, spec: AnimationSpec<Float> = settleSpec) {
+        fun settleTo(target: Float, selectionStart: Float = 0f) {
             settleJob?.cancel()
+            launchCloseStart = selectionStart
             settleJob = scope.launch {
-                animate(heightPx, target, animationSpec = spec) { value, _ ->
+                animate(heightPx, target, animationSpec = settleSpec) { value, _ ->
                     heightPx = value
                 }
+                launchCloseStart = 0f
             }
         }
 
@@ -169,6 +180,7 @@ internal fun LauncherDrawer(
 
         fun dragTo(newHeight: Float) {
             settleJob?.cancel()
+            launchCloseStart = 0f
             heightPx = newHeight.coerceIn(closedPx, expandedPx)
         }
 
@@ -226,8 +238,8 @@ internal fun LauncherDrawer(
 
                 !open -> {
                     openedByGesture = false
-                    if (isBusy && launchCloseStart == 0f) launchCloseStart = heightPx
-                    settleTo(closedPx)
+                    val start = if (isBusy && launchCloseStart == 0f) heightPx else launchCloseStart
+                    settleTo(closedPx, selectionStart = start)
                 }
             }
         }
@@ -256,6 +268,10 @@ internal fun LauncherDrawer(
         )
         val handleHeight = BAR_HANDLE_HEIGHT + (DRAG_HANDLE_HEIGHT - BAR_HANDLE_HEIGHT) * fade
         val horizontalInset = BAR_SIDE_INSET * (1f - fade)
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        val drawerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(
+            LocalAbsoluteTonalElevation.current + 3.dp,
+        )
 
         val showLauncher = open || heightPx > closedPx + 1f
 
@@ -287,15 +303,38 @@ internal fun LauncherDrawer(
                         // A finger on the sheet wins over any animation still running.
                         dragTo(heightPx - delta)
                     },
-                    onDragStarted = { settleJob?.cancel() },
+                    onDragStarted = {
+                        settleJob?.cancel()
+                        launchCloseStart = 0f
+                    },
                     onDragStopped = { velocity -> settleAfterDrag(velocity) },
                 ),
             shape = shape,
-            color = MaterialTheme.colorScheme.surface,
+            color = if (selecting) Color.Transparent else surfaceColor,
+            contentColor = contentColorFor(surfaceColor),
             tonalElevation = 3.dp,
             shadowElevation = 8.dp + 8.dp * fade,
         ) {
-            Column(modifier = Modifier.fillMaxSize().clip(shape)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { latestOnTopChange(it.boundsInRoot().top) }
+                    .clip(shape)
+                    .drawBehind {
+                        if (selecting) {
+                            // The bar travels just below the handle. Keep its background solid
+                            // and fade the rest of the panel along with the launcher content.
+                            val barBottom = (barHeight - BAR_HANDLE_HEIGHT + handleHeight).toPx()
+                                .coerceIn(0f, size.height)
+                            drawRect(drawerColor, size = Size(size.width, barBottom))
+                            drawRect(
+                                drawerColor.copy(alpha = contentOpacity),
+                                topLeft = Offset(0f, barBottom),
+                                size = Size(size.width, size.height - barBottom),
+                            )
+                        }
+                    },
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

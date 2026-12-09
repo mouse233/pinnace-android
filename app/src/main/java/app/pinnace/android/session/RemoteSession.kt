@@ -273,7 +273,9 @@ class RemoteSession(
     private var pumpJob: Job? = null
     private var reportJob: Job? = null
     private var launcherTimeoutJob: Job? = null
-    private var launchTimeoutJob: Job? = null
+    private var launchReplyJob: Job? = null
+    private var launchFrameJob: Job? = null
+    private var recoveringLaunchConnection = false
     private var nextLaunchId = 0L
     private val launchRequests = LaunchRequests()
     private val launchReveal = LaunchReveal()
@@ -525,9 +527,14 @@ class RemoteSession(
             isControllerFlow.value &&
             lockedUserFlow.value == null &&
             reconnectStatusFlow.value == null &&
+            !recoveringLaunchConnection &&
             HostFeature.LAUNCHER in connected.host.features
 
     private fun beginLaunch(info: Launching, request: ControlRequest) {
+        if (launchRequests.replyExpired) {
+            recoverLaunchConnection()
+            return
+        }
         val id = ++nextLaunchId
         val currentDecoder = decoder
         launchReveal.hold(id)
@@ -538,28 +545,57 @@ class RemoteSession(
         launcherProblemFlow.value = null
         modeFlow.value = RemoteMode.REMOTE
         launchRequests.queue(LaunchRequests.Command(id, request))
-        watchLaunchTimeout(id, LAUNCH_REPLY_TIMEOUT_MS)
         sendNextLaunch()
     }
 
     private fun sendNextLaunch() {
         val command = launchRequests.takeNext() ?: return
         val connection = connected.connection
+        launchReplyJob = scope.launch {
+            delay(LAUNCH_REPLY_TIMEOUT_MS)
+            if (connection !== connected.connection || !launchRequests.expireReply(command)) return@launch
+            // A cancelled launch can still receive a reply. Leave a healthy viewing session
+            // online until the next launch needs to recover the control connection.
+            if (launchingFlow.value != null) recoverLaunchConnection()
+        }
         scope.launch {
             try {
                 connection.send(Frame(Channel.CONTROL, encodeRequest(command.request)))
             } catch (_: PinnaceException) {
                 if (connection !== connected.connection || !launchRequests.failSend(command)) return@launch
+                cancelLaunchReplyTimer()
+                if (recoveringLaunchConnection) return@launch
                 failLaunch(command.id, LauncherProblem.LAUNCH_FAILED)
                 sendNextLaunch()
             }
         }
     }
 
-    private fun watchLaunchTimeout(id: Long, timeoutMs: Long) {
-        launchTimeoutJob?.cancel()
-        launchTimeoutJob = scope.launch {
-            delay(timeoutMs)
+    private fun cancelLaunchReplyTimer() {
+        launchReplyJob?.cancel()
+        launchReplyJob = null
+    }
+
+    private fun finishLaunchReply(): LaunchRequests.Command? {
+        val command = launchRequests.finish()
+        if (command != null) cancelLaunchReplyTimer()
+        return command
+    }
+
+    private fun recoverLaunchConnection() {
+        recoveringLaunchConnection = true
+        cancelLaunch()
+        launcherProblemFlow.value = LauncherProblem.LAUNCH_TIMEOUT
+        modeFlow.value = RemoteMode.LAUNCHER
+        // A reply carries no ID. Only a new connection can make it safe to send another
+        // command after expiry. Let the normal reconnect path re-admit the same host.
+        connected.connection.close()
+    }
+
+    private fun watchLaunchFrame(id: Long) {
+        launchFrameJob?.cancel()
+        launchFrameJob = scope.launch {
+            delay(LAUNCH_FRAME_TIMEOUT_MS)
             failLaunch(id, LauncherProblem.LAUNCH_TIMEOUT)
         }
     }
@@ -572,8 +608,8 @@ class RemoteSession(
     }
 
     private fun cancelLaunch() {
-        launchTimeoutJob?.cancel()
-        launchTimeoutJob = null
+        launchFrameJob?.cancel()
+        launchFrameJob = null
         launchRequests.cancelQueued()
         launchReveal.cancel()
         launchingFlow.value = null
@@ -588,8 +624,8 @@ class RemoteSession(
     private fun targetPicturePresented(id: Long) {
         val launch = launchingFlow.value?.takeIf { it.id == id } ?: return
         if (!launchReveal.finish(id)) return
-        launchTimeoutJob?.cancel()
-        launchTimeoutJob = null
+        launchFrameJob?.cancel()
+        launchFrameJob = null
         activeWindowFlow.value = ActiveWindow(launch.windowId, launch.title, launch.appName, launch.appPath)
         launchingFlow.value = launch.copy(revealing = true)
         fetchMenuBar()
@@ -597,7 +633,7 @@ class RemoteSession(
     }
 
     private fun onHostLaunched() {
-        val command = launchRequests.finish()
+        val command = finishLaunchReply()
         if (command == null) {
             // The host can also bring a window forward on its own or through the Dock menu.
             // Its reply has no window ID, so later Close Window must address the active window.
@@ -619,7 +655,7 @@ class RemoteSession(
             touchBarFlow.value = null
             closeButtonFlow.value = null
             launchReveal.confirm(command.id, arrivalUs())
-            watchLaunchTimeout(command.id, LAUNCH_FRAME_TIMEOUT_MS)
+            watchLaunchFrame(command.id)
             // Protocol v1 has no window ID on video. Ask for a fresh decode boundary once the
             // host confirms placement, then wait for its picture to go through the Surface.
             requestKeyframe(force = true)
@@ -628,7 +664,7 @@ class RemoteSession(
     }
 
     private fun onHostLaunchFailed(problem: LauncherProblem) {
-        val command = launchRequests.finish()
+        val command = finishLaunchReply()
         if (command != null) {
             failLaunch(command.id, problem)
             sendNextLaunch()
@@ -775,6 +811,7 @@ class RemoteSession(
         pumpJob?.cancel()
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
+        cancelLaunchReplyTimer()
         cancelLaunch()
         reconnectStatusFlow.value = null
         input.close()
@@ -803,6 +840,7 @@ class RemoteSession(
                 // closed connection is a consequence, not something to reconnect.
                 if (terminal.get()) return
                 val failure = error.asFailure()
+                cancelLaunchReplyTimer()
                 if (launchingFlow.value != null) {
                     cancelLaunch()
                     modeFlow.value = RemoteMode.LAUNCHER
@@ -889,6 +927,7 @@ class RemoteSession(
         launcherTimeoutJob?.cancel()
         // A launch belongs to the connection that was lost; its reply will not arrive here.
         launchRequests.reset()
+        recoveringLaunchConnection = false
         cancelLaunch()
         audioPlayer?.stop()
         audioPlayer = null
@@ -946,7 +985,9 @@ class RemoteSession(
                     Channel.CONTROL -> {
                         val response = decodeResponse(frame.payload)
                         withContext(Dispatchers.Main.immediate) {
-                            if (!terminal.get()) onControl(response)
+                            // A callback already queued from an expired connection can arrive
+                            // while its close is being processed.
+                            if (!terminal.get() && !recoveringLaunchConnection) onControl(response)
                         }
                     }
 
@@ -1313,6 +1354,7 @@ class RemoteSession(
         reconnectStatusFlow.value = null
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
+        cancelLaunchReplyTimer()
         cancelLaunch()
         input.close()
         audioPlayer?.stop()

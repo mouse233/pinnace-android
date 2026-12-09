@@ -12,6 +12,9 @@ internal class LaunchRequests {
     private var inFlight: Command? = null
     private var queued: Command? = null
 
+    var replyExpired: Boolean = false
+        private set
+
     val activeId: Long? get() = inFlight?.id
 
     fun queue(command: Command) {
@@ -26,11 +29,20 @@ internal class LaunchRequests {
         return command
     }
 
-    fun finish(): Command? = inFlight.also { inFlight = null }
+    fun expireReply(command: Command): Boolean {
+        if (inFlight !== command || replyExpired) return false
+        replyExpired = true
+        return true
+    }
+
+    fun finish(): Command? = inFlight.also {
+        inFlight = null
+        replyExpired = false
+    }
 
     fun failSend(command: Command): Boolean {
         if (inFlight !== command) return false
-        inFlight = null
+        finish()
         return true
     }
 
@@ -39,7 +51,7 @@ internal class LaunchRequests {
     }
 
     fun reset() {
-        inFlight = null
-        queued = null
+        finish()
+        cancelQueued()
     }
 }

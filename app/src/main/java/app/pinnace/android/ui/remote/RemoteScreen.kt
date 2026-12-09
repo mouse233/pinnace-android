@@ -267,6 +267,7 @@ fun RemoteScreen(
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
     // the same frame as the sheet instead of chasing it with a second animation.
     var launcherFraction by remember { mutableFloatStateOf(0f) }
+    var launcherTop by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
     val icons by session.icons.collectAsState()
@@ -1047,6 +1048,7 @@ fun RemoteScreen(
                             canCapture = { session.holdsLaunchPicture(launch.id) },
                             onFinished = session::finishLaunchAnimation,
                             modifier = Modifier.matchParentSize(),
+                            drawerTopInRoot = launcherTop,
                         )
                     }
                 }
@@ -1114,6 +1116,7 @@ fun RemoteScreen(
                     moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
                     moreMenu = moreMenu,
                     onProgressChange = { launcherFraction = it },
+                    onTopChange = { launcherTop = it },
                     bar = barContent,
                 )
             }
