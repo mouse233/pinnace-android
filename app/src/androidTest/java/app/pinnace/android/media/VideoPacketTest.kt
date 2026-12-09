@@ -2,6 +2,7 @@ package app.pinnace.android.media
 
 import app.pinnace.core.ffi.VideoHeader
 import app.pinnace.core.ffi.encodeVideoHeader
+import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,8 +26,10 @@ class VideoPacketTest {
         assertEquals(123_456uL, packet.sentAt)
         assertEquals(2, packet.unitCount)
         val expected = byteArrayOf(0, 0, 0, 1) + unitA + byteArrayOf(0, 0, 0, 1) + unitB
-        assertArrayEquals(expected, packet.annexB)
-        assertEquals(payload.size - VideoPacket.HEADER_LENGTH, packet.annexB.size)
+        val buffer = ByteBuffer.allocate(packet.byteCount)
+        packet.writeAnnexB(buffer)
+        assertEquals(payload.size - VideoPacket.HEADER_LENGTH, buffer.position())
+        assertArrayEquals(expected, buffer.array())
     }
 
     @Test
