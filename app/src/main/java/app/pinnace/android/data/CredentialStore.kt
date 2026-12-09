@@ -1,16 +1,8 @@
 package app.pinnace.android.data
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import java.io.File
-import java.nio.ByteBuffer
-import java.security.KeyStore
 import java.security.MessageDigest
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,9 +23,8 @@ import kotlinx.coroutines.withContext
 class CredentialStore(context: Context) {
 
     private val directory = File(context.filesDir, "credentials")
-    private val alias = "pinnace.credential.wrap.v1"
+    private val alias = ALIAS
     private val mutex = Mutex()
-    private val lock = Any()
 
     fun has(profileId: String): Boolean = fileFor(profileId).exists()
 
@@ -80,10 +71,7 @@ class CredentialStore(context: Context) {
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
         mutex.withLock {
             directory.deleteRecursively()
-            synchronized(lock) {
-                val keystore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-                if (keystore.containsAlias(alias)) keystore.deleteEntry(alias)
-            }
+            KeystoreAesGcm.deleteKey(alias)
         }
     }
 
@@ -94,56 +82,11 @@ class CredentialStore(context: Context) {
         return File(directory, "$digest.bin")
     }
 
-    private fun encrypt(payload: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val ciphertext = cipher.doFinal(payload)
-        val iv = cipher.iv
-        return ByteBuffer.allocate(MAGIC.size + 1 + 1 + iv.size + ciphertext.size)
-            .put(MAGIC)
-            .put(VERSION)
-            .put(iv.size.toByte())
-            .put(iv)
-            .put(ciphertext)
-            .array()
-    }
+    private fun encrypt(payload: ByteArray): ByteArray = KeystoreAesGcm.encrypt(alias, payload)
 
-    private fun decrypt(bytes: ByteArray): ByteArray {
-        require(bytes.size > MAGIC.size + 2) { "credential file is truncated" }
-        require(bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
-            "credential file has a bad header"
-        }
-        val version = bytes[MAGIC.size]
-        require(version == VERSION) { "credential file version $version is not supported" }
-        val ivLength = bytes[MAGIC.size + 1].toInt() and 0xFF
-        val ivStart = MAGIC.size + 2
-        require(bytes.size > ivStart + ivLength) { "credential file has a truncated IV" }
-        val iv = bytes.copyOfRange(ivStart, ivStart + ivLength)
-        val ciphertext = bytes.copyOfRange(ivStart + ivLength, bytes.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        return cipher.doFinal(ciphertext)
-    }
-
-    private fun getOrCreateKey(): SecretKey = synchronized(lock) {
-        val keystore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keystore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setUserAuthenticationRequired(false)
-                .build(),
-        )
-        generator.generateKey()
-    }
+    private fun decrypt(bytes: ByteArray): ByteArray = KeystoreAesGcm.decrypt(alias, bytes)
 
     private companion object {
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        val MAGIC = byteArrayOf('P'.code.toByte(), 'N'.code.toByte(), 'C'.code.toByte(), 'R'.code.toByte())
-        const val VERSION: Byte = 1
+        const val ALIAS = "pinnace.credential.wrap.v1"
     }
 }

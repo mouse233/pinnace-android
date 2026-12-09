@@ -125,11 +125,15 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.pinnace.android.R
+import app.pinnace.android.connection.Addresses
+import app.pinnace.android.connection.ConnectionRoute
+import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.PreviewCache
+import app.pinnace.android.data.WireGuardRepository
 import app.pinnace.android.security.BiometricGate
 import app.pinnace.android.session.ActiveWindow
 import app.pinnace.android.session.ConnectedHost
@@ -202,6 +206,8 @@ fun RemoteScreen(
     hosts: HostRepository,
     previews: PreviewCache,
     credentials: CredentialStore,
+    wireGuard: WireGuardRepository,
+    probe: HostProbe,
     onLeave: () -> Unit,
     /** How large a logical desktop this session asks the host for. */
     desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
@@ -1349,6 +1355,8 @@ fun RemoteScreen(
             ) {
                 EditHostScreen(
                     hosts = hosts,
+                    wireGuard = wireGuard,
+                    probe = probe,
                     profileId = connected.profileId,
                     onBack = { editingHost = false },
                     onSaved = { editingHost = false },
@@ -2335,6 +2343,10 @@ private fun StatsContent(
     val bestPath = remember(refreshTick) { connected.bestPath() }
     val activePath = remember(refreshTick) { connected.activePath() }
     val peerIp = remember(refreshTick) { connected.peerIp }
+    // A WireGuard session's path group sees 127.0.0.1; diagnostics name the real
+    // target and the chosen tunnel instead of the loopback forwarder.
+    val tunnel = connected.route as? ConnectionRoute.WireGuard
+    val peerLabel = tunnel?.let { Addresses.display(it.target) } ?: peerIp
     val codec = state?.videoCodec?.let {
         when (it) {
             VideoCodec.HEVC -> "HEVC"
@@ -2382,7 +2394,8 @@ private fun StatsContent(
         )
         StatsRow(
             stringResource(R.string.stats_path),
-            pathLabel(connected.pathKind) + " · " + carrierLabel(connected.carrier),
+            (tunnel?.let { "WireGuard · ${it.tunnelName}" } ?: pathLabel(connected.pathKind)) +
+                " · " + carrierLabel(connected.carrier),
         )
         StatsRow(
             stringResource(R.string.stats_host),
@@ -2398,13 +2411,15 @@ private fun StatsContent(
         )
         StatsRow(
             stringResource(R.string.stats_best_path),
-            bestPath?.let(::pathLabel),
+            if (tunnel != null) connected.route.label else bestPath?.let(::pathLabel),
         )
         StatsRow(
             stringResource(R.string.stats_active_path),
-            activePath?.let { "${it.label} · ${it.ip}" },
+            // The Rust path group was handed 127.0.0.1 for a tunneled route; its
+            // label is the loopback address, not the Mac. Use the route's label.
+            if (tunnel != null) connected.route.label else activePath?.let { "${it.label} · ${it.ip}" },
         )
-        StatsRow(stringResource(R.string.stats_peer), peerIp)
+        StatsRow(stringResource(R.string.stats_peer), peerLabel)
         TextButton(onClick = onRefreshPaths) {
             Text(stringResource(R.string.stats_refresh_paths))
         }

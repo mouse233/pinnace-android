@@ -15,6 +15,9 @@ sealed interface SessionFailure {
     /** No route to the host was confirmed within the timeout. */
     data class Unreachable(val detail: String) : SessionFailure
 
+    /** The chosen WireGuard tunnel is missing, misconfigured or could not start. */
+    data class WireGuardUnavailable(val detail: String) : SessionFailure
+
     /** A device with a different key answered where the saved address points. */
     data object HostIdentityMismatch : SessionFailure
 

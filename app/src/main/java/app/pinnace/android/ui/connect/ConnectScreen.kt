@@ -201,9 +201,7 @@ fun ConnectScreen(
         ConnectState(container, scope, profileId, onAdmitted)
     }
     var permissionDenied by remember { mutableStateOf(false) }
-    var awaitingPermission by remember {
-        mutableStateOf(!LocalNetworkPermission.isGranted(context))
-    }
+    var awaitingPermission by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -216,10 +214,17 @@ fun ConnectScreen(
         }
     }
     androidx.compose.runtime.LaunchedEffect(state) {
-        if (LocalNetworkPermission.isGranted(context)) {
+        // A WireGuard profile connects to a loopback forwarder and reaches the
+        // host through the tunnel's own UDP socket; only a direct route opens a
+        // LAN socket that Android 17 gates.
+        val profile = container.hosts.get(profileId)
+        val requiresLocalNetwork =
+            profile?.connectionMode == app.pinnace.android.data.ConnectionMode.Direct
+        if (!requiresLocalNetwork || LocalNetworkPermission.isGranted(context)) {
             awaitingPermission = false
             state.start()
         } else {
+            awaitingPermission = true
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         }
     }

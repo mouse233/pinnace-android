@@ -44,8 +44,12 @@ session's More sheet. A later pass closed the remaining client-side gaps: DNS-SD
 hosts with their pairing window open, authenticated reachability checks on the device list, the
 core's transport log in Settings, path diagnostics in the statistics sheet, Opus decoding when the
 device's decoder accepts it, automatic reconnection with backoff after a dropped connection, and
-passphrase-protected backup/restore of the device identity so pairings survive a reinstall. See
-[docs/release.md](docs/release.md) for what remains unverified. A streaming display
+passphrase-protected backup/restore of the device identity so pairings survive a reinstall. The
+WireGuard extension adds an embedded userspace tunnel (official wireguard-go + gVisor, no
+`VpnService`), `.conf`/QR-image import, Keystore-sealed tunnel keys, a per-device Direct or
+WireGuard route, and a loopback TCP/UDP forwarder that keeps the Rust core's QUIC/TLS, host-key
+pinning and admission unchanged. See [docs/adr/0005-embedded-wireguard.md](docs/adr/0005-embedded-wireguard.md)
+and [docs/release.md](docs/release.md) for what remains unverified. A streaming display
 also continues in a native picture-in-picture window: swiping home animates the picture into a
 PiP window with
 automatic entry, the same Surface keeps decoding, and the Mac's display keeps its resolution until
@@ -109,8 +113,9 @@ security review and the complete **Not tested** matrix.
 
 - PinnaceHost running on a Mac reachable by IP address (default port `5988`).
 - Android 12 (API 31) or later; `arm64-v8a` as the shipping ABI.
-- Direct connections by address, or a host found through its DNS-SD advertisement — no built-in
-  VPN, relay, NAT traversal, or accounts.
+- Direct connections by address, a host found through its DNS-SD advertisement, or an embedded
+  WireGuard tunnel to an address inside it. No system VPN, relay, NAT traversal or accounts; the
+  WireGuard route does not take the Android VPN slot and can coexist with a system VPN.
 
 ## Building
 
@@ -120,6 +125,7 @@ Prerequisites and exact versions are in [docs/testing.md](docs/testing.md).
 git submodule update --init --recursive
 
 scripts/build-native.sh release       # arm64-v8a + x86_64 Rust core, 16 KB checked
+scripts/build-wireguard.sh            # wireguard-go + gVisor AAR, 16 KB checked
 scripts/generate-bindings.sh          # Kotlin UniFFI bindings (committed)
 JAVA_HOME=<jdk21> ./gradlew :app:assembleDebug
 ```
@@ -135,8 +141,12 @@ attaches it to the workflow run. Release builds are unsigned; see
 2. Add the Mac's IPv4/IPv6 address and port (default `5988`) in the app, or use the search action
    to pick up a host advertising `_pinnace._tcp` with its pairing window open.
 3. Connect and enter the six-digit code; a Mac login password is asked only if the host wants one.
-   On Android 17 the system also asks to allow local network access; the connection needs it, and
-   after a denial the app offers a shortcut to its settings.
+   On Android 17 the system also asks to allow local network access; a direct connection needs it,
+   and after a denial the app offers a shortcut to its settings.
+4. To reach a Mac through WireGuard, import its `.conf` (or a QR image) in Settings → WireGuard
+   tunnels, then choose WireGuard in the device's Connection route and enter the PinnaceHost IP
+   and port inside that tunnel. The tunnel starts when a probe or session uses it and stops after
+   an idle minute; it never captures other apps' traffic.
 
 - "No answer from the host": check the address, that both devices are on the same network, and
   that the host's pairing window is open. "Test connection" only proves the TCP port answers; it
@@ -154,9 +164,10 @@ scripts/verify-native.sh
 JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest
 ```
 
-## Explicitly out of scope (MVP)
+## Explicitly out of scope
 
-- Tailscale, WireGuard, Cloudflare, ICE/STUN/TURN, relays.
+- Tailscale, Cloudflare, ICE/STUN/TURN, relays. (The embedded WireGuard route was added after the
+  MVP as a userspace extension; it is not `VpnService` and does not capture other apps.)
 - Active network scanning. Discovery only consumes a host's DNS-SD advertisement, which the
   protocol publishes while its pairing window is open.
 - Accounts, telemetry, ads, or developer-operated services.

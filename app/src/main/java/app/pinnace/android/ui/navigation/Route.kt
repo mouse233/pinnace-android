@@ -19,6 +19,12 @@ sealed interface Route : NavKey {
     data object Settings : Route
 
     @Serializable
+    data object WireGuardTunnels : Route
+
+    @Serializable
+    data class WireGuardEdit(val tunnelId: String? = null) : Route
+
+    @Serializable
     data class EditHost(val profileId: String? = null) : Route
 
     @Serializable

@@ -71,6 +71,19 @@ class HostRepository(private val context: Context) {
         }
     }
 
+    /** Points every host that used [tunnelId] back at its direct addresses. */
+    suspend fun clearWireGuardTunnel(tunnelId: String) {
+        mutate { current ->
+            current.map { profile ->
+                if (profile.wireGuard?.tunnelId == tunnelId) {
+                    profile.copy(connectionMode = ConnectionMode.Direct, wireGuard = null)
+                } else {
+                    profile
+                }
+            }
+        }
+    }
+
     /** Drops every saved host key, for when the device identity itself was replaced. */
     suspend fun forgetAllTrust() {
         mutate { current -> current.map { it.copy(hostKey = null) } }

@@ -1,19 +1,28 @@
 package app.pinnace.android.connection
 
+import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.IdentityStorage
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.PinnaceException
+import app.pinnace.wireguard.WireGuardProbeOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * How a saved host answers right now.
  *
- * [Online] means the pinned host key proved itself in a TLS handshake; nothing was admitted and no
+ * [Online] means the pinned host key proved itself in a TLS/QUIC handshake; nothing was admitted and no
  * pairing prompt was raised. [Reachable] is the weaker answer for a host that has not been paired
- * yet, where a TCP port is all that can be checked without trusting a stranger.
+ * yet, where a TCP handshake is all that can be checked without trusting a stranger. [label] names
+ * the route the check used, so a WireGuard probe reports the tunnel target rather than 127.0.0.1.
+ *
+ * [Refused] and [TimedOut] keep the remote probe's distinction: a closed target port is not the same
+ * as a peer or path that never answered.
  */
 sealed interface HostReachability {
     data object Unknown : HostReachability
@@ -25,65 +34,125 @@ sealed interface HostReachability {
         val label: String?,
     ) : HostReachability
 
-    data class Reachable(val millis: Long) : HostReachability
+    data class Reachable(val millis: Long, val label: String) : HostReachability
+    data class Refused(val detail: String, val label: String? = null) : HostReachability
+    data class TimedOut(val timeoutMs: Int, val label: String? = null) : HostReachability
     data object Unreachable : HostReachability
     data object IdentityChanged : HostReachability
     data class Failed(val detail: String) : HostReachability
 }
 
 /**
- * Probes a saved host without starting a session.
+ * Probes a saved host without starting a session, through the route the person chose.
  *
- * A paired host is confirmed through [PathGroup], which runs a QUIC/TLS handshake with the pinned
- * key; `refusedKey` separates a changed host from an unreachable one. An unpaired host only gets
- * the TCP reachability check, because accepting any key would prove nothing.
+ * A paired host is confirmed by the Rust core's real transport handshake with the pinned key. This
+ * deliberately does not wait on `confirmed()` first: that call observes only QUIC probes, while the
+ * QUIC/TCP race lives in `connect()`. Calling `connect()` directly lets a TCP-only network succeed
+ * and still rejects a changed host key.
+ *
+ * An unpaired WireGuard host is probed by dialing the real target through gVisor, never by opening
+ * the forwarder's loopback listener, which would prove nothing about the remote side. A direct
+ * unpaired host keeps the existing TCP reachability check.
  */
 class HostProbe(
     private val identityStorage: IdentityStorage,
+    private val routeProvider: RouteProvider = DirectRouteProvider,
 ) {
 
     suspend fun probe(
         profile: HostProfile,
         timeoutMs: UInt = 2_000u,
     ): HostReachability = withContext(Dispatchers.IO) {
-        if (profile.addresses.isEmpty()) {
-            return@withContext HostReachability.Failed("No address is saved.")
+        if (profile.connectionMode == ConnectionMode.WireGuard && profile.wireGuard == null) {
+            return@withContext HostReachability.Failed("No WireGuard tunnel is selected for this device.")
         }
-        if (profile.hostKey == null) {
-            return@withContext probeTcp(profile)
-        }
-        val identity = try {
-            identityStorage.loadOrCreate()
-        } catch (error: Exception) {
+        val lease = try {
+            routeProvider.acquire(profile)
+        } catch (error: RouteUnavailable) {
             return@withContext HostReachability.Failed(
-                error.message ?: error.javaClass.simpleName,
+                error.message ?: "The connection route is unavailable.",
             )
         }
+        try {
+            val route = lease.routes.firstOrNull()
+                ?: return@withContext HostReachability.Failed("No address is saved.")
+            val hostKey = profile.hostKey
+            if (hostKey == null) {
+                return@withContext when (route) {
+                    is ConnectionRoute.Direct -> probeDirectTcp(route)
+                    is ConnectionRoute.WireGuard ->
+                        probeRemoteTcp(lease, route, wireGuardProbeTimeout(timeoutMs))
+                }
+            }
+            probeAuthenticated(profile, lease, route, hostKey, timeoutMs)
+        } finally {
+            lease.close()
+        }
+    }
+
+    /**
+     * Verifies a paired host through the Rust core. `connect()` owns the QUIC/TCP race; a short
+     * outer timeout bounds the wait when neither carrier can reach the host.
+     */
+    private suspend fun probeAuthenticated(
+        profile: HostProfile,
+        lease: RouteLease,
+        route: ConnectionRoute,
+        hostKey: String,
+        timeoutMs: UInt,
+    ): HostReachability {
+        val identity = try {
+            identityStorage.loadOrCreate()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return HostReachability.Failed(error.message ?: error.javaClass.simpleName)
+        }
         val group = try {
-            PathGroup(identity, listOf(profile.hostKey))
+            PathGroup(identity, listOf(hostKey))
         } catch (error: PinnaceException) {
             identity.destroy()
-            return@withContext HostReachability.Failed(error.message ?: "Path group failed.")
+            return HostReachability.Failed(error.message ?: "Path group failed.")
+        }
+        val wait = if (profile.connectionMode == ConnectionMode.WireGuard) {
+            maxOf(timeoutMs, 10_000u)
+        } else {
+            maxOf(timeoutMs, 5_000u)
         }
         try {
-            profile.addresses.forEach { address ->
-                group.addAddress(address.host, address.port.toUShort())
-            }
+            lease.addTo(group)
             val started = System.nanoTime()
-            val confirmed = group.confirmed(timeoutMs)
-            val millis = (System.nanoTime() - started) / 1_000_000
-            when {
-                confirmed -> HostReachability.Online(
-                    millis = millis,
-                    kind = group.best(),
-                    label = group.active()?.label,
-                )
+            val connection = try {
+                withTimeout(wait.toLong()) { group.connect() }
+            } catch (timedOut: TimeoutCancellationException) {
+                return if (group.refusedKey()) {
+                    HostReachability.IdentityChanged
+                } else {
+                    HostReachability.TimedOut(wait.toInt(), route.label)
+                }
+            } catch (error: PinnaceException) {
+                return when {
+                    group.refusedKey() || error.indicatesKeyMismatch() ->
+                        HostReachability.IdentityChanged
 
-                group.refusedKey() -> HostReachability.IdentityChanged
-                else -> HostReachability.Unreachable
+                    error is PinnaceException.Dead ->
+                        HostReachability.TimedOut(wait.toInt(), route.label)
+
+                    else -> HostReachability.Failed(error.message ?: "The probe failed.")
+                }
             }
-        } catch (error: PinnaceException) {
-            HostReachability.Failed(error.message ?: "The probe failed.")
+            val millis = (System.nanoTime() - started) / 1_000_000
+            try {
+                connection.close()
+            } catch (_: Exception) {
+            }
+            return HostReachability.Online(
+                millis = millis,
+                kind = group.best(),
+                // The Rust group was handed 127.0.0.1 for a tunneled route; the
+                // route's own label names the real target.
+                label = route.label,
+            )
         } finally {
             try {
                 group.destroy()
@@ -96,13 +165,64 @@ class HostProbe(
         }
     }
 
-    private suspend fun probeTcp(profile: HostProfile): HostReachability {
-        val address = profile.addresses.first()
-        return when (val probe = ConnectionDiagnostics.probeTcp(address)) {
-            is ConnectionDiagnostics.Probe.Reachable -> HostReachability.Reachable(probe.millis)
-            is ConnectionDiagnostics.Probe.Refused -> HostReachability.Unreachable
-            is ConnectionDiagnostics.Probe.TimedOut -> HostReachability.Unreachable
-            is ConnectionDiagnostics.Probe.Failed -> HostReachability.Failed(probe.detail)
+    private suspend fun probeRemoteTcp(
+        lease: RouteLease,
+        route: ConnectionRoute.WireGuard,
+        timeoutMs: UInt,
+    ): HostReachability {
+        val result = lease.probeRemoteTcp(timeoutMs.toInt())
+            ?: return HostReachability.Failed("The WireGuard probe is unavailable.")
+        return when (result.outcome) {
+            WireGuardProbeOutcome.Reachable ->
+                HostReachability.Reachable(result.millis, route.label)
+
+            WireGuardProbeOutcome.Refused ->
+                HostReachability.Refused(result.detail, route.label)
+
+            WireGuardProbeOutcome.Timeout ->
+                HostReachability.TimedOut(timeoutMs.toInt(), route.label)
+
+            WireGuardProbeOutcome.Unreachable ->
+                HostReachability.Unreachable
+
+            WireGuardProbeOutcome.Unavailable ->
+                HostReachability.Failed(result.detail.ifBlank { "The WireGuard tunnel is not running." })
+
+            // The app cancels the coroutine that owns the probe; let cancellation
+            // propagate instead of turning it into an offline status.
+            WireGuardProbeOutcome.Canceled ->
+                throw CancellationException("The WireGuard probe was canceled.")
+
+            WireGuardProbeOutcome.Failed ->
+                HostReachability.Failed(result.detail.ifBlank { "The probe failed." })
         }
+    }
+
+    private suspend fun probeDirectTcp(route: ConnectionRoute.Direct): HostReachability =
+        when (val probe = ConnectionDiagnostics.probeTcp(route.address)) {
+            is ConnectionDiagnostics.Probe.Reachable ->
+                HostReachability.Reachable(probe.millis, route.label)
+
+            is ConnectionDiagnostics.Probe.Refused ->
+                HostReachability.Refused(probe.detail, route.label)
+
+            is ConnectionDiagnostics.Probe.TimedOut ->
+                HostReachability.TimedOut(probe.timeoutMs, route.label)
+
+            is ConnectionDiagnostics.Probe.Failed ->
+                HostReachability.Failed(probe.detail)
+        }
+
+    private fun wireGuardProbeTimeout(timeoutMs: UInt): UInt = maxOf(timeoutMs, 8_000u)
+
+    /**
+     * rustls reports a wrong pinned certificate as an InvalidCertificate error;
+     * the generic typed error only says Network. This keeps the UI's "different
+     * device" diagnosis for a TCP-only mismatch.
+     */
+    private fun PinnaceException.indicatesKeyMismatch(): Boolean {
+        if (this !is PinnaceException.Network) return false
+        return detail.contains("ApplicationVerificationFailure", ignoreCase = true) ||
+            detail.contains("InvalidCertificate", ignoreCase = true)
     }
 }
