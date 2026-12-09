@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -216,6 +217,7 @@ internal fun LauncherContent(
     problem: LauncherProblem?,
     isBusy: Boolean,
     stageFraction: Float,
+    warmExpanded: Boolean = stageFraction >= 1f,
     scrollEnabled: Boolean,
     onOpenApp: (LauncherAppInfo) -> Unit,
     onShowWindow: (LauncherWindowInfo) -> Unit,
@@ -246,6 +248,7 @@ internal fun LauncherContent(
         problem = problem,
         enabled = isController && !isBusy,
         stageFraction = stageFraction.coerceIn(0f, 1f),
+        warmExpanded = warmExpanded,
         scrollEnabled = scrollEnabled,
         onOpenApp = onOpenApp,
         onShowWindow = onShowWindow,
@@ -275,6 +278,7 @@ private fun LauncherBody(
     problem: LauncherProblem?,
     enabled: Boolean,
     stageFraction: Float,
+    warmExpanded: Boolean,
     scrollEnabled: Boolean,
     onOpenApp: (LauncherAppInfo) -> Unit,
     onShowWindow: (LauncherWindowInfo) -> Unit,
@@ -299,14 +303,19 @@ private fun LauncherBody(
     ) {
         // Host header, search and any banner: expanded-only. The item stays in the grid even at
         // compact so the spacing after it never changes; its content is measured at full size and
-        // collapsed to zero height while the stage is compact.
+        // collapsed to zero height while the stage is compact. Once the sheet has warmed the
+        // expanded stage it is kept composed (and measured) while invisible, so the release does
+        // not pay for its first composition.
         item(span = { GridItemSpan(maxLineSpan) }) {
-            if (stageFraction > 0f) {
+            if (warmExpanded) {
                 Column(
                     modifier = Modifier
                         .clipToBounds()
                         .collapseVertically(stageFraction)
-                        .alpha(stageFraction),
+                        .alpha(stageFraction)
+                        // Fully transparent content is not part of the screen for accessibility
+                        // until the stage has actually arrived.
+                        .then(if (stageFraction < 1f) Modifier.clearAndSetSemantics {} else Modifier),
                     verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
                 ) {
                     LauncherHeader(
@@ -370,6 +379,7 @@ private fun LauncherBody(
                     windows = filtered.windows,
                     cardHeight = cardHeight,
                     stageFraction = stageFraction,
+                    warmExpanded = warmExpanded,
                     icons = icons,
                     thumbnails = thumbnails,
                     enabled = enabled,
@@ -398,9 +408,19 @@ private fun LauncherBody(
             }
         }
 
-        if (stageFraction > 0f && (filtered.apps.isNotEmpty() || query.isBlank())) {
+        // The library is composed as soon as the expanded stage is warmed, while the sheet is still
+        // on the compact detent: its items sit below the Dock, outside the compact surface, and
+        // stay fully transparent. Its icons therefore decode while the user is still at level 1
+        // instead of in the frame that swaps stages.
+        val hideExpanded = stageFraction < 1f
+        if (warmExpanded && (filtered.apps.isNotEmpty() || query.isBlank())) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(modifier = Modifier.alpha(stageFraction).testTag("launcher-all-apps")) {
+                Box(
+                    modifier = Modifier
+                        .alpha(stageFraction)
+                        .testTag("launcher-all-apps")
+                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
                     SectionHeader(
                         title = stringResource(R.string.launcher_all_apps),
                         count = filtered.apps.size,
@@ -408,7 +428,11 @@ private fun LauncherBody(
                 }
             }
             gridItems(filtered.apps, key = { it.path }) { app ->
-                Box(modifier = Modifier.alpha(stageFraction)) {
+                Box(
+                    modifier = Modifier
+                        .alpha(stageFraction)
+                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
                     AppTile(
                         app = app,
                         icon = icons[app.path],
@@ -420,9 +444,13 @@ private fun LauncherBody(
             }
         }
 
-        if (stageFraction > 0f && filtered.isEmpty && query.isNotBlank()) {
+        if (warmExpanded && filtered.isEmpty && query.isNotBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(modifier = Modifier.alpha(stageFraction)) {
+                Box(
+                    modifier = Modifier
+                        .alpha(stageFraction)
+                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
                     EmptyHint(stringResource(R.string.launcher_no_matches))
                 }
             }
@@ -432,15 +460,16 @@ private fun LauncherBody(
 
 /**
  * The window area. Both stages are laid out once at their own row count: the compact one in a
- * single row, the expanded one in two. During the release transition the incoming strip fades in
- * while the outgoing one fades out, and the container's height follows the fraction so the Dock
- * below travels smoothly instead of being cross-faded against a second copy of itself.
+ * single row, the expanded one in two. Once the expanded stage is warm, the incoming strip has
+ * already been composed and decoded, so the release only fades one over the other while the
+ * container's height follows the fraction. The hidden strip is kept out of the semantics tree.
  */
 @Composable
 private fun WindowSection(
     windows: List<LauncherWindowInfo>,
     cardHeight: Dp,
     stageFraction: Float,
+    warmExpanded: Boolean,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
     enabled: Boolean,
@@ -459,7 +488,7 @@ private fun WindowSection(
             .height(lerp(compactHeight, expandedHeight, stageFraction))
             .clipToBounds(),
     ) {
-        if (stageFraction < 1f) {
+        if (warmExpanded) {
             WindowStrip(
                 rowsOfWindows = compactRows,
                 cardHeight = cardHeight,
@@ -468,12 +497,18 @@ private fun WindowSection(
                 enabled = enabled && stageFraction < 0.5f,
                 tagPrefix = "compact-window",
                 scrollState = compactScroll,
-                modifier = Modifier.alpha(1f - stageFraction),
+                modifier = Modifier
+                    .alpha(1f - stageFraction)
+                    .then(
+                        if (stageFraction >= 0.5f) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ),
                 onShowWindow = onShowWindow,
                 onWindowLongPress = onWindowLongPress,
             )
-        }
-        if (stageFraction > 0f) {
             WindowStrip(
                 rowsOfWindows = expandedRows,
                 cardHeight = cardHeight,
@@ -482,7 +517,15 @@ private fun WindowSection(
                 enabled = enabled && stageFraction >= 0.5f,
                 tagPrefix = "window",
                 scrollState = expandedScroll,
-                modifier = Modifier.alpha(stageFraction),
+                modifier = Modifier
+                    .alpha(stageFraction)
+                    .then(
+                        if (stageFraction < 0.5f) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ),
                 onShowWindow = onShowWindow,
                 onWindowLongPress = onWindowLongPress,
             )
