@@ -5,6 +5,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,8 +72,7 @@ class LauncherContentTest {
                         thumbnails = emptyMap(),
                         problem = null,
                         isBusy = false,
-                        stageFraction = 1f,
-                        scrollEnabled = true,
+                        progress = remember { mutableFloatStateOf(1f) },
                         onOpenApp = {},
                         onShowWindow = {},
                         onWindowLongPress = {},
@@ -219,8 +219,7 @@ class LauncherContentTest {
                         thumbnails = emptyMap(),
                         problem = null,
                         isBusy = false,
-                        stageFraction = 1f,
-                        scrollEnabled = true,
+                        progress = remember { mutableFloatStateOf(1f) },
                         onOpenApp = {},
                         onShowWindow = {},
                         onWindowLongPress = {},
@@ -414,7 +413,7 @@ class LauncherContentTest {
     }
 
     @Test
-    fun draggingUpKeepsTheCompactContentUntilRelease() {
+    fun draggingUpRevealsTheExpandedContentBeforeRelease() {
         compose.setContent {
             PinnaceTheme {
                 var open by remember { mutableStateOf(true) }
@@ -456,17 +455,17 @@ class LauncherContentTest {
         }
         compose.onNodeWithTag("compact-window-1").assertExists()
 
-        // Drag the sheet all the way to the expanded detent without lifting the finger. The sheet
-        // moves to the top, but the content must stay on the compact stage.
+        // The content follows the sheet. By the time the sheet reaches the top the expanded layer
+        // is the one on screen, before the finger is lifted.
         compose.onNodeWithTag("launcher-drawer").performTouchInput {
             down(center)
             moveBy(Offset(0f, -height * 1.5f))
         }
-        compose.onNodeWithTag("compact-window-1").assertExists()
-        compose.onNodeWithTag("window-1").assertDoesNotExist()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
+        compose.onNodeWithTag("window-1").assertExists()
+        compose.onNodeWithText("All apps").assertExists()
+        compose.onNodeWithTag("compact-window-1").assertDoesNotExist()
 
-        // The release is what swaps the layout.
+        // Releasing only settles the sheet; the content is already at the expanded stage.
         compose.onNodeWithTag("launcher-drawer").performTouchInput { up() }
         compose.onNodeWithTag("window-1").assertExists()
         compose.onNodeWithText("All apps").assertIsDisplayed()
