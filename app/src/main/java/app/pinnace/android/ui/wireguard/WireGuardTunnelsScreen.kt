@@ -301,6 +301,7 @@ private fun TunnelCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var failed by remember(summary.id) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp),
@@ -311,10 +312,10 @@ private fun TunnelCard(
             ) {
                 Text(summary.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (expanded) {
-                        stringResource(R.string.wireguard_status_running)
-                    } else {
-                        stringResource(R.string.wireguard_status_unknown)
+                    when {
+                        !expanded -> stringResource(R.string.wireguard_status_unknown)
+                        failed -> stringResource(R.string.wireguard_status_failed)
+                        else -> stringResource(R.string.wireguard_status_running)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -331,7 +332,7 @@ private fun TunnelCard(
         }
         if (expanded) {
             HorizontalDivider()
-            TunnelStatus(container = container, tunnelId = summary.id)
+            TunnelStatus(container = container, tunnelId = summary.id, onError = { failed = it })
         }
         Text(
             text = if (expanded) {
@@ -354,14 +355,16 @@ private fun TunnelCard(
  * the screen leaves; the manager then stops the tunnel after its idle grace.
  */
 @Composable
-private fun TunnelStatus(container: AppContainer, tunnelId: String) {
+private fun TunnelStatus(container: AppContainer, tunnelId: String, onError: (Boolean) -> Unit) {
     val resources = LocalResources.current
     var status by remember(tunnelId) { mutableStateOf<WireGuardStatus?>(null) }
     var error by remember(tunnelId) { mutableStateOf<String?>(null) }
     LaunchedEffect(tunnelId) {
+        onError(false)
         val tunnel = container.wireGuard.get(tunnelId)
         if (tunnel == null) {
             error = resources.getString(R.string.wireguard_not_found)
+            onError(true)
             return@LaunchedEffect
         }
         val lease = try {
@@ -370,6 +373,7 @@ private fun TunnelStatus(container: AppContainer, tunnelId: String) {
             throw cancelled
         } catch (failure: Exception) {
             error = failure.message ?: failure.javaClass.simpleName
+            onError(true)
             return@LaunchedEffect
         }
         try {

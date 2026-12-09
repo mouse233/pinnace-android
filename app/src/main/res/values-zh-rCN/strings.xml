@@ -308,6 +308,7 @@
     <string name="wireguard_status_unknown">未检查状态</string>
     <string name="wireguard_status_starting">正在启动…</string>
     <string name="wireguard_status_error">无法读取隧道：%1$s</string>
+    <string name="wireguard_status_failed">启动失败</string>
     <string name="wireguard_status_running">运行中</string>
     <string name="wireguard_status_handshake">握手 %1$s</string>
     <string name="wireguard_status_no_handshake">尚未握手</string>
