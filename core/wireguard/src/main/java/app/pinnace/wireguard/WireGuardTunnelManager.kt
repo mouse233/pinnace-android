@@ -105,6 +105,20 @@ class WireGuardTunnelManager internal constructor(
         }
 
         fun refresh() = refreshTunnel(key)
+
+        /**
+         * A real remote TCP probe through this route's tunnel and fixed target,
+         * not through the loopback forwarder. The lease keeps the tunnel alive
+         * for the duration; cancellation propagates to the Go dial.
+         */
+        suspend fun probeTcp(timeoutMs: Int): WireGuardTcpProbe {
+            val runtime = synchronized(lock) { tunnels[key] }
+                ?: return WireGuardTcpProbe(
+                    outcome = WireGuardProbeOutcome.Unavailable,
+                    detail = "The WireGuard tunnel is not running.",
+                )
+            return runtime.tunnel.probeTcp(host, port, timeoutMs)
+        }
     }
 
     suspend fun acquireTunnel(key: String, config: WireGuardConfig): TunnelLease =
@@ -294,6 +308,7 @@ internal interface WireGuardBackend {
     interface TunnelHandle {
         suspend fun status(): WireGuardStatus
         suspend fun forward(targetHost: String, targetPort: Int): ForwarderHandle
+        suspend fun probeTcp(targetHost: String, targetPort: Int, timeoutMs: Int): WireGuardTcpProbe
         fun refresh()
         fun close()
     }
@@ -320,6 +335,12 @@ internal object NativeWireGuardBackend : WireGuardBackend {
                     override fun close() = forwarder.close()
                 }
             }
+
+            override suspend fun probeTcp(
+                targetHost: String,
+                targetPort: Int,
+                timeoutMs: Int,
+            ): WireGuardTcpProbe = tunnel.probeTcp(targetHost, targetPort, timeoutMs)
 
             override fun refresh() = tunnel.refresh()
             override fun close() = tunnel.close()

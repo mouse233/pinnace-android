@@ -302,6 +302,16 @@ fun EditHostScreen(
                 is HostReachability.Reachable ->
                     resources.getString(R.string.test_reachable_unpaired, result.label, result.millis)
 
+                is HostReachability.Refused -> resources.getString(
+                    R.string.test_refused,
+                    result.label ?: profile.displayName,
+                )
+
+                is HostReachability.TimedOut -> resources.getString(
+                    R.string.test_timeout,
+                    result.label ?: profile.displayName,
+                )
+
                 HostReachability.IdentityChanged ->
                     resources.getString(R.string.test_identity_changed)
 

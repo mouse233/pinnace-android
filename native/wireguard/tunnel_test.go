@@ -98,14 +98,16 @@ func pairedConfigs(t testing.TB) (*parsedConfig, *parsedConfig) {
 func startPair(t testing.TB) (*Tunnel, *Tunnel) {
 	t.Helper()
 	aConfig, bConfig := pairedConfigs(t)
-	a, err := startTunnel(aConfig)
-	if err != nil {
-		t.Fatalf("start A: %v", err)
-	}
+	// B first: A's first handshake then reaches a listening peer, instead of
+	// being lost and retried after WireGuard's five-second handshake interval.
 	b, err := startTunnel(bConfig)
 	if err != nil {
-		a.Close()
 		t.Fatalf("start B: %v", err)
+	}
+	a, err := startTunnel(aConfig)
+	if err != nil {
+		b.Close()
+		t.Fatalf("start A: %v", err)
 	}
 	t.Cleanup(func() {
 		a.Close()

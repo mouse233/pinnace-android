@@ -79,8 +79,9 @@ that empty-content figure. Scrolling back over rows the LazyGrid had disposed co
 frames (p99 105 ms) when every re-entry decoded its icon again; the shared decode cache targets
 under 1-2%. Both figures still need to be re-measured on the two-layer build.
 
-The full `connectedDebugAndroidTest` suite (34 tests, including four WireGuard native tests and one Keystore storage test) passed
-on 2026-12-09 on the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`).
+The full `connectedDebugAndroidTest` suite (39 tests, including five WireGuard native tests,
+four transport tests against the real Rust core, and one Keystore storage test) passed on
+2026-12-09 on the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`).
 
 ## Known test gaps
 
@@ -96,6 +97,26 @@ on 2026-12-09 on the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`).
   the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`): 4 tests, 0 failures. It does not
   reach a peer. `WireGuardStorageTest` round-trips a tunnel document through the real Android
   Keystore envelope and the DataStore summary, then verifies deletion removes both.
+  `remoteProbeDoesNotTrustTheLocalForwarder` verifies that a healthy loopback forwarder does not
+  make an unreachable remote target report reachable.
+- `PathGroupTransportTest` (instrumented) uses the real pinned Rust core: a real `Listener` with
+  TLS 1.3 and pinned keys, plus a controllable TCP-only forwarder. It covers TLS/TCP fallback with
+  UDP blocked, finite failure with neither carrier, cancellation of `connect()`, and `HostProbe`
+  reporting a TCP-only host online. The core is not modified.
+  - The QUIC-only and both-carrier variants of this in-process harness were exercised but are not
+    kept in the stable suite: when the Rust host `Listener` and client `PathGroup` share one
+    process, UniFFI's native future poll intermittently stalls, a harness/FFI interaction rather
+    than the app's remote-host path. QUIC-only and QUIC-preference are covered by the upstream
+    `cargo test -p pinnace-core transport::tests` suite (real Listener, 20 tests) and were also
+    observed working through this harness before the stall.
+  - A changed host key is rejected by pinned TLS in all carriers; upstream TLS tests cover
+    pinning. Over a TCP-only path the pinned core reports it as a network error, so the "different
+    device" UI diagnosis is only guaranteed when the QUIC probe can observe the refusal.
+- `native/wireguard/probe_test.go` covers the remote probe: a real listener, an unreachable peer
+  while the local forwarder is healthy, a closed remote port (`refused`), timeout, cancellation,
+  target validation and closed-tunnel refusal.
+- Upstream `cargo test -p pinnace-core transport::tests` (20 tests) also passes; the submodule was
+  not changed.
 - The Go tests in `native/wireguard` start two real wireguard-go devices over loopback UDP and
   exchange a real WireGuard handshake. They cover IPv4 and IPv6 TCP and UDP, the loopback
   forwarder (shared TCP/UDP port, datagram sessions), target enforcement against `AllowedIPs`,

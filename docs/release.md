@@ -123,7 +123,9 @@ today).
 | Performance (1080p60, 30-minute run, p95 latency) | **Not tested** | Requires a real Mac and network; no numbers are claimed. |
 | Build size | Measured | `libgojni.so`: 6.52 MB (arm64-v8a), 6.95 MB (x86_64), stripped. The debug APK (both ABIs, unstripped dex) measures ~116 MB; it grew by roughly the two native libraries. These are debug/unminified artifacts, not a store-size claim. |
 | WireGuard data path (TCP/UDP, IPv4/IPv6, handshake, forwarder) | Automated, **not remote interop** | Go tests start two real wireguard-go devices over loopback and pass a real handshake, TCP/UDP on both families, the shared-port forwarder, `AllowedIPs` enforcement, status and cleanup. No remote peer, Android device or real Mac was available. |
-| Android instrumented suite | Passed on an emulator | 34 tests, 0 failures, on Android 37 arm64 16 KB (`Pixel_10_Pro`), including the four WireGuard native tests and the Keystore storage round trip. |
+| Android instrumented suite | Passed on an emulator | 39 tests, 0 failures, on Android 37 arm64 16 KB (`Pixel_10_Pro`), including five WireGuard native tests, four transport tests against the real Rust core, and the Keystore storage round trip. |
+| QUIC/TCP fallback | Passed on an emulator and in upstream Rust tests | `PathGroupTransportTest`: TLS/TCP with UDP blocked, finite failure with neither, cancellation, TCP-only `HostProbe` online. Upstream `cargo test -p pinnace-core transport::tests`: 20 passed, covering QUIC-only, TCP-only and both. The in-process Android host/client QUIC harness can stall in UniFFI's native poll and is not in the stable suite; a real host is a separate process. |
+| WireGuard remote probe | Passed in Go and on an emulator | A real `netstack.DialContextTCP` distinguishes reachable/refused/timeout; a live local forwarder with a dead remote target is not reachable. |
 | WireGuard Android library load/parse/start | Passed on an emulator | `WireGuardNativeTest` ran on Android 37 arm64 16 KB (`Pixel_10_Pro`): 4 tests, 0 failures; it loads the Go library, parses, rejects unsupported directives, starts/stops a userspace tunnel, and binds the loopback forwarder. |
 | Real WireGuard peer/Mac session | **Not tested** | The route hands the Rust core a loopback address; admission, pairing and media over that path still need a real PinnaceHost reachable through a real tunnel. |
 | WireGuard performance/power/handover | **Not tested** | No hardware measurement; the extra loopback hop and userspace stack cost are not quantified. |
@@ -136,6 +138,9 @@ today).
 - PinnaceHost v0.1.5 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
   encodes those. A device without an HEVC decoder receives `unsupportedCodecs` from a stock host.
   The client advertises only decoders it can use: HEVC/H.264 video and AAC-ELD audio.
+- A changed host key over a TCP-only path is still rejected by pinned TLS, but the pinned core
+  exposes it as a network failure rather than `refusedKey`, so the UI may say unreachable instead
+  of "different device". No connection is accepted. This is an upstream API limitation.
 - Embedded WireGuard is implemented as a userspace route (ADR 0005). It does not use
   `VpnService`, does not capture other apps' traffic and does not resolve host names; the
   PinnaceHost address inside the tunnel must be an IP literal covered by `AllowedIPs`.

@@ -119,6 +119,24 @@ can therefore never be sent through the system network.
   is required to be an IP literal so the Rust core never performs a system DNS lookup that would
   leave the tunnel. Search domains are rejected. DNS therefore only affects code that asks the
   netstack to resolve a name; the current Pinnace transport does not.
+- Reachability of an unpaired host uses the Go `TCPProbe` (`BeginProbe`/`Await`), which dials the
+  fixed target through gVisor. The forwarder's local listener accepting a connection is never
+  treated as remote reachability.
+- The client calls `PathGroup.connect()` directly under a finite timeout. In the pinned core,
+  `confirmed()` observes QUIC probes only while `connect()` performs the QUIC/TLS-TCP race, so a
+  QUIC-first gate would block TCP fallback. The timeout runs on the caller's dispatcher while the
+  blocking UniFFI poll runs on `Dispatchers.IO`, so a busy native poll cannot freeze the UI. A
+  cancelled/timed-out `connect()` frees the UniFFI Rust future, and the Kotlin finally block
+  closes the connection, path group, identity and route lease.
+- Test harness note: an in-process Rust `Listener` and client `PathGroup` share one Rust runtime
+  and UniFFI poll table. On the emulator that combination intermittently stalls inside
+  `ffi_*_rust_future_poll_*`; it is not the production shape (the host is a separate process).
+  The stable Android transport tests therefore use TCP-only and timeout/cancel cases; QUIC-only
+  and QUIC-preference are covered by the upstream Rust transport tests with a real Listener.
+- Upstream limitation: a changed pinned key over QUIC sets `refusedKey()`; over a TCP-only path the
+  pinning still fails the TLS handshake, but the typed API exposes it only as a network error, so
+  the UI cannot always label that case "different device". It never accepts the host. A future
+  upstream error variant could remove this ambiguity without changing the client's trust model.
 - No real remote WireGuard peer or real PinnaceHost session was available in this environment.
   The Go tests run two real wireguard-go devices over loopback and exercise handshake, IPv4/IPv6,
   TCP/UDP, the forwarder and cleanup; device load/parse is covered by an instrumentation test.

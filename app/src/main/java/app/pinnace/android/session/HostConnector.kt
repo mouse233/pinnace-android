@@ -18,6 +18,10 @@ import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.PinnaceException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * Opens a direct connection to a saved host and drives it through admission. Trust is saved only when the
@@ -27,7 +31,7 @@ class HostConnector(
     private val identityStorage: IdentityStorage,
     private val hosts: HostRepository,
     private val routeProvider: RouteProvider = DirectRouteProvider,
-    private val connectTimeoutMs: UInt = 8_000u,
+    private val connectTimeoutMs: UInt = 15_000u,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -72,28 +76,29 @@ class HostConnector(
         try {
             lease.addTo(group)
 
-            val confirmed = try {
-                val wait = if (profile.connectionMode == ConnectionMode.WireGuard) {
-                    maxOf(connectTimeoutMs, 12_000u)
-                } else {
-                    connectTimeoutMs
+            // connect() owns the upstream QUIC/TCP race: it starts a TLS/TCP
+            // handshake beside the QUIC one and uses TCP if QUIC has not finished
+            // its head start. confirmed() observes only QUIC probes, so waiting
+            // for it first would strand TCP-only networks. The outer timeout is
+            // finite and cancelling it frees the Rust future (and its sockets).
+            val live = try {
+                // The timeout runs on the caller's dispatcher; the blocking
+                // poll of the Rust future runs on IO. Otherwise a busy UniFFI
+                // poll can starve the timer and hang the main thread.
+                withTimeout(connectTimeoutMs.toLong()) {
+                    withContext(Dispatchers.IO) { group.connect() }
                 }
-                group.confirmed(wait)
-            } catch (error: PinnaceException) {
-                throw SessionException(error.asSessionFailure(), error)
-            }
-            if (!confirmed) {
+            } catch (timedOut: TimeoutCancellationException) {
                 val failure = if (group.refusedKey()) {
                     SessionFailure.HostIdentityMismatch
                 } else {
                     SessionFailure.Unreachable(unreachableDetail(profile.displayName))
                 }
-                throw SessionException(failure)
-            }
-
-            val live = try {
-                group.connect()
+                throw SessionException(failure, timedOut)
             } catch (error: PinnaceException) {
+                if (group.refusedKey() || error.indicatesKeyMismatch()) {
+                    throw SessionException(SessionFailure.HostIdentityMismatch, error)
+                }
                 throw SessionException(error.asSessionFailure(), error)
             }
             connection = live
@@ -169,7 +174,18 @@ class HostConnector(
     }
 
     private fun unreachableDetail(hostName: String): String =
-        "No answer from $hostName. Check that the addresses are right and the host's pairing window is open."
+        "No answer from $hostName over QUIC or TLS/TCP. Check that the addresses are right and the host's pairing window is open."
+
+    /**
+     * A wrong pinned key over TCP surfaces as rustls InvalidCertificate, because
+     * the typed core error is only Network; QUIC reports it through refusedKey().
+     * Both are the same person-visible diagnosis and never a silent re-pair.
+     */
+    private fun PinnaceException.indicatesKeyMismatch(): Boolean {
+        if (this !is PinnaceException.Network) return false
+        return detail.contains("ApplicationVerificationFailure", ignoreCase = true) ||
+            detail.contains("InvalidCertificate", ignoreCase = true)
+    }
 }
 
 /**

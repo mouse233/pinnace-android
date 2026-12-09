@@ -21,6 +21,17 @@ class WireGuardTunnelManagerTest {
             var refreshed = 0
             val forwarders = mutableListOf<Forwarder>()
             var failForward = false
+            var probe = WireGuardTcpProbe(WireGuardProbeOutcome.Reachable, 4)
+            var lastProbeTarget: Pair<String, Int>? = null
+
+            override suspend fun probeTcp(
+                targetHost: String,
+                targetPort: Int,
+                timeoutMs: Int,
+            ): WireGuardTcpProbe {
+                lastProbeTarget = targetHost to targetPort
+                return probe
+            }
 
             override suspend fun status(): WireGuardStatus =
                 WireGuardStatus(hasHandshake = forwarders.isNotEmpty(), lastHandshakeUnix = 7)
@@ -171,6 +182,20 @@ class WireGuardTunnelManagerTest {
         advanceTimeBy(1_001)
         runCurrent()
         assertTrue(backend.tunnels.single().closed)
+    }
+
+    @Test
+    fun routeProbeTargetsTheRemoteAddress() = runTest {
+        val backend = FakeBackend()
+        val manager = WireGuardTunnelManager(backend, idleTimeoutMs = 1_000, scope = this)
+        val lease = manager.acquireRoute("t", config("a"), "10.8.0.5", 5988)
+        try {
+            val result = lease.probeTcp(1_000)
+            assertEquals(WireGuardProbeOutcome.Reachable, result.outcome)
+            assertEquals("10.8.0.5" to 5988, backend.tunnels.single().lastProbeTarget)
+        } finally {
+            lease.release()
+        }
     }
 
     @Test

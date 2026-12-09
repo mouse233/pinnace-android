@@ -149,6 +149,16 @@ fun DevicesScreen(
                     probe.millis,
                 )
 
+                is HostReachability.Refused -> resources.getString(
+                    R.string.test_refused,
+                    probe.label ?: profile.displayName,
+                )
+
+                is HostReachability.TimedOut -> resources.getString(
+                    R.string.test_timeout,
+                    probe.label ?: profile.displayName,
+                )
+
                 HostReachability.IdentityChanged ->
                     resources.getString(R.string.test_identity_changed)
 
@@ -196,7 +206,9 @@ fun DevicesScreen(
                     ) {
                         12_000L
                     } else {
-                        5_000L
+                        // HostProbe's authenticated connect includes the TCP
+                        // fallback window; keep the outer guard above it.
+                        8_000L
                     }
                     profile.id to withTimeoutOrNull(budget) {
                         container.probe.probe(profile)
@@ -672,7 +684,9 @@ private fun HostStatus(
             color = MaterialTheme.colorScheme.primary
         }
 
-        HostReachability.Unreachable -> {
+        HostReachability.Unreachable,
+        is HostReachability.Refused,
+        is HostReachability.TimedOut -> {
             label = stringResource(R.string.status_offline)
             color = MaterialTheme.colorScheme.error
         }

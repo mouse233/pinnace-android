@@ -1,5 +1,6 @@
 package app.pinnace.wireguard
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -65,6 +66,39 @@ data class WireGuardStatus(
     val rxBytes: Long get() = peers.sumOf { it.rxBytes }
     val txBytes: Long get() = peers.sumOf { it.txBytes }
 }
+
+/** The Go probe's classification. Only [Reachable] means the remote TCP handshake completed. */
+@Serializable
+enum class WireGuardProbeOutcome {
+    @SerialName("reachable")
+    Reachable,
+
+    @SerialName("refused")
+    Refused,
+
+    @SerialName("timeout")
+    Timeout,
+
+    @SerialName("unreachable")
+    Unreachable,
+
+    @SerialName("unavailable")
+    Unavailable,
+
+    @SerialName("canceled")
+    Canceled,
+
+    @SerialName("failed")
+    Failed,
+}
+
+/** A remote TCP reachability result through the tunnel, with the real dial time. */
+@Serializable
+data class WireGuardTcpProbe(
+    val outcome: WireGuardProbeOutcome = WireGuardProbeOutcome.Failed,
+    val millis: Long = 0,
+    val detail: String = "",
+)
 
 /** A tunnel plus the user-visible metadata Pinnace stores beside it. */
 @Serializable

@@ -65,8 +65,12 @@ Rules enforced from the start:
   requests it too. Below API 37 the permission does not exist and the check is a no-op.
 - `HostConnector` acquires a `RouteLease` from the profile's chosen route, loads the identity,
   creates one `PathGroup` pinned to the profile's saved host key (nil during first pairing), adds
-  the lease's routes and waits for `confirmed` before `connect`. The group and lease stay alive
-  with the connection so the core can migrate paths and the tunnel can be rebound.
+  the lease's routes and calls `connect()` under a finite timeout. It does **not** wait for
+  `confirmed()` first: in the pinned core, `confirmed()` observes QUIC probes only, while
+  `Paths::connect()` runs the QUIC/TLS-TCP race (TCP starts beside QUIC and wins if QUIC has not
+  finished its 300 ms head start). Gating on `confirmed()` would strand a UDP-blocked, TCP-usable
+  network. The group and lease stay alive with the connection so the core can migrate paths and
+  the tunnel can be rebound.
 - `AdmissionClient` drives the host's greeting. If the profile has no pinned key it refuses to
   trust a `hello` or `passwordRequired` on its own and asks to pair, so the six-digit code proves
   the host's key before anything is saved.
@@ -81,6 +85,10 @@ Rules enforced from the start:
   pinned key was expected is a `HostIdentityMismatch`, never a silent re-pair.
 - `ConnectionDiagnostics.probeTcp` only proves that something accepts the host's TCP port. It is
   labelled as reachability, not identity, in the UI.
+- An unpaired WireGuard host is probed by `Tunnel.BeginProbe`/`Await` in Go: a real
+  `netstack.DialContextTCP` to the tunnel target. The forwarder's loopback listener accepting a
+  connection is not evidence of remote reachability. A paired host always goes through the
+  cryptographic `PathGroup.connect()` handshake, never a plain TCP probe.
 
 ## Media pipeline (M3)
 
@@ -346,7 +354,7 @@ errors, with Android backgrounding still leaving the session to the OS.
 1. Generate or restore the device `Identity` (done: `IdentityStorage`).
 2. Validate user-entered IP literals; create a `PathGroup` with the pinned host key (or no key
    during first pairing) and add the saved addresses (done).
-3. Wait for `confirmed`, then `connect` (done).
+3. Call `connect()` under a finite timeout; it owns the QUIC/TCP race (done).
 4. Receive the host's `bottle`, then its admission message (done):
    - `hello` → admitted;
    - `pairingRequired` → `requestCode`, then 20 passkey rounds using the typed six-digit code;
@@ -388,6 +396,9 @@ TCP/IP is reimplemented. Details are in [ADR 0005](adr/0005-embedded-wireguard.m
   fixed target inside the tunnel through `netstack.DialContextTCP`/`DialUDP`. Targets outside a
   peer's `AllowedIPs` are refused before a socket is opened, and wireguard-go enforces the same
   rule.
+- An unpaired host's reachability check calls a separate Go probe that dials the same fixed target
+  through gVisor and reports `reachable`, `refused`, `timeout`, `unreachable`, `unavailable`,
+  `canceled` or `failed`, with the real remote connect time. It never dials the local forwarder.
 - UDP uses one connected netstack socket per local client address, preserving datagram boundaries
   and session state; TCP supports concurrent connections and half-close. No per-datagram socket,
   no unbounded queue and no busy polling.
@@ -403,6 +414,13 @@ TCP/IP is reimplemented. Details are in [ADR 0005](adr/0005-embedded-wireguard.m
   host's pinned key.
 - Diagnostics use the route label (`WireGuard · 10.8.0.5:5988`) and the real carrier
   (QUIC/TCP), so a loopback forwarder is never shown as the Mac's address.
+
+Path selection: the client never gates the connection on `confirmed()`. `connect()` starts a
+TLS/TCP handshake beside QUIC and uses TCP when QUIC does not finish its 300 ms head start; a
+finite Kotlin timeout bounds the wait, and cancellation frees the UniFFI future and the route
+lease. A changed pinned key over QUIC sets `refusedKey()`; over TCP-only the TLS pinning still
+fails, though the pinned core's typed error cannot always distinguish it from another network
+failure (connection is refused either way).
 
 Known boundary: Android loopback is not app-private. Another local app that discovers the random
 forwarder port can reach the same fixed target, but still cannot bypass Pinnace admission or

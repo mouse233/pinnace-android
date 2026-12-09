@@ -5,6 +5,9 @@ import app.pinnace.wireguard.wg.Tunnel
 import app.pinnace.wireguard.wg.Wg
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -71,6 +74,46 @@ object WireGuardNative {
                 throw cancelled
             } catch (error: Throwable) {
                 throw Failure(error.message ?: "The tunnel status could not be read.", error)
+            }
+        }
+
+        /**
+         * Opens a real TCP connection to the target through gVisor, not to the
+         * loopback forwarder. Cancelling the coroutine calls the Go probe's
+         * Cancel, which stops the dial and releases its socket.
+         */
+        suspend fun probeTcp(
+            targetHost: String,
+            targetPort: Int,
+            timeoutMs: Int,
+        ): WireGuardTcpProbe = withContext(Dispatchers.IO) {
+            val probe = try {
+                handle.beginProbe(targetHost, targetPort.toLong(), timeoutMs.toLong())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                throw Failure(error.message ?: "The tunnel probe could not start.", error)
+            }
+            val context = currentCoroutineContext()
+            val registration = context[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) probe.cancel()
+            }
+            try {
+                val encoded = try {
+                    probe.await()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    context.ensureActive()
+                    throw Failure(error.message ?: "The tunnel probe failed.", error)
+                }
+                // A cancellation while the blocking JNI call ran must win over
+                // the result it happened to return.
+                context.ensureActive()
+                inbound.decodeFromString<WireGuardTcpProbe>(encoded)
+            } finally {
+                registration?.dispose()
+                probe.cancel()
             }
         }
 

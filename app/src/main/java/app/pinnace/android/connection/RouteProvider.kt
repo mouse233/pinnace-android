@@ -6,6 +6,7 @@ import app.pinnace.android.data.WireGuardRepository
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.wireguard.WireGuardConfig
 import app.pinnace.wireguard.WireGuardNative
+import app.pinnace.wireguard.WireGuardTcpProbe
 import app.pinnace.wireguard.WireGuardTunnelManager
 import java.net.InetAddress
 
@@ -42,11 +43,19 @@ class RouteLease internal constructor(
     val routes: List<ConnectionRoute>,
     private val release: () -> Unit,
     private val refreshAction: () -> Unit = {},
+    private val probeRemote: (suspend (timeoutMs: Int) -> WireGuardTcpProbe?)? = null,
 ) {
     fun close() = release()
 
     /** Re-binds the carrier after Android changed networks. */
     fun refresh() = refreshAction()
+
+    /**
+     * A real TCP probe to the remote target through a WireGuard tunnel, or null
+     * for a direct route (whose probe uses an ordinary LAN socket). This never
+     * connects to the forwarder's loopback listener.
+     */
+    suspend fun probeRemoteTcp(timeoutMs: Int): WireGuardTcpProbe? = probeRemote?.invoke(timeoutMs)
 }
 
 /** Thrown when the chosen connection mode cannot produce a route. */
@@ -111,6 +120,7 @@ class SavedRouteProvider(
             ),
             release = lease::release,
             refreshAction = lease::refresh,
+            probeRemote = { timeoutMs -> lease.probeTcp(timeoutMs) },
         )
     }
 

@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.pinnace.wireguard.WireGuardConfig
 import app.pinnace.wireguard.WireGuardNative
 import app.pinnace.wireguard.WireGuardPeer
+import app.pinnace.wireguard.WireGuardProbeOutcome
 import app.pinnace.wireguard.WireGuardTunnelManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -75,6 +76,41 @@ class WireGuardNativeTest {
         val lease = manager.acquireRoute("instrumented-forwarder", config, "10.13.0.2", 5988)
         try {
             assertTrue(lease.localPort in 1..65535)
+        } finally {
+            lease.release()
+            manager.shutdown()
+        }
+    }
+
+    @Test
+    fun remoteProbeDoesNotTrustTheLocalForwarder() = runBlocking {
+        val manager = WireGuardTunnelManager()
+        val config = WireGuardConfig(
+            privateKey = privateKey,
+            addresses = listOf("10.13.0.1/24"),
+            mtu = 1280,
+            peers = listOf(
+                WireGuardPeer(
+                    publicKey = publicKey,
+                    endpoint = "127.0.0.1:51820", // no peer listens here
+                    allowedIPs = listOf("10.13.0.2/32"),
+                ),
+            ),
+        )
+        // acquireRoute binds a healthy loopback listener, exactly the situation
+        // the old probe mistook for a reachable remote host.
+        val lease = manager.acquireRoute("instrumented-probe", config, "10.13.0.2", 5988)
+        try {
+            val result = lease.probeTcp(1_500)
+            assertTrue(
+                "a live local forwarder must not make an unreachable remote target reachable",
+                result.outcome != WireGuardProbeOutcome.Reachable,
+            )
+            assertTrue(
+                "the remote failure was not classified: $result",
+                result.outcome == WireGuardProbeOutcome.Timeout ||
+                    result.outcome == WireGuardProbeOutcome.Unreachable,
+            )
         } finally {
             lease.release()
             manager.shutdown()
