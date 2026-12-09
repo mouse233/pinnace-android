@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
+import android.os.Trace
 import app.pinnace.core.ffi.AudioCodec
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -27,22 +28,17 @@ class AudioPlayer(
     private val queueLock = Any()
     private val queue = ArrayDeque<ByteArray>()
     private val running = AtomicBoolean(false)
-    private var thread: Thread? = null
 
-    private val mime: String = AudioFormats.mime(codec)
-
-    /** Whether this device has a decoder that accepts the codec's configuration. */
-    fun canStart(): Boolean = AudioFormats.canConfigure(codec)
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        thread = Thread({ loop() }, "pinnace-audio").apply { start() }
+        Thread({ loop() }, "pinnace-audio").start()
     }
 
     /** One codec frame, or an empty array to reset after the host's silence. */
     fun feed(packet: ByteArray) {
-        if (!running.get()) return
         synchronized(queueLock) {
+            if (!running.get()) return
             if (queue.size >= MAX_QUEUED) queue.removeFirst()
             queue.addLast(packet)
         }
@@ -50,8 +46,6 @@ class AudioPlayer(
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
-        thread?.join(1_000)
-        thread = null
         synchronized(queueLock) { queue.clear() }
     }
 
@@ -61,10 +55,10 @@ class AudioPlayer(
         var presentationTimeUs = 0L
         val info = MediaCodec.BufferInfo()
         try {
-            decoder = MediaCodec.createDecoderByType(mime)
+            decoder = MediaCodec.createDecoderByType(AudioFormats.mime(codec))
             decoder.configure(AudioFormats.format(codec), null, null, 0)
             decoder.start()
-            track = createTrack()?.also { it.play() }
+            track = createTrack().also { it.play() }
 
             while (running.get()) {
                 val packet = synchronized(queueLock) { queue.removeFirstOrNull() }
@@ -73,7 +67,7 @@ class AudioPlayer(
                         decoder.flush()
                         continue
                     }
-                    if (!queueInput(decoder, packet, presentationTimeUs)) continue
+                    if (!queueInput(decoder, packet, presentationTimeUs, info, track)) continue
                     presentationTimeUs += FRAME_US
                 } else {
                     Thread.sleep(2)
@@ -81,7 +75,8 @@ class AudioPlayer(
                 drain(decoder, info, track)
             }
         } catch (error: Throwable) {
-            if (running.get()) {
+            if (running.getAndSet(false)) {
+                synchronized(queueLock) { queue.clear() }
                 listener.onAudioFailed(error.message ?: error.javaClass.simpleName)
             }
         } finally {
@@ -104,13 +99,13 @@ class AudioPlayer(
         }
     }
 
-    private fun createTrack(): AudioTrack? {
+    private fun createTrack(): AudioTrack {
         val minimum = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        if (minimum <= 0) return null
+        check(minimum > 0) { "AudioTrack cannot play 48 kHz stereo PCM." }
         return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -127,17 +122,24 @@ class AudioPlayer(
             )
             .setBufferSizeInBytes(minimum * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
     }
 
-    private fun queueInput(decoder: MediaCodec, packet: ByteArray, presentationTimeUs: Long): Boolean {
+    private fun queueInput(
+        decoder: MediaCodec,
+        packet: ByteArray,
+        presentationTimeUs: Long,
+        info: MediaCodec.BufferInfo,
+        track: AudioTrack,
+    ): Boolean {
         while (running.get()) {
             val index = decoder.dequeueInputBuffer(10_000)
             if (index < 0) {
-                drain(decoder, MediaCodec.BufferInfo(), null)
+                drain(decoder, info, track)
                 continue
             }
-            val buffer = decoder.getInputBuffer(index) ?: return false
+            val buffer = checkNotNull(decoder.getInputBuffer(index))
             buffer.clear()
             buffer.put(packet)
             decoder.queueInputBuffer(index, 0, packet.size, presentationTimeUs, 0)
@@ -146,24 +148,27 @@ class AudioPlayer(
         return false
     }
 
-    private fun drain(decoder: MediaCodec, info: MediaCodec.BufferInfo, track: AudioTrack?) {
-        while (true) {
+    private fun drain(decoder: MediaCodec, info: MediaCodec.BufferInfo, track: AudioTrack) {
+        while (running.get()) {
             when (val index = decoder.dequeueOutputBuffer(info, 0)) {
                 MediaCodec.INFO_TRY_AGAIN_LATER -> return
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                 else -> {
                     if (index < 0) return
-                    if (info.size > 0 && track != null) {
-                        val buffer = decoder.getOutputBuffer(index)
-                        if (buffer != null) {
-                            buffer.position(info.offset)
+                    try {
+                        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            val buffer = checkNotNull(decoder.getOutputBuffer(index))
                             buffer.limit(info.offset + info.size)
-                            val pcm = ByteArray(info.size)
-                            buffer.get(pcm)
-                            track.write(pcm, 0, pcm.size)
+                            buffer.position(info.offset)
+                            while (running.get() && buffer.hasRemaining()) {
+                                val written = track.write(buffer, buffer.remaining(), AudioTrack.WRITE_BLOCKING)
+                                check(written > 0) { "AudioTrack.write returned $written." }
+                            }
+                            if (Trace.isEnabled()) Trace.setCounter("Pinnace audio underruns", track.underrunCount.toLong())
                         }
+                    } finally {
+                        decoder.releaseOutputBuffer(index, false)
                     }
-                    decoder.releaseOutputBuffer(index, false)
                 }
             }
         }
@@ -171,7 +176,6 @@ class AudioPlayer(
 
     private companion object {
         const val SAMPLE_RATE = 48_000
-        const val CHANNELS = 2
         const val FRAME_US = 10_000L
         const val MAX_QUEUED = 32
     }

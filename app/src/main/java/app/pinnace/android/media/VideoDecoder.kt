@@ -1,272 +1,260 @@
 package app.pinnace.android.media
 
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.os.Handler
+import android.os.Trace
 import android.view.Surface
 import app.pinnace.core.ffi.VideoCodec
+import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Decodes video packets onto a [Surface]. One thread owns the codec: it takes packets from a small queue
- * and drains output buffers. Packets are Annex B access units, one per picture, exactly as the host
- * sends them (see [VideoPacket]); the decoder is never fed a partial picture.
- *
- * A [surface] of null runs the decoder in ByteBuffer mode, which only tests use.
- */
-class VideoDecoder(
+/** Receives complete access units, and owns a codec on the session's video handler. */
+internal class VideoDecoder(
     private val codec: VideoCodec,
     private val surface: Surface?,
+    private val handler: Handler,
     private val initialWidth: Int = 1920,
     private val initialHeight: Int = 1080,
     private val listener: Listener,
+    maxFrameAgeUs: Long = MAX_FRAME_AGE_US,
 ) {
-
     interface Listener {
         fun onOutputFormatChanged(width: Int, height: Int)
         fun onFrameRendered(presentationTimeUs: Long)
-        fun onFramesDropped()
+        fun onFrameDecoded(presentationTimeUs: Long) {}
+        fun onKeyframeNeeded()
         fun onDecoderFailed(detail: String)
     }
 
-    private class Entry(val packet: VideoPacket, val presentationTimeUs: Long)
+    private data class Picture(val packet: VideoPacket, val presentationTimeUs: Long)
 
     private val queueLock = Any()
-    private val queue = ArrayDeque<Entry>()
-    private val running = AtomicBoolean(false)
+    private val queue = VideoFrameQueue<Picture>(
+        maxFrameAgeUs, MAX_QUEUED_FRAMES, listener::onKeyframeNeeded,
+    )
+    private val running = AtomicBoolean(true)
     private val endRequested = AtomicBoolean(false)
-    private var thread: Thread? = null
-
-    fun start() {
-        if (!running.compareAndSet(false, true)) return
-        thread = Thread({ loop() }, "pinnace-video-decoder").apply {
-            priority = Thread.NORM_PRIORITY + 1
-            start()
-        }
+    private val pumpPosted = AtomicBoolean(false)
+    private val pump = Runnable {
+        pumpPosted.set(false)
+        whileActive { submitPictures() }
     }
 
-    /**
-     * Queues one picture. Returns false when the queue was full and a frame was dropped; an older
-     * non-keyframe is evicted before the keyframe, since dropping a keyframe costs a full resync.
-     */
-    fun feed(packet: VideoPacket, presentationTimeUs: Long): Boolean {
-        val entry = Entry(packet, presentationTimeUs)
-        val dropped = synchronized(queueLock) {
-            var evicted = false
-            if (queue.size >= QUEUE_DEPTH) {
-                val victim = queue.indexOfFirst { !it.packet.keyframe }.takeIf { it >= 0 } ?: 0
-                queue.removeAt(victim)
-                evicted = true
-            }
-            queue.addLast(entry)
-            evicted
+    // The codec and its buffer indices are only used on the handler.
+    private var decoder: MediaCodec? = null
+    private val availableInputs = ArrayDeque<Int>()
+    private var firstPicture: VideoFrameQueue.Entry<Picture>? = null
+    private var inputEnded = false
+
+    fun feed(packet: VideoPacket, presentationTimeUs: Long, arrivalUs: Long = nowUs()) {
+        val entry = VideoFrameQueue.Entry(
+            packet.sequence, packet.keyframe, arrivalUs, Picture(packet, presentationTimeUs),
+        )
+        synchronized(queueLock) {
+            if (!running.get()) return
+            queue.offer(entry, nowUs())
         }
-        if (dropped) listener.onFramesDropped()
-        return !dropped
+        schedulePump()
     }
 
-    /** Queues an end-of-stream marker so the decoder flushes; used when the stream ends cleanly. */
+    fun needsKeyframe(): Boolean = synchronized(queueLock) { queue.needsKeyframe }
+
+    /** Submits the end marker after queued pictures, so buffered output can be drained. */
     fun signalEndOfStream() {
         endRequested.set(true)
+        schedulePump()
     }
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
-        thread?.join(1_000)
-        thread = null
+        handler.removeCallbacks(pump)
         synchronized(queueLock) { queue.clear() }
+        handler.post { releaseCodec() }
     }
 
-    private fun loop() {
-        val mime = CodecCapabilities.mimeFor(codec)
-        var decoder: MediaCodec? = null
-        val info = MediaCodec.BufferInfo()
-        try {
-            // The codec is configured from the first keyframe's parameter sets, which is the only
-            // point where a stream that begins mid-GOP can be started reliably.
-            while (running.get() && decoder == null) {
-                val entry = synchronized(queueLock) { queue.removeFirstOrNull() }
-                if (entry == null) {
-                    Thread.sleep(2)
-                    continue
-                }
-                if (!entry.packet.keyframe) {
-                    listener.onFramesDropped()
-                    continue
-                }
-                decoder = createDecoder(mime, entry.packet)
-                decoder.start()
-                if (!queueInput(decoder, entry)) continue
-                drainOutput(decoder, info)
-            }
+    private fun schedulePump() {
+        if (running.get() && pumpPosted.compareAndSet(false, true)) handler.post(pump)
+    }
 
-            while (running.get()) {
-                val active = decoder ?: break
-                val entry = synchronized(queueLock) { queue.removeFirstOrNull() }
-                if (entry != null) {
-                    if (!queueInput(active, entry)) continue
-                } else {
-                    // End of stream only after every queued picture went in, or the decoder would
-                    // see the marker ahead of the frames that follow the keyframe.
-                    if (endRequested.compareAndSet(true, false)) {
-                        queueEndOfStream(active)
-                    } else {
-                        Thread.sleep(2)
-                    }
+    private fun submitPictures() {
+        if (inputEnded) return
+        val active = decoder ?: run {
+            val first = pollPicture() ?: return
+            // Configuration takes time on some devices. Keep the startup keyframe for the first
+            // codec input; the age limit still applies to the packets accumulated behind it.
+            firstPicture = first
+            createDecoder(first.value.packet).also {
+                decoder = it
+                it.start()
+            }
+        }
+
+        while (running.get() && availableInputs.isNotEmpty()) {
+            val entry = firstPicture ?: pollPicture()
+            if (entry == null) {
+                if (endRequested.get()) {
+                    inputEnded = true
+                    active.queueInputBuffer(
+                        availableInputs.removeFirst(), 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                    )
                 }
-                drainOutput(active, info)
+                return
             }
-        } catch (error: Throwable) {
-            if (running.get()) {
-                listener.onDecoderFailed(error.message ?: error.javaClass.simpleName)
+            firstPicture = null
+            val index = availableInputs.removeFirst()
+            val (packet, presentationTimeUs) = entry.value
+            val buffer = checkNotNull(active.getInputBuffer(index))
+            buffer.clear()
+            if (Trace.isEnabled()) {
+                Trace.setCounter("Pinnace receive to video input (us)", nowUs() - entry.arrivalUs)
             }
-        } finally {
-            try {
-                decoder?.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                decoder?.release()
-            } catch (_: Exception) {
-            }
+            packet.writeAnnexB(buffer)
+            active.queueInputBuffer(index, 0, packet.byteCount, presentationTimeUs, 0)
         }
     }
 
-    /** Configures the decoder with the first keyframe's SPS/PPS (and VPS for HEVC) as `csd-0`/`csd-1`. */
-    private fun createDecoder(mime: String, firstPacket: VideoPacket): MediaCodec {
-        val created = MediaCodec.createDecoderByType(mime)
+    private fun pollPicture(): VideoFrameQueue.Entry<Picture>? =
+        synchronized(queueLock) { queue.poll(nowUs()) }
+
+    private val callback = object : MediaCodec.Callback() {
+        override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+            if (codec !== decoder || inputEnded) return
+            whileActive {
+                availableInputs.addLast(index)
+                submitPictures()
+            }
+        }
+
+        override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+            if (codec !== decoder) return
+            whileActive {
+                val hasPicture = info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+                val render = hasPicture && surface?.isValid == true && running.get()
+                if (render && Trace.isEnabled()) {
+                    Trace.setCounter("Pinnace receive to video output (us)", nowUs() - info.presentationTimeUs)
+                }
+                codec.releaseOutputBuffer(index, render)
+                if (hasPicture) listener.onFrameDecoded(info.presentationTimeUs)
+            }
+        }
+
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+            if (codec !== decoder) return
+            whileActive {
+                listener.onOutputFormatChanged(
+                    format.getInteger(MediaFormat.KEY_WIDTH),
+                    format.getInteger(MediaFormat.KEY_HEIGHT),
+                )
+            }
+        }
+
+        override fun onError(codec: MediaCodec, error: MediaCodec.CodecException) {
+            if (codec === decoder) fail(error)
+        }
+    }
+
+    private fun createDecoder(firstPacket: VideoPacket): MediaCodec {
+        val mime = CodecCapabilities.mimeFor(codec)
         val format = MediaFormat.createVideoFormat(mime, initialWidth, initialHeight).apply {
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_SIZE)
-        }
-        val units = annexBNalUnits(firstPacket.annexB)
-        val sets = parameterSets(units, firstPacket.annexB)
-        for ((key, value) in sets) {
-            format.setByteBuffer(key, java.nio.ByteBuffer.wrap(value))
-        }
-        created.configure(format, surface, null, 0)
-        return created
-    }
-
-    private fun queueInput(decoder: MediaCodec, entry: Entry): Boolean {
-        while (running.get()) {
-            val index = decoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
-            if (index < 0) {
-                drainOutput(decoder, MediaCodec.BufferInfo())
-                continue
-            }
-            val buffer = decoder.getInputBuffer(index) ?: return false
-            buffer.clear()
-            buffer.put(entry.packet.annexB)
-            decoder.queueInputBuffer(index, 0, entry.packet.annexB.size, entry.presentationTimeUs, 0)
-            return true
-        }
-        return false
-    }
-
-    private fun queueEndOfStream(decoder: MediaCodec) {
-        while (running.get()) {
-            val index = decoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
-            if (index < 0) {
-                drainOutput(decoder, MediaCodec.BufferInfo())
-                continue
-            }
-            decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            return
-        }
-    }
-
-    private fun drainOutput(decoder: MediaCodec, info: MediaCodec.BufferInfo) {
-        while (true) {
-            when (val index = decoder.dequeueOutputBuffer(info, 0)) {
-                MediaCodec.INFO_TRY_AGAIN_LATER -> return
-
-                MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    val format = decoder.outputFormat
-                    val width = format.getInteger(MediaFormat.KEY_WIDTH)
-                    val height = format.getInteger(MediaFormat.KEY_HEIGHT)
-                    listener.onOutputFormatChanged(width, height)
+            when (codec) {
+                VideoCodec.H264 -> {
+                    val sets = firstPacket.parameterSets({ it.toInt() and 0x1F }, 7, 8)
+                    sets[7]?.let { setByteBuffer("csd-0", ByteBuffer.wrap(it)) }
+                    sets[8]?.let { setByteBuffer("csd-1", ByteBuffer.wrap(it)) }
                 }
 
-                else -> {
-                    if (index < 0) return
-                    val hasPicture = info.size > 0
-                    decoder.releaseOutputBuffer(index, hasPicture && surface != null)
-                    if (hasPicture) listener.onFrameRendered(info.presentationTimeUs)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                VideoCodec.HEVC -> {
+                    val sets = firstPacket.parameterSets({ (it.toInt() ushr 1) and 0x3F }, 32, 33, 34)
+                    if (sets.isNotEmpty()) {
+                        val csd = ByteBuffer.allocate(sets.values.sumOf { it.size })
+                        for (type in 32..34) sets[type]?.let { csd.put(it) }
+                        csd.flip()
+                        setByteBuffer("csd-0", csd)
+                    }
                 }
             }
         }
+
+        val preferred = MediaCodec.createDecoderByType(mime)
+        val lowLatency = runCatching {
+            preferred.codecInfo.getCapabilitiesForType(mime)
+                .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+        }.getOrDefault(false)
+        if (lowLatency) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        try {
+            return configure(preferred, format)
+        } catch (error: Exception) {
+            if (!lowLatency) throw error
+            // Some codec implementations reject the flag at configuration time despite advertising it.
+            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 0)
+            return configure(MediaCodec.createDecoderByType(mime), format)
+        }
     }
 
-    private class NalUnit(val headerStart: Int, val end: Int, val type: Int)
+    private fun configure(created: MediaCodec, format: MediaFormat): MediaCodec {
+        try {
+            created.setCallback(callback, handler)
+            if (surface != null) {
+                created.setOnFrameRenderedListener({ codec, presentationTimeUs, renderedNs ->
+                    if (codec === decoder && running.get()) {
+                        val elapsedUs = renderedNs / 1_000 - presentationTimeUs
+                        if (elapsedUs >= 0 && Trace.isEnabled()) {
+                            Trace.setCounter("Pinnace receive to video Surface (us)", elapsedUs)
+                        }
+                        listener.onFrameRendered(presentationTimeUs)
+                    }
+                }, handler)
+            }
+            created.configure(format, surface, null, 0)
+            return created
+        } catch (error: Exception) {
+            try {
+                created.release()
+            } catch (releaseError: Exception) {
+                error.addSuppressed(releaseError)
+            }
+            throw error
+        }
+    }
 
-    private fun annexBNalUnits(bytes: ByteArray): List<NalUnit> {
-        val units = mutableListOf<NalUnit>()
-        var cursor = 0
-        var headerStart = -1
-        var payloadStart = -1
-        while (cursor < bytes.size) {
-            val startCode = startCodeLength(bytes, cursor)
-            if (startCode > 0) {
-                if (payloadStart in 0 until bytes.size) {
-                    units += NalUnit(headerStart, cursor, nalType(bytes, payloadStart))
-                }
-                headerStart = cursor
-                payloadStart = cursor + startCode
-                cursor = payloadStart
-            } else {
-                cursor += 1
+    private inline fun whileActive(action: () -> Unit) {
+        if (!running.get()) return
+        try {
+            action()
+        } catch (error: Exception) {
+            fail(error)
+        }
+    }
+
+    private fun fail(error: Exception) {
+        if (!running.compareAndSet(true, false)) return
+        synchronized(queueLock) { queue.clear() }
+        releaseCodec()
+        listener.onDecoderFailed(error.message ?: error.javaClass.simpleName)
+    }
+
+    private fun releaseCodec() {
+        val active = decoder
+        decoder = null
+        firstPicture = null
+        availableInputs.clear()
+        if (active != null) {
+            try {
+                active.release()
+            } catch (_: Exception) {
+                // The codec may already have failed. Detach its callbacks either way.
             }
         }
-        if (payloadStart in 0 until bytes.size) {
-            units += NalUnit(headerStart, bytes.size, nalType(bytes, payloadStart))
-        }
-        return units
     }
 
-    private fun startCodeLength(bytes: ByteArray, index: Int): Int {
-        if (index + 4 <= bytes.size && bytes[index] == 0.toByte() && bytes[index + 1] == 0.toByte() &&
-            bytes[index + 2] == 0.toByte() && bytes[index + 3] == 1.toByte()
-        ) {
-            return 4
-        }
-        if (index + 3 <= bytes.size && bytes[index] == 0.toByte() && bytes[index + 1] == 0.toByte() &&
-            bytes[index + 2] == 1.toByte()
-        ) {
-            return 3
-        }
-        return 0
-    }
-
-    private fun nalType(bytes: ByteArray, at: Int): Int = when (codec) {
-        VideoCodec.H264 -> bytes[at].toInt() and 0x1F
-        VideoCodec.HEVC -> (bytes[at].toInt() shr 1) and 0x3F
-    }
-
-    private fun parameterSets(units: List<NalUnit>, bytes: ByteArray): List<Pair<String, ByteArray>> {
-        fun slice(unit: NalUnit): ByteArray = bytes.copyOfRange(unit.headerStart, unit.end)
-        return when (codec) {
-            VideoCodec.H264 -> buildList {
-                units.firstOrNull { it.type == 7 }?.let { add("csd-0" to slice(it)) }
-                units.firstOrNull { it.type == 8 }?.let { add("csd-1" to slice(it)) }
-            }
-
-            VideoCodec.HEVC -> buildList {
-                val vps = units.firstOrNull { it.type == 32 }?.let { slice(it) }
-                val sps = units.firstOrNull { it.type == 33 }?.let { slice(it) }
-                val combined = when {
-                    vps != null && sps != null -> vps + sps
-                    vps != null -> vps
-                    else -> sps
-                }
-                combined?.let { add("csd-0" to it) }
-                units.firstOrNull { it.type == 34 }?.let { add("csd-1" to slice(it)) }
-            }
-        }
-    }
+    private fun nowUs(): Long = System.nanoTime() / 1_000
 
     private companion object {
-        const val QUEUE_DEPTH = 16
+        const val MAX_FRAME_AGE_US = 75_000L
+        const val MAX_QUEUED_FRAMES = 8
         const val MAX_INPUT_SIZE = 8 * 1024 * 1024
-        const val INPUT_TIMEOUT_US = 10_000L
     }
 }

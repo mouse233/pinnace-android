@@ -9,16 +9,17 @@ import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.encodeInput
 import app.pinnace.core.ffi.encodeRequest
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel as EventChannel
 import kotlinx.coroutines.launch
 
 /**
  * Sends pointer, scroll, magnify and key events on the input channel, and text on control. Events
- * queue on one coroutine so callers never block the UI; the core decides whether a pointer move is
- * a QUIC datagram or goes on the control stream.
+ * queue on one background coroutine. The core decides whether a pointer move goes in a QUIC
+ * datagram or on the control stream.
  *
  * While another session operates the host the protocol ignores these; [enabled] mirrors whether this
  * session is the controller, so the UI can also show the truth.
@@ -28,24 +29,28 @@ class InputSender(
     scope: CoroutineScope,
 ) {
 
-    private sealed interface Outgoing {
-        data class Event(val payload: ByteArray) : Outgoing
-        data class Control(val request: ControlRequest) : Outgoing
-    }
-
-    private val queue = EventChannel<Outgoing>(EventChannel.UNLIMITED)
-    private val open = AtomicBoolean(true)
-    private val job: Job = scope.launch {
-        for (item in queue) {
-            val frame = when (item) {
-                is Outgoing.Event -> Frame(Channel.INPUT, item.payload)
-                is Outgoing.Control -> Frame(Channel.CONTROL, encodeRequest(item.request))
+    private val lock = Any()
+    private val pending = PendingInput()
+    private val wake = EventChannel<Unit>(EventChannel.CONFLATED)
+    private var open = true
+    private val job: Job = scope.launch(Dispatchers.Default) {
+        try {
+            for (signal in wake) {
+                while (true) {
+                    val item = synchronized(lock) { pending.poll() } ?: break
+                    val frame = when (item) {
+                        is OutgoingInput.Event -> Frame(Channel.INPUT, encodeInput(item.event))
+                        is OutgoingInput.Control -> Frame(Channel.CONTROL, encodeRequest(item.request))
+                    }
+                    connection.send(frame)
+                }
             }
-            try {
-                connection.send(frame)
-            } catch (_: Exception) {
-                return@launch
-            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A disconnected sender belongs to the old session. Reconnect creates a new one.
+        } finally {
+            clear()
         }
     }
 
@@ -69,27 +74,37 @@ class InputSender(
     /** Types [text] as if it were typed on the host's keyboard; used for IME commits. */
     fun text(text: String) {
         if (text.isEmpty() || !enabled) return
-        offer(Outgoing.Control(ControlRequest.Text(text)))
+        offer(OutgoingInput.Control(ControlRequest.Text(text)))
     }
 
     fun leaveTextInput() {
-        offer(Outgoing.Control(ControlRequest.LeaveTextInput))
+        offer(OutgoingInput.Control(ControlRequest.LeaveTextInput))
     }
 
     fun close() {
-        open.set(false)
-        queue.close()
+        clear()
         job.cancel()
     }
 
-    private fun event(payload: InputEvent) {
-        if (!enabled) return
-        offer(Outgoing.Event(encodeInput(payload)))
+    private fun clear() {
+        synchronized(lock) {
+            open = false
+            pending.clear()
+        }
+        wake.close()
     }
 
-    private fun offer(item: Outgoing) {
-        if (!open.get()) return
-        queue.trySend(item)
+    private fun event(event: InputEvent) {
+        if (!enabled) return
+        offer(OutgoingInput.Event(event))
+    }
+
+    private fun offer(item: OutgoingInput) {
+        synchronized(lock) {
+            if (!open) return
+            pending.add(item)
+        }
+        wake.trySend(Unit)
     }
 
     private fun Double.fraction(): Double = coerceIn(0.0, 1.0)

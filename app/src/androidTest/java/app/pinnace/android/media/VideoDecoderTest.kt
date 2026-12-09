@@ -1,10 +1,15 @@
 package app.pinnace.android.media
 
+import android.graphics.ImageFormat
 import android.media.Image
+import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
 import app.pinnace.core.ffi.VideoCodec
 import app.pinnace.core.ffi.VideoHeader
 import app.pinnace.core.ffi.encodeVideoHeader
@@ -13,25 +18,45 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/**
- * Encodes real H.264 access units on the device, wraps them in the protocol's video packet layout,
- * parses them with [VideoPacket], and decodes them with [VideoDecoder]. This proves the NAL walk and
- * the decoder wiring; it is not a remote session and makes no claim about PinnaceHost.
- */
+/** Exercises real MediaCodec access units wrapped in the host's video packet layout. */
 class VideoDecoderTest {
 
     @Test
-    fun decodesPacketsBuiltLikeTheHosts() {
-        val encoderInfo = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
-            info.isEncoder && info.supportedTypes.any {
-                it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)
+    fun decodesH264Packets() {
+        val packets = encodePackets(MediaFormat.MIMETYPE_VIDEO_AVC)
+        withVideoHandler { handler ->
+            decodePackets(VideoCodec.H264, packets, handler)
+        }
+    }
+
+    @Test
+    fun rendersHevcPacketsOntoASurface() {
+        val mime = MediaFormat.MIMETYPE_VIDEO_HEVC
+        val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { mime in it.supportedTypes }
+        assumeTrue("the device needs an HEVC encoder and decoder for this test",
+            infos.any { it.isEncoder } && infos.any { !it.isEncoder })
+        val packets = encodePackets(mime)
+        withVideoHandler { handler ->
+            val imageArrived = CountDownLatch(1)
+            ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.PRIVATE, 3).use { reader ->
+                reader.setOnImageAvailableListener({
+                    it.acquireLatestImage()?.use { imageArrived.countDown() }
+                }, handler)
+                decodePackets(VideoCodec.HEVC, packets, handler, reader.surface)
+                assertTrue("no frame reached the HEVC output surface", imageArrived.await(5, TimeUnit.SECONDS))
             }
         }
-        assertTrue("this device has no H.264 encoder", encoderInfo != null)
-        val mime = MediaFormat.MIMETYPE_VIDEO_AVC
-        val capabilities = encoderInfo!!.getCapabilitiesForType(mime)
+    }
+
+    private fun encodePackets(mime: String): List<VideoPacket> {
+        val encoderInfo = checkNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
+            it.isEncoder && mime in it.supportedTypes
+        }) { "this device has no $mime encoder" }
+        val capabilities = encoderInfo.getCapabilitiesForType(mime)
         val colorFormat = capabilities.colorFormats.firstOrNull {
             it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
         } ?: capabilities.colorFormats.firstOrNull {
@@ -41,14 +66,12 @@ class VideoDecoderTest {
         }
         assertTrue("no YUV420 input colour format", colorFormat != null)
 
-        val width = 320
-        val height = 240
-        val frameCount = 6
-        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+        val format = MediaFormat.createVideoFormat(mime, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat!!)
             setInteger(MediaFormat.KEY_BIT_RATE, 800_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, 30)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
         val encoder = MediaCodec.createByCodecName(encoderInfo.name)
         val packets = mutableListOf<ByteArray>()
@@ -67,13 +90,13 @@ class VideoDecoderTest {
                 if (!inputDone) {
                     val index = encoder.dequeueInputBuffer(10_000)
                     if (index >= 0) {
-                        if (nextFrame < frameCount) {
-                            fillFrame(encoder, index, width, height, nextFrame)
-                            encoder.queueInputBuffer(index, 0, width * height * 3 / 2, nextFrame * PTS_STEP_US, 0)
+                        if (nextFrame < FRAME_COUNT) {
+                            fillFrame(encoder, index, WIDTH, HEIGHT, nextFrame)
+                            encoder.queueInputBuffer(index, 0, WIDTH * HEIGHT * 3 / 2, nextFrame * PTS_STEP_US, 0)
                             nextFrame += 1
                         } else {
                             encoder.queueInputBuffer(
-                                index, 0, 0, frameCount * PTS_STEP_US,
+                                index, 0, 0, FRAME_COUNT * PTS_STEP_US,
                                 MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                             )
                             inputDone = true
@@ -112,41 +135,60 @@ class VideoDecoderTest {
             encoder.release()
         }
 
-        assertTrue("the encoder produced no packets", packets.isNotEmpty())
-        val parsed = packets.mapNotNull(VideoPacket::parse)
-        assertTrue("some packet did not parse", parsed.size == packets.size)
+        assertTrue("the encoder produced ${packets.size} packets", packets.size == FRAME_COUNT)
+        return packets.map { checkNotNull(VideoPacket.parse(it)) { "invalid video packet" } }
+    }
 
-        val rendered = CountDownLatch(frameCount)
+    private fun decodePackets(
+        codec: VideoCodec,
+        packets: List<VideoPacket>,
+        handler: Handler,
+        surface: Surface? = null,
+    ) {
+        val decoded = CountDownLatch(FRAME_COUNT)
+        val rendered = CountDownLatch(if (surface == null) 0 else 1)
         val failure = AtomicReference<String?>(null)
         val decoder = VideoDecoder(
-            codec = VideoCodec.H264,
-            surface = null,
-            initialWidth = width,
-            initialHeight = height,
+            codec = codec,
+            surface = surface,
+            handler = handler,
+            initialWidth = WIDTH,
+            initialHeight = HEIGHT,
+            maxFrameAgeUs = TimeUnit.SECONDS.toMicros(10),
             listener = object : VideoDecoder.Listener {
                 override fun onOutputFormatChanged(width: Int, height: Int) = Unit
-                override fun onFrameRendered(presentationTimeUs: Long) {
-                    if (rendered.count > 0) rendered.countDown()
-                }
-
-                override fun onFramesDropped() = Unit
+                override fun onFrameRendered(presentationTimeUs: Long) = rendered.countDown()
+                override fun onFrameDecoded(presentationTimeUs: Long) = decoded.countDown()
+                override fun onKeyframeNeeded() = Unit
                 override fun onDecoderFailed(detail: String) {
                     failure.set(detail)
-                    while (rendered.count > 0) rendered.countDown()
+                    while (decoded.count > 0) decoded.countDown()
+                    rendered.countDown()
                 }
             },
         )
         try {
-            decoder.start()
-            parsed.forEachIndexed { index, packet ->
-                decoder.feed(packet, index * PTS_STEP_US)
+            val startUs = System.nanoTime() / 1_000
+            packets.forEachIndexed { index, packet ->
+                decoder.feed(packet, startUs + index * PTS_STEP_US)
             }
             decoder.signalEndOfStream()
-            val ok = rendered.await(10, TimeUnit.SECONDS)
+            val complete = decoded.await(10, TimeUnit.SECONDS)
             assertTrue("decoder failed: ${failure.get()}", failure.get() == null)
-            assertTrue("decoder produced no frames", ok)
+            assertTrue("decoder did not produce all ${packets.size} frames", complete)
+            assertTrue("codec did not report presenting a frame", rendered.await(5, TimeUnit.SECONDS))
         } finally {
             decoder.stop()
+        }
+    }
+
+    private fun withVideoHandler(test: (Handler) -> Unit) {
+        val thread = HandlerThread("video-decoder-test").apply { start() }
+        try {
+            test(Handler(thread.looper))
+        } finally {
+            thread.quitSafely()
+            thread.join(5_000)
         }
     }
 
@@ -191,7 +233,7 @@ class VideoDecoderTest {
     }
 
     private fun valueAt(column: Int, frame: Int): Int =
-        ((column + frame * 12) * 255 / 320).coerceIn(0, 255)
+        ((column + frame * 12) * 255 / WIDTH).coerceIn(0, 255)
 
     private fun splitAnnexB(bytes: ByteArray): List<ByteArray> {
         val units = mutableListOf<ByteArray>()
@@ -250,6 +292,9 @@ class VideoDecoderTest {
     }
 
     private companion object {
+        const val WIDTH = 320
+        const val HEIGHT = 240
+        const val FRAME_COUNT = 6
         const val PTS_STEP_US = 33_333L
     }
 }
