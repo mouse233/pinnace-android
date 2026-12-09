@@ -48,6 +48,27 @@ JAVA_HOME=... ./gradlew :app:testDebugUnitTest :app:lintDebug
 JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
 ```
 
+## Launcher frame times
+
+The launcher is measured with the platform's own frame stats, not a benchmark dependency:
+
+```sh
+adb shell dumpsys gfxinfo app.pinnace.android reset
+# drag the bottom bar to the compact detent, then up to the expanded one; fling the app grid
+adb shell dumpsys gfxinfo app.pinnace.android
+adb shell dumpsys gfxinfo app.pinnace.android framestats
+```
+
+Read `Janky frames`, the 90th/95th/99th percentiles and the slow-frame stages in `framestats`
+(`PerformTraversalsStart` to `SyncQueued` is the draw recording; `IntendedVsync` to
+`FrameCompleted` is the frame). The debug build is much slower than release, so compare like with
+like. Reference points from a Xiaomi 13 (1080x2400, 420 dpi, debug build): the compact-to-expanded
+release cost 95-122 ms when its first frame composed the expanded stage, while the same animation
+with every section filtered empty cost 28.8 ms; the two-layer launcher is expected to stay near
+that empty-content figure. Scrolling back over rows the LazyGrid had disposed cost 9.05% janky
+frames (p99 105 ms) when every re-entry decoded its icon again; the shared decode cache targets
+under 1-2%. Both figures still need to be re-measured on the two-layer build.
+
 ## Known test gaps
 
 - `cargo test --workspace` fails upstream at v0.1.5 because

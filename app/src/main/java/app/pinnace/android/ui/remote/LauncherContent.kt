@@ -567,7 +567,7 @@ private fun ExpandedLayer(
                     )
                 }
             }
-            gridItems(filtered.apps, key = { it.path }) { app ->
+            gridItems(filtered.apps, key = { it.path }, contentType = { "app" }) { app ->
                 AppTile(
                     app = app,
                     icon = icons[app.path],
