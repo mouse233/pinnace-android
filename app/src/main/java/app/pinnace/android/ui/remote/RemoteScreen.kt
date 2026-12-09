@@ -272,7 +272,9 @@ fun RemoteScreen(
     val icons by session.icons.collectAsState()
     val thumbnails by session.thumbnails.collectAsState()
     val launching by session.launching.collectAsState()
-    val launchWaiting = launching?.revealing == false
+    // A launch owns the whole transition: no touch, key or bar action belongs to the Mac until
+    // the reveal has finished and `launching` clears.
+    val launchInProgress = launching != null
     var videoView by remember(session) { mutableStateOf<SurfaceView?>(null) }
     val activeWindow by session.activeWindow.collectAsState()
     val launcherProblem by session.launcherProblem.collectAsState()
@@ -591,7 +593,7 @@ fun RemoteScreen(
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
-                if (inPip || mode != RemoteMode.REMOTE || launchWaiting || keyboardOpen || touchBarOpen ||
+                if (inPip || mode != RemoteMode.REMOTE || launchInProgress || keyboardOpen || touchBarOpen ||
                     menuOpen || moreOpen
                 ) {
                     return@onPreviewKeyEvent false
@@ -678,15 +680,15 @@ fun RemoteScreen(
                     appName = frontApp,
                     windowTitle = frontWindow,
                     icon = frontIcon,
-                    controlsEnabled = !launchWaiting,
-                    menuEnabled = menuSupported && !launchWaiting,
+                    controlsEnabled = !launchInProgress,
+                    menuEnabled = menuSupported && !launchInProgress,
                     onMenu = {
                         selectedMenu = null
                         menuOpen = true
                         if (menuSupported) session.fetchMenuBar()
                     },
                     onActions = if (
-                        !launchWaiting && touchBarSupported && touchBar?.items?.isNotEmpty() == true
+                        !launchInProgress && touchBarSupported && touchBar?.items?.isNotEmpty() == true
                     ) {
                         {
                             touchBarOpen = true
@@ -781,10 +783,10 @@ fun RemoteScreen(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(session, inPip, mode, launchWaiting) {
+                                .pointerInput(session, inPip, mode, launchInProgress) {
                                 // The PiP window and the launcher are for watching; taps there
                                 // should not click into the Mac by accident.
-                                if (inPip || mode != RemoteMode.REMOTE || launchWaiting) return@pointerInput
+                                if (inPip || mode != RemoteMode.REMOTE || launchInProgress) return@pointerInput
                                 awaitEachGesture {
                                     val first = awaitFirstDown(requireUnconsumed = false)
                                     val size = this.size
@@ -1016,7 +1018,7 @@ fun RemoteScreen(
                                 }
                             },
                         )
-                        if (isController && !inPip && !launchWaiting && mode == RemoteMode.REMOTE) {
+                        if (isController && !inPip && !launchInProgress && mode == RemoteMode.REMOTE) {
                             CloseButtonOverlay(
                                 rect = closeButton,
                                 onClose = session::closeWindowFromButton,
@@ -1103,7 +1105,7 @@ fun RemoteScreen(
                         moreOpen = true
                     },
                     onDismiss = { session.hideLauncher() },
-                    launcherEnabled = launcherSupported && !launchWaiting,
+                    launcherEnabled = launcherSupported && !launchInProgress,
                     onOpen = {
                         closeKeyboard()
                         session.showLauncher()
