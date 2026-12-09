@@ -106,6 +106,11 @@ func (tunnel *Tunnel) Close() {
 	tunnel.tun = nil
 	tunnel.mu.Unlock()
 	if dev != nil {
+		// device.Close closes the TUN before stopping peers, so a peer's
+		// receive goroutine can call netstack's WriteNotify and send on the
+		// now-closed incomingPacket channel. Down stops and waits for every
+		// peer first; Close then closes the TUN with no writers left.
+		_ = dev.Down()
 		dev.Close()
 	}
 }
