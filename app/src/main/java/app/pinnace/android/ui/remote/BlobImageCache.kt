@@ -85,10 +85,15 @@ internal class BlobImageCache(
             cache.get(key)?.let { return it }
             inFlight.getOrPut(key) {
                 scope.async {
-                    val decoded = decoders.withPermit { decode(blob, targetPx) }
-                    if (decoded != null) lock.withLock { cache.put(key, decoded) }
-                    lock.withLock { inFlight.remove(key) }
-                    decoded
+                    try {
+                        val decoded = decoders.withPermit { decode(blob, targetPx) }
+                        if (decoded != null) lock.withLock { cache.put(key, decoded) }
+                        decoded
+                    } finally {
+                        // A failed decode must not leave a poisoned entry: the next scroll asks
+                        // again and either succeeds or fails on its own.
+                        lock.withLock { inFlight.remove(key) }
+                    }
                 }
             }
         }

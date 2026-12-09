@@ -176,12 +176,11 @@ internal fun LauncherDrawer(
 
         // The content cross-fades with the finger: 0 at the compact detent, 1 at the expanded one.
         // It is a State rather than a Float so the launcher's two stage layers read it inside
-        // graphicsLayer and a drag never recomposes or remeasures their card lists.
+        // graphicsLayer and a drag never recomposes or remeasures their card lists. When the window
+        // is too short for two detents, the compact one is clamped onto the expanded one and only
+        // the expanded stage is reachable, so the content is expanded throughout.
         val contentProgress = remember(compactPx, expandedPx) {
-            derivedStateOf {
-                ((heightPx - compactPx) / (expandedPx - compactPx).coerceAtLeast(1f))
-                    .coerceIn(0f, 1f)
-            }
+            derivedStateOf { launcherContentProgress(heightPx, compactPx, expandedPx) }
         }
 
         fun settleTo(target: Float, selectionStart: Float = 0f) {
@@ -489,6 +488,26 @@ internal fun LauncherDrawer(
  * the lower detent once it clears a short threshold, because the bar is small and a light swipe
  * barely moves before the finger lifts.
  */
+/**
+ * True when the window is too short for two detents: the compact content clamps to the available
+ * height, so [expandedPx] collapses onto [compactPx]. There is only one stage then, and the
+ * expanded layout (which scrolls) is the useful one; otherwise the header, search and app library
+ * could never be reached.
+ */
+internal fun launcherHasSingleStage(compactPx: Float, expandedPx: Float): Boolean =
+    expandedPx <= compactPx + 0.5f
+
+/** The content cross-fade: 0 at the compact detent, 1 at the expanded one (and when only one fits). */
+internal fun launcherContentProgress(
+    heightPx: Float,
+    compactPx: Float,
+    expandedPx: Float,
+): Float = if (launcherHasSingleStage(compactPx, expandedPx)) {
+    1f
+} else {
+    ((heightPx - compactPx) / (expandedPx - compactPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+}
+
 internal fun launcherSettleTarget(
     heightPx: Float,
     velocity: Float,
