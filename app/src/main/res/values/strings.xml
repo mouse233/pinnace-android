@@ -293,6 +293,7 @@
     <string name="tunnel_target_outside">That address is outside the tunnel’s AllowedIPs.</string>
     <string name="tunnel_target_help">The PinnaceHost address inside the tunnel. Names are not resolved outside the tunnel.</string>
     <string name="test_no_tunnel">Choose a WireGuard tunnel to test.</string>
+    <string name="wireguard_experimental">Experimental</string>
     <string name="settings_wireguard">WireGuard tunnels</string>
     <string name="settings_wireguard_body">Tunnels used by devices whose route is WireGuard. A tunnel starts only while something uses it.</string>
     <string name="wireguard_title">WireGuard tunnels</string>
