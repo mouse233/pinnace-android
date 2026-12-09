@@ -219,6 +219,7 @@
     <string name="launcher_notice_other">The Mac’s launcher is incomplete.</string>
     <string name="launcher_no_window">The app opened no window.</string>
     <string name="launcher_launch_failed">The Mac could not open that window.</string>
+    <string name="launcher_launch_timeout">The Mac’s window did not become ready in time.</string>
     <string name="launcher_close_failed">The Mac could not close that window.</string>
     <string name="launcher_menu_failed">The Mac could not provide that menu.</string>
     <string name="launcher_opening">Opening %1$s…</string>

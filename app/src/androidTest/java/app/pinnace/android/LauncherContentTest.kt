@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -398,6 +399,60 @@ class LauncherContentTest {
         )
         compose.onNodeWithText("Windows").assertIsDisplayed()
         compose.onNodeWithText("Dock").assertIsDisplayed()
+    }
+
+    @Test
+    fun partialDragAfterASelectionKeepsTheBarAtTheBottom() {
+        val open = mutableStateOf(true)
+        val selecting = mutableStateOf(false)
+        compose.setContent {
+            PinnaceTheme {
+                LauncherDrawer(
+                    open = open.value,
+                    hostName = "Test Mac",
+                    isController = true,
+                    snapshot = LauncherSnapshot(emptyList(), emptyList(), emptyList()),
+                    icons = emptyMap(),
+                    thumbnails = emptyMap(),
+                    problem = null,
+                    isBusy = selecting.value,
+                    dockMenu = null,
+                    onOpenApp = { _, _ -> },
+                    onShowWindow = {},
+                    onCloseWindow = {},
+                    onFetchDockMenu = {},
+                    onPressDockMenuItem = { _, _ -> },
+                    onDismissDockMenu = {},
+                    onRetry = {},
+                    onTakeControl = {},
+                    onStats = {},
+                    onMore = {},
+                    onDismiss = {},
+                    bar = { Text("Remote controls") },
+                )
+            }
+        }
+
+        val drawer = compose.onNodeWithTag("launcher-drawer")
+        compose.runOnIdle {
+            selecting.value = true
+            open.value = false
+        }
+        val closed = drawer.getUnclippedBoundsInRoot()
+        compose.runOnIdle { selecting.value = false }
+        val bar = compose.onNodeWithText("Remote controls")
+        val restingBottom = bar.getUnclippedBoundsInRoot().bottom.value
+
+        drawer.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height * 0.8f))
+        }
+        val draggedHeight = drawer.getUnclippedBoundsInRoot().height
+        val draggedBottom = bar.getUnclippedBoundsInRoot().bottom.value
+        drawer.performTouchInput { up() }
+
+        assertTrue("drag moved the sheet", draggedHeight > closed.height + 8.dp)
+        assertEquals("the normal gesture keeps the bar anchored", restingBottom, draggedBottom, 1f)
     }
 
     private fun window(id: Long, title: String, aspect: Float) = LauncherWindowInfo(

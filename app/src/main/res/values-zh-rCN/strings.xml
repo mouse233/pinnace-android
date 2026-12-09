@@ -219,6 +219,7 @@
     <string name="launcher_notice_other">Mac 返回的启动器不完整。</string>
     <string name="launcher_no_window">该软件没有打开窗口。</string>
     <string name="launcher_launch_failed">Mac 无法打开该窗口。</string>
+    <string name="launcher_launch_timeout">等待 Mac 窗口就绪超时。</string>
     <string name="launcher_close_failed">Mac 无法关闭该窗口。</string>
     <string name="launcher_menu_failed">Mac 无法提供该菜单。</string>
     <string name="launcher_opening">正在打开 %1$s…</string>

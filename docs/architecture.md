@@ -159,6 +159,12 @@ Rules enforced from the start:
   Hardware keys are sent as X11 keysyms except Back and volume. Back closes the IME or a sheet,
   returns from a window to the launcher when the host supports it, and only then asks before
   ending the session; the bar's disconnect action asks the same way.
+- Selecting a launcher app or window lowers the drawer with the target app in the control bar.
+  The stream keeps its current Surface buffer while the opening overlay is visible. After the
+  Host confirms placement, the client asks for a keyframe and reveals after eligible decoded video
+  reaches the Surface. A single optional in-memory copy of the previous picture enables a
+  crossfade. Protocol v1 carries no window ID on video or launch replies, so commands stay
+  serialized and the post-confirmation keyframe serves as the video boundary.
 - The video is aspect-fitted inside the safe drawing area above the bottom bar; black bars are
   outside the `SurfaceView`, so touches there never reach the host. The viewport reports its size
   through `resizeDisplay`, including after rotation and when the IME opens or closes (the IME

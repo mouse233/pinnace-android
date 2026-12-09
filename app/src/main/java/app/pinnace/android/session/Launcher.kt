@@ -63,6 +63,9 @@ data class Launching(
     val appPath: String?,
     val windowId: Long?,
     val awaitingWindow: Boolean = false,
+    val id: Long = 0,
+    val hasPreviousPicture: Boolean = false,
+    val revealing: Boolean = false,
 )
 
 /** The window the session's display currently shows, as far as the client knows. */
@@ -107,6 +110,7 @@ enum class LauncherProblem {
     UNAVAILABLE,
     NO_WINDOW_OPENED,
     LAUNCH_FAILED,
+    LAUNCH_TIMEOUT,
     CLOSE_FAILED,
 }
 

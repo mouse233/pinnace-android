@@ -22,6 +22,8 @@ internal class VideoDecoder(
 ) {
     interface Listener {
         fun onOutputFormatChanged(width: Int, height: Int)
+        fun shouldRenderFrame(presentationTimeUs: Long): Boolean = true
+        fun onFrameSubmitted(presentationTimeUs: Long) {}
         fun onFrameRendered(presentationTimeUs: Long)
         fun onFrameDecoded(presentationTimeUs: Long) {}
         fun onKeyframeNeeded()
@@ -131,11 +133,13 @@ internal class VideoDecoder(
             if (codec !== decoder) return
             whileActive {
                 val hasPicture = info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
-                val render = hasPicture && surface?.isValid == true && running.get()
+                val render = hasPicture && surface?.isValid == true && running.get() &&
+                    listener.shouldRenderFrame(info.presentationTimeUs)
                 if (render && Trace.isEnabled()) {
                     Trace.setCounter("Pinnace receive to video output (us)", nowUs() - info.presentationTimeUs)
                 }
                 codec.releaseOutputBuffer(index, render)
+                if (render) listener.onFrameSubmitted(info.presentationTimeUs)
                 if (hasPicture) listener.onFrameDecoded(info.presentationTimeUs)
             }
         }

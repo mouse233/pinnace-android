@@ -7,6 +7,8 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -117,6 +119,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -264,11 +267,16 @@ fun RemoteScreen(
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
     // the same frame as the sheet instead of chasing it with a second animation.
     var launcherFraction by remember { mutableFloatStateOf(0f) }
+    var launcherTop by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
     val icons by session.icons.collectAsState()
     val thumbnails by session.thumbnails.collectAsState()
     val launching by session.launching.collectAsState()
+    // A launch owns the whole transition: no touch, key or bar action belongs to the Mac until
+    // the reveal has finished and `launching` clears.
+    val launchInProgress = launching != null
+    var videoView by remember(session) { mutableStateOf<SurfaceView?>(null) }
     val activeWindow by session.activeWindow.collectAsState()
     val launcherProblem by session.launcherProblem.collectAsState()
     val menuBar by session.menuBar.collectAsState()
@@ -551,7 +559,7 @@ fun RemoteScreen(
     // A streaming display can become a PiP window when the person swipes home. The launcher is
     // drawn by this client and has no video to keep, a locked Mac needs the unlock overlay, and no
     // session means nothing to watch.
-    val pipWanted = streaming != null && mode == RemoteMode.REMOTE && lockedUser == null
+    val pipWanted = streaming != null && mode == RemoteMode.REMOTE && launching == null && lockedUser == null
     LaunchedEffect(pip, pipWanted, videoWindowBounds, inPip) {
         when {
             !pipWanted -> pip?.setPictureInPicture(false, null)
@@ -586,7 +594,7 @@ fun RemoteScreen(
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
-                if (inPip || mode != RemoteMode.REMOTE || keyboardOpen || touchBarOpen ||
+                if (inPip || mode != RemoteMode.REMOTE || launchInProgress || keyboardOpen || touchBarOpen ||
                     menuOpen || moreOpen
                 ) {
                     return@onPreviewKeyEvent false
@@ -629,14 +637,13 @@ fun RemoteScreen(
 
             // The bar's content: it names the frontmost app, opens its menu bar and Touch Bar, and
             // offers the rest. The launcher sheet draws it at rest and lets it fade as it opens.
-            val frontApp = menuBar?.appName ?: activeWindow?.appName ?: hostName
-            // Only pair the active window's title and icon with the frontmost app when they
-            // belong to it; the menu bar may have moved on to another app.
+            val target = launching
+            val frontApp = target?.appName ?: menuBar?.appName ?: activeWindow?.appName ?: hostName
+            // A selected target owns the label while the host brings its window forward.
             val activeIsFront = activeWindow?.appName == frontApp
-            val frontWindow = activeWindow?.title?.takeIf {
-                activeIsFront && it.isNotBlank() && it != frontApp
-            }
-            val frontAppPath = activeWindow?.appPath?.takeIf { activeIsFront }
+            val frontWindow = (if (target != null) target.title else activeWindow?.title?.takeIf { activeIsFront })
+                ?.takeIf { it.isNotBlank() && it != frontApp }
+            val frontAppPath = target?.appPath ?: activeWindow?.appPath?.takeIf { activeIsFront }
                 ?: launcher?.windows?.firstOrNull { it.appName == frontApp }?.appPath
                 ?: launcher?.apps?.firstOrNull { it.name == frontApp }?.path
             val frontIcon = frontAppPath?.let { icons[it] }
@@ -674,14 +681,15 @@ fun RemoteScreen(
                     appName = frontApp,
                     windowTitle = frontWindow,
                     icon = frontIcon,
-                    menuEnabled = menuSupported,
+                    controlsEnabled = !launchInProgress,
+                    menuEnabled = menuSupported && !launchInProgress,
                     onMenu = {
                         selectedMenu = null
                         menuOpen = true
                         if (menuSupported) session.fetchMenuBar()
                     },
                     onActions = if (
-                        touchBarSupported && touchBar?.items?.isNotEmpty() == true
+                        !launchInProgress && touchBarSupported && touchBar?.items?.isNotEmpty() == true
                     ) {
                         {
                             touchBarOpen = true
@@ -724,6 +732,17 @@ fun RemoteScreen(
                         containerHeight = constraints.maxHeight.toFloat(),
                         aspect = aspect,
                     )
+                    val resizeMotion = if (launching?.revealing == true) {
+                        MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+                    } else {
+                        snap()
+                    }
+                    val fittedWidth by animateDpAsState(
+                        with(density) { fit.width.toDp() }, resizeMotion, label = "Remote window width",
+                    )
+                    val fittedHeight by animateDpAsState(
+                        with(density) { fit.height.toDp() }, resizeMotion, label = "Remote window height",
+                    )
                     // The picture keeps the host's viewport (the BoxWithConstraints above) but
                     // its own bounds shrink behind the launcher. Resizing the surface rather
                     // than transforming it keeps the decoded picture sharp; the report above is
@@ -731,8 +750,8 @@ fun RemoteScreen(
                     Box(
                         modifier = Modifier
                             .size(
-                                width = with(density) { (fit.width * backdrop.scale).toDp() },
-                                height = with(density) { (fit.height * backdrop.scale).toDp() },
+                                width = fittedWidth * backdrop.scale,
+                                height = fittedHeight * backdrop.scale,
                             )
                             .onGloballyPositioned {
                                 videoBounds = it.boundsInRoot()
@@ -742,8 +761,10 @@ fun RemoteScreen(
                         AndroidView(
                             factory = { ctx ->
                                 SurfaceView(ctx).apply {
+                                    val surfaceView = this
                                     holder.addCallback(object : SurfaceHolder.Callback {
                                         override fun surfaceCreated(holder: SurfaceHolder) {
+                                            videoView = surfaceView
                                             session.start(holder.surface)
                                         }
 
@@ -755,6 +776,7 @@ fun RemoteScreen(
                                         ) = Unit
 
                                         override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                            if (videoView === surfaceView) videoView = null
                                             session.detachSurface(holder.surface)
                                         }
                                     })
@@ -762,10 +784,10 @@ fun RemoteScreen(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(session, inPip, mode) {
+                                .pointerInput(session, inPip, mode, launchInProgress) {
                                 // The PiP window and the launcher are for watching; taps there
                                 // should not click into the Mac by accident.
-                                if (inPip || mode != RemoteMode.REMOTE) return@pointerInput
+                                if (inPip || mode != RemoteMode.REMOTE || launchInProgress) return@pointerInput
                                 awaitEachGesture {
                                     val first = awaitFirstDown(requireUnconsumed = false)
                                     val size = this.size
@@ -997,7 +1019,7 @@ fun RemoteScreen(
                                 }
                             },
                         )
-                        if (isController && !inPip && mode == RemoteMode.REMOTE) {
+                        if (isController && !inPip && !launchInProgress && mode == RemoteMode.REMOTE) {
                             CloseButtonOverlay(
                                 rect = closeButton,
                                 onClose = session::closeWindowFromButton,
@@ -1014,6 +1036,19 @@ fun RemoteScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Color.Black.copy(alpha = backdrop.dim)),
+                        )
+                    }
+
+                    if (!inPip && lockedUser == null) launching?.let { launch ->
+                        WindowLaunchTransition(
+                            launch = launch,
+                            icon = launch.appPath?.let(icons::get),
+                            surfaceView = videoView,
+                            pictureScale = backdrop.scale,
+                            canCapture = { session.holdsLaunchPicture(launch.id) },
+                            onFinished = session::finishLaunchAnimation,
+                            modifier = Modifier.matchParentSize(),
+                            drawerTopInRoot = launcherTop,
                         )
                     }
                 }
@@ -1072,7 +1107,7 @@ fun RemoteScreen(
                         moreOpen = true
                     },
                     onDismiss = { session.hideLauncher() },
-                    launcherEnabled = launcherSupported,
+                    launcherEnabled = launcherSupported && !launchInProgress,
                     onOpen = {
                         closeKeyboard()
                         session.showLauncher()
@@ -1081,6 +1116,7 @@ fun RemoteScreen(
                     moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
                     moreMenu = moreMenu,
                     onProgressChange = { launcherFraction = it },
+                    onTopChange = { launcherTop = it },
                     bar = barContent,
                 )
             }
@@ -1166,9 +1202,6 @@ fun RemoteScreen(
                     .padding(top = 8.dp, start = 12.dp, end = 12.dp),
             )
         }
-
-        // Above the sheet: the launch card must stay readable while the launcher is open.
-        if (!inPip) launching?.let { LaunchingOverlay(launching = it) }
 
         when (val current = state) {
             is RemoteSessionState.Failed -> EndedOverlay(
@@ -1478,6 +1511,7 @@ private fun RemoteBottomBarContent(
     appName: String,
     windowTitle: String?,
     icon: ByteArray?,
+    controlsEnabled: Boolean,
     menuEnabled: Boolean,
     onMenu: () -> Unit,
     onActions: (() -> Unit)?,
@@ -1533,7 +1567,7 @@ private fun RemoteBottomBarContent(
             }
         }
         Box {
-            IconButton(onClick = onMore) {
+            IconButton(enabled = controlsEnabled, onClick = onMore) {
                 Icon(
                     Icons.Default.MoreVert,
                     contentDescription = stringResource(R.string.launcher_more),
