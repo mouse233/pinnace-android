@@ -169,6 +169,53 @@ func netipMustParse(t testing.TB, text string) netip.Addr {
 	return addr
 }
 
+func TestUAPIResolvesEndpointHostname(t *testing.T) {
+	config := &parsedConfig{
+		PrivateKey: newKey(t),
+		Addresses:  []string{"10.0.0.2/32"},
+		Peers: []peerConfig{{
+			PublicKey:  newKey(t),
+			Endpoint:   "localhost:51820",
+			AllowedIPs: []string{"10.0.0.0/24"},
+		}},
+	}
+	uapi, err := config.uapi()
+	if err != nil {
+		t.Fatalf("uapi: %v", err)
+	}
+	var endpoint string
+	for _, line := range strings.Split(uapi, "\n") {
+		if strings.HasPrefix(line, "endpoint=") {
+			endpoint = strings.TrimPrefix(line, "endpoint=")
+		}
+	}
+	if endpoint == "" {
+		t.Fatalf("UAPI has no endpoint:\n%s", uapi)
+	}
+	parsed, err := netip.ParseAddrPort(endpoint)
+	if err != nil {
+		t.Fatalf("endpoint %q is not an IP literal: %v", endpoint, err)
+	}
+	if parsed.Port() != 51820 {
+		t.Fatalf("endpoint %q lost its port", endpoint)
+	}
+	if strings.Contains(uapi, "localhost") {
+		t.Fatalf("UAPI still carries a hostname:\n%s", uapi)
+	}
+}
+
+func TestResolveEndpointKeepsIpLiterals(t *testing.T) {
+	for _, value := range []string{"192.0.2.1:51820", "[2001:db8::1]:51820"} {
+		resolved, err := resolveEndpoint(value)
+		if err != nil {
+			t.Fatalf("resolve %q: %v", value, err)
+		}
+		if _, err := netip.ParseAddrPort(resolved); err != nil {
+			t.Fatalf("resolved %q to %q, not an IP literal", value, resolved)
+		}
+	}
+}
+
 func TestZeroPresharedKeyIsOmitted(t *testing.T) {
 	config := &parsedConfig{
 		PrivateKey: newKey(t),
