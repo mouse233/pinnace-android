@@ -32,6 +32,18 @@ class LauncherLayoutTest {
     }
 
     @Test
+    fun `the compact launcher is one card row plus the dock`() {
+        // One row of cards (150 dp + 50 dp of captions), the fixed section and Dock chrome,
+        // the grid gaps and one final margin.
+        assertEquals(398f, launcherCompactContentHeight(150.dp).value, 0.01f)
+        assertEquals(452f, launcherCompactHeight(150.dp, 24.dp).value, 0.01f)
+        assertEquals(
+            DRAG_HANDLE_HEIGHT + launcherCompactContentHeight(150.dp),
+            launcherCompactHeight(150.dp),
+        )
+    }
+
+    @Test
     fun `a wide window is wide and a tall window is narrow at the same height`() {
         val height = 150.dp
         val wide = launcherCardWidth(height, 16f / 10f)

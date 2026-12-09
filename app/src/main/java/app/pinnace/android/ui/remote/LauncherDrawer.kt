@@ -79,12 +79,16 @@ import kotlinx.coroutines.launch
  * The sheet is drawn over the remote view rather than replacing it, and the session viewport is
  * reported by the picture alone, so opening and closing it never resizes the host's display.
  *
- * Opening is a fade through, not a container transform. There is one launcher layout, laid out
- * once at its open size and attached to the sheet's top edge, so the surface and everything in it
- * move as one piece. The bar is the only thing that stays put; it fades out as the launcher, and
- * the picture behind it, follow the same finger-driven progress. Nothing is remeasured, reflowed,
- * or swapped for another layout while the sheet moves. Selecting a window fades the launcher
- * over the full closing travel and brings the control bar down with the handle.
+ * Opening is a fade through, not a container transform. The launcher is laid out once at its open
+ * size and attached to the sheet's top edge, so the surface and everything in it move as one
+ * piece. The bar is the only thing that stays put; it fades out as the launcher, and the picture
+ * behind it, follow the same finger-driven progress.
+ *
+ * The content stage is frozen for the whole drag. A compact sheet can travel all the way to the
+ * expanded detent while still showing one row of windows and the Dock; only the release
+ * cross-fades to the two rows and the app library, and the reverse happens when dragging down.
+ * Selecting a window fades the launcher over the full closing travel and brings the control bar
+ * down with the handle.
  */
 @Composable
 internal fun LauncherDrawer(
@@ -145,11 +149,15 @@ internal fun LauncherDrawer(
         }
         val cardHeight = launcherCardHeight(maxWidth)
         val maxHeightPx = with(density) { maxHeight.toPx() }
-        // Leave a strip of the picture visible above the expanded sheet. The lower detent is a
-        // fixed fraction of the open sheet: it reveals the header, search, windows and Dock,
-        // while the app library waits below.
-        val expandedPx = (maxHeightPx * 0.94f).coerceAtMost(maxHeightPx)
-        val compactPx = expandedPx * LOWER_DETENT_FRACTION
+        // The lower detent is sized to the compact content itself: one row of windows and the
+        // Dock, with no host header, search or app library. The expanded detent leaves a strip of
+        // the picture visible above it.
+        val compactPx = with(density) {
+            launcherCompactHeight(cardHeight, bottomInset).toPx()
+        }.coerceAtMost(maxHeightPx)
+        val expandedPx = (maxHeightPx * 0.94f)
+            .coerceAtLeast(compactPx + with(density) { 120.dp.toPx() })
+            .coerceAtMost(maxHeightPx)
 
         // At rest the surface is the bar: its content, the handle, the 8 dp gap below it and the
         // navigation inset. Its bottom padding moves to zero as it opens, so the compact and
@@ -164,6 +172,32 @@ internal fun LauncherDrawer(
         var launchCloseStart by remember { mutableFloatStateOf(0f) }
         var settleJob by remember { mutableStateOf<Job?>(null) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+
+        // The stage the launcher last settled on. It is frozen while a finger is dragging and only
+        // changes when the sheet is released, matching the iOS client: the sheet can travel all
+        // the way to the other detent while still showing this stage's content. The fraction is
+        // animated after release, so the rows, the app library and the Dock change once per level
+        // change instead of following the drag.
+        var stage by remember { mutableStateOf(LauncherStage.Compact) }
+        var stageFraction by remember { mutableFloatStateOf(0f) }
+        var stageJob by remember { mutableStateOf<Job?>(null) }
+        val stageSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+
+        fun switchStage(target: LauncherStage, animate: Boolean = true) {
+            val goal = target.fraction
+            if (stage == target && stageFraction == goal) return
+            stage = target
+            stageJob?.cancel()
+            if (!animate) {
+                stageFraction = goal
+                return
+            }
+            stageJob = scope.launch {
+                animate(stageFraction, goal, animationSpec = stageSpec) { value, _ ->
+                    stageFraction = value
+                }
+            }
+        }
 
         fun settleTo(target: Float, selectionStart: Float = 0f) {
             settleJob?.cancel()
@@ -192,6 +226,11 @@ internal fun LauncherDrawer(
                 compactPx = compactPx,
                 expandedPx = expandedPx,
                 flingThreshold = flingThreshold,
+            )
+            // Only the release decides the level. The finger may have dragged the sheet to the
+            // other end, but the content stayed on the stage it started from until now.
+            switchStage(
+                if (target > compactPx + 0.5f) LauncherStage.Expanded else LauncherStage.Compact,
             )
             if (target <= closedPx + 0.5f) {
                 openedByGesture = false
@@ -233,14 +272,23 @@ internal fun LauncherDrawer(
             when {
                 // A programmatic open (entering a session, or Back to the launcher) shows the
                 // whole launcher. A gesture settles on the stage it chose and is left alone.
-                open && !openedByGesture ->
+                open && !openedByGesture -> {
+                    switchStage(LauncherStage.Expanded, animate = false)
                     settleTo(expandedPx)
+                }
 
                 !open -> {
                     openedByGesture = false
                     val start = if (isBusy && launchCloseStart == 0f) heightPx else launchCloseStart
                     settleTo(closedPx, selectionStart = start)
                 }
+            }
+        }
+        // A programmatic close keeps the stage it was showing until the sheet is gone; reset it
+        // only once the bar is back, so the next swipe from the bar starts at the compact level.
+        LaunchedEffect(open, heightPx, closedPx) {
+            if (!open && heightPx <= closedPx + 0.5f) {
+                switchStage(LauncherStage.Compact, animate = false)
             }
         }
         // The one progress value every part of the transition reads: the bar's opacity, the
@@ -384,9 +432,9 @@ internal fun LauncherDrawer(
                         }
                     }
                     if (showLauncher) {
-                        // One layout, attached to the sheet's top edge. As the sheet's top moves
-                        // up, the launcher moves with it and the surface reveals more of it from
-                        // below; there is no second layout and no threshold to cross.
+                        // The launcher is attached to the sheet's top edge. While the finger
+                        // drags, the content stays on its stage and the surface only reveals more
+                        // of it from below; the release swaps the stage.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -404,6 +452,8 @@ internal fun LauncherDrawer(
                                 thumbnails = thumbnails,
                                 problem = problem,
                                 isBusy = isBusy,
+                                stageFraction = stageFraction,
+                                scrollEnabled = stageFraction >= 1f,
                                 onOpenApp = { app -> onOpenApp(app.path, app.name) },
                                 onShowWindow = onShowWindow,
                                 onWindowLongPress = { windowActions = it },
@@ -509,9 +559,6 @@ private val BAR_BOTTOM_GAP = 8.dp
 private val BAR_SIDE_INSET = 12.dp
 
 private val SHEET_CORNER = 28.dp
-
-/** How much of the open launcher the lower detent reveals. */
-private const val LOWER_DETENT_FRACTION = 0.80f
 
 /** The bar's height before the caller has measured it; its real height replaces this. */
 internal val BAR_REST_HEIGHT = BAR_HANDLE_HEIGHT + 44.dp
