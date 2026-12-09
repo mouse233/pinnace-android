@@ -9,6 +9,17 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or PR makes the older run irrelevant.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: '1.27.3'
+  GOMOBILE_VERSION: 'v0.0.0-20261202152028-1141fba19917'
+  NDK_VERSION: '30.0.16248370'
+  RUST_VERSION: '1.98.1'
+
 jobs:
   build:
     name: Build, unit tests and lint
@@ -19,21 +30,50 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Read the pinned Rust core revision
+        id: core_rev
+        run: echo "rev=$(git -C native/PinnaceHost rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The native outputs are immutable for a given source revision and
+      # toolchain. Restoring them lets a Kotlin-only change skip the expensive
+      # Rust and Go builds. A cache entry is written only by a successful job,
+      # so a hit means these exact inputs were built and tested before.
+      - name: Restore the Rust Android libraries
+        id: native_cache
+        uses: actions/cache@v4
+        with:
+          path: core/protocol/src/main/jniLibs
+          key: ${{ runner.os }}-pinnace-ffi-${{ steps.core_rev.outputs.rev }}-ndk${{ env.NDK_VERSION }}-rust${{ env.RUST_VERSION }}-${{ hashFiles('scripts/build-native.sh', 'rust-toolchain.toml') }}
+
+      - name: Restore the WireGuard Android library
+        id: wireguard_cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            core/wireguard/build/generated/wireguard
+            core/wireguard/src/main/jniLibs
+          key: ${{ runner.os }}-pinnace-wireguard-ndk${{ env.NDK_VERSION }}-go${{ env.GO_VERSION }}-gomobile${{ env.GOMOBILE_VERSION }}-${{ hashFiles('native/wireguard/**', 'scripts/build-wireguard.sh') }}
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
+      # Go and gomobile are only needed to build the WireGuard AAR. When the
+      # cache restores it, the Gradle invocation below excludes the native task
+      # so it does not try to rebuild the AAR.
       - uses: actions/setup-go@v5
+        if: steps.wireguard_cache.outputs.cache-hit != 'true'
         with:
-          go-version: '1.27.3'
+          go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: native/wireguard/go.sum
 
       - name: Install the pinned gomobile and gobind
+        if: steps.wireguard_cache.outputs.cache-hit != 'true'
         run: |
-          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261202152028-1141fba19917
-          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261202152028-1141fba19917
+          go install golang.org/x/mobile/cmd/gomobile@${{ env.GOMOBILE_VERSION }}
+          go install golang.org/x/mobile/cmd/gobind@${{ env.GOMOBILE_VERSION }}
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       # The hosted runner already has a usable SDK and sdkmanager; setup-android@v3
@@ -49,21 +89,25 @@ jobs:
           "$SDKMANAGER" --install \
             "platforms;android-37.2" \
             "build-tools;36.0.0" \
-            "ndk;30.0.16248370"
+            "ndk;${{ env.NDK_VERSION }}"
 
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.native_cache.outputs.cache-hit != 'true'
         with:
-          toolchain: '1.98.1'
+          toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-linux-android,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.native_cache.outputs.cache-hit != 'true'
         with:
           workspaces: native/PinnaceHost/Core -> target
 
       - name: Install cargo-ndk
+        if: steps.native_cache.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
       - name: Verify the pinned Rust core
+        if: steps.native_cache.outputs.cache-hit != 'true'
         working-directory: native/PinnaceHost/Core
         run: |
           # a_session_pings_after_two_idle_seconds asserts a wall-clock pong on an
@@ -89,22 +133,28 @@ jobs:
           cargo test -p pinnace-ffi --test vectors
 
       - name: Cross-compile the Rust core
-        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370" scripts/build-native.sh release
+        if: steps.native_cache.outputs.cache-hit != 'true'
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${{ env.NDK_VERSION }}" scripts/build-native.sh release
 
       # Two wireguard-go devices over loopback exercise the real WireGuard
       # handshake, the gVisor netstack, TCP/UDP, IPv4/IPv6, the forwarder and
       # close-time cleanup without a remote peer.
       - name: Test the userspace WireGuard tunnel
+        if: steps.wireguard_cache.outputs.cache-hit != 'true'
         working-directory: native/wireguard
         run: go test ./... -count=1
 
       - name: Build the WireGuard AAR (arm64-v8a + x86_64, 16 KB aligned)
+        if: steps.wireguard_cache.outputs.cache-hit != 'true'
         run: scripts/build-wireguard.sh
 
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests, lint and debug APK
-        run: ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+        # The explicit step above or the restored cache already produced the AAR.
+        # Gradle's own native task would rebuild it on a fresh runner because its
+        # stamp does not line up with the explicit build, so exclude it here.
+        run: ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug :app:assembleDebug -x :core:wireguard:buildWireGuardNative --stacktrace
 
       - name: Verify APK ABIs, ZIP alignment and size
         run: |
