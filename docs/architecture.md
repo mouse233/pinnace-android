@@ -207,11 +207,14 @@ messages and blobs; no wire message, host change or permission bypass was added.
   Dragging it down snaps back to compact and then closes it, and Back closes it too. The app
   library scrolls on its own; when it is at the top and the finger keeps pulling down, the
   leftover nested-scroll movement drags the drawer, so one downward swipe both scrolls and
-  collapses. `LauncherContent` draws the two stages from the snapshot: window cards keep each
-  window's aspect ratio at a shared, readable row height (148–220 dp), show the app icon and name
-  above the thumbnail and the window title below, with an icon-only Dock that has running dots
-  and badges. Window long-press offers open/close; Dock long-press asks the host for its Dock
-  menu. Search matches localized names, English `fileName`, and window titles.
+  collapses. `LauncherContent` composes both stages while the drawer is open and cross-fades
+  them with the sheet's own height, so the content follows the finger and nothing is composed or
+  measured at the moment of release; the Dock is one shared element translated between its two
+  places. Window cards keep each window's aspect ratio at a shared, readable row height
+  (148–220 dp), show the app icon and name above the thumbnail and the window title below, with
+  an icon-only Dock that has running dots and badges. Window long-press offers open/close; Dock
+  long-press asks the host for its Dock menu. Search matches localized names, English
+  `fileName`, and window titles.
 - Selecting a window sends `ShowWindow`; selecting an app or Dock item sends `OpenApp`. The host
   answers `Launched` (switches to the display), `AwaitingWindow` (keeps the overlay and waits),
   `NoWindowOpened`, or `LaunchFailed`. Launcher actions are enabled only while this client owns
