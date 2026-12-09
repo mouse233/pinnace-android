@@ -227,10 +227,14 @@ messages and blobs; no wire message, host change or permission bypass was added.
   Dragging it down snaps back to compact and then closes it, and Back closes it too. The app
   library scrolls on its own; when it is at the top and the finger keeps pulling down, the
   leftover nested-scroll movement drags the drawer, so one downward swipe both scrolls and
-  collapses. `LauncherContent` composes both stages while the drawer is open and cross-fades
-  them with the sheet's own height, so the content follows the finger and nothing is composed or
-  measured at the moment of release; the Dock is one shared element translated between its two
-  places. Window cards keep each window's aspect ratio at a shared, readable row height
+  collapses. `LauncherContent` is one grid layout: the Dock is a section of that same flow
+  (window strip, then Dock, then the app library), so the tray can never float over the
+  launcher. The stage is frozen for the whole drag — a compact sheet can travel to the expanded
+  detent while still showing level 1 — and the release cross-fades the stage in one short
+  animation (the window strip goes from one row to two, the header expands, the library
+  arrives); the expanded stage is composed as soon as the compact detent is reached, so the
+  release only fades content that is already decoded. Window cards keep each window's aspect
+  ratio at a shared, readable row height
   (148–220 dp), show the app icon and name above the thumbnail and the window title below, with
   an icon-only Dock that has running dots and badges. Window long-press offers open/close; Dock
   long-press asks the host for its Dock menu. Search matches localized names, English
