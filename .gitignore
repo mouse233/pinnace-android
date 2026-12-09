@@ -12,6 +12,7 @@ captures/
 # Rust / native
 target/
 core/protocol/src/main/jniLibs/
+core/wireguard/src/main/jniLibs/
 
 # IDE
 .idea/

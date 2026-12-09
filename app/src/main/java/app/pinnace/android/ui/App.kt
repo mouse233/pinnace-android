@@ -99,12 +99,32 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             SettingsScreen(
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
+                                onWireGuard = { navigator.openWireGuard() },
+                            )
+                        }
+
+                        entry<Route.WireGuardTunnels>(metadata = routeDepthMetadata(DepthChild)) {
+                            app.pinnace.android.ui.wireguard.WireGuardTunnelsScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                                onEdit = { navigator.editWireGuardTunnel(it) },
+                            )
+                        }
+
+                        entry<Route.WireGuardEdit>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                            app.pinnace.android.ui.wireguard.WireGuardEditScreen(
+                                container = container,
+                                tunnelId = route.tunnelId,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                                onSaved = dropUnlessResumed { navigator.goBack() },
                             )
                         }
 
                         entry<Route.EditHost>(metadata = routeDepthMetadata(DepthChild)) { route ->
                             EditHostScreen(
                                 hosts = container.hosts,
+                                wireGuard = container.wireGuard,
+                                probe = container.probe,
                                 profileId = route.profileId,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                                 onSaved = dropUnlessResumed { navigator.goBack() },
@@ -169,6 +189,8 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     hosts = container.hosts,
                                     previews = container.previews,
                                     credentials = container.credentials,
+                                    wireGuard = container.wireGuard,
+                                    probe = container.probe,
                                     onLeave = { navigator.goBack() },
                                     desktopSize = settings.desktopSize,
                                     pip = pip,
@@ -187,6 +209,9 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
 fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     SessionFailure.NoAddresses -> stringResource(R.string.failure_no_addresses)
     is SessionFailure.Unreachable -> stringResource(R.string.failure_unreachable)
+    is SessionFailure.WireGuardUnavailable ->
+        stringResource(R.string.failure_wireguard, failure.detail)
+
     SessionFailure.HostIdentityMismatch -> stringResource(R.string.failure_host_changed)
     SessionFailure.Cancelled -> stringResource(R.string.cancelled)
     is SessionFailure.IdentityUnavailable -> stringResource(R.string.failure_identity)

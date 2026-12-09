@@ -55,6 +55,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:protocol"))
+    implementation(project(":core:wireguard"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -67,6 +68,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
+    // Pure-Java QR decoding for WireGuard config import; no Google Play services.
+    implementation(libs.zxing.core)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

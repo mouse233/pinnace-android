@@ -127,7 +127,9 @@ fun DevicesScreen(
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     fun runTest(profile: HostProfile) {
-        if (profile.addresses.isEmpty()) {
+        if (profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct &&
+            profile.addresses.isEmpty()
+        ) {
             scope.launch { snackbar.showSnackbar(resources.getString(R.string.test_no_address)) }
             return
         }
@@ -135,14 +137,26 @@ fun DevicesScreen(
             val text = when (val probe = container.probe.probe(profile)) {
                 is HostReachability.Online -> resources.getString(
                     R.string.test_online,
-                    probe.kind?.let(::pathLabel) ?: resources.getString(R.string.status_online),
+                    probe.label
+                        ?: probe.kind?.let(::pathLabel)
+                        ?: resources.getString(R.string.status_online),
                     probe.millis,
                 )
 
                 is HostReachability.Reachable -> resources.getString(
                     R.string.test_reachable_unpaired,
-                    Addresses.display(profile.addresses.first()),
+                    probe.label,
                     probe.millis,
+                )
+
+                is HostReachability.Refused -> resources.getString(
+                    R.string.test_refused,
+                    probe.label ?: profile.displayName,
+                )
+
+                is HostReachability.TimedOut -> resources.getString(
+                    R.string.test_timeout,
+                    probe.label ?: profile.displayName,
                 )
 
                 HostReachability.IdentityChanged ->
@@ -176,15 +190,27 @@ fun DevicesScreen(
             statuses = emptyMap()
             return@LaunchedEffect
         }
-        if (!LocalNetworkPermission.isGranted(context)) {
-            statuses = hosts.associate { it.id to HostReachability.Unknown }
-            return@LaunchedEffect
+        val canReachLan = LocalNetworkPermission.isGranted(context)
+        statuses = hosts.associate { profile ->
+            val blocked = !canReachLan &&
+                profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct
+            profile.id to if (blocked) HostReachability.Unknown else HostReachability.Checking
         }
-        statuses = hosts.associate { it.id to HostReachability.Checking }
         val results = coroutineScope {
             hosts.map { profile ->
                 async {
-                    profile.id to withTimeoutOrNull(5_000) {
+                    // A cold WireGuard handshake may need longer than a LAN one;
+                    // the timeout must not mark a reachable host offline.
+                    val budget = if (
+                        profile.connectionMode == app.pinnace.android.data.ConnectionMode.WireGuard
+                    ) {
+                        12_000L
+                    } else {
+                        // HostProbe's authenticated connect includes the TCP
+                        // fallback window; keep the outer guard above it.
+                        8_000L
+                    }
+                    profile.id to withTimeoutOrNull(budget) {
                         container.probe.probe(profile)
                     }
                 }
@@ -210,7 +236,9 @@ fun DevicesScreen(
     }
 
     fun test(profile: HostProfile) {
-        if (!LocalNetworkPermission.isGranted(context)) {
+        if (profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct &&
+            !LocalNetworkPermission.isGranted(context)
+        ) {
             pendingTest = profile
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
             return
@@ -656,7 +684,9 @@ private fun HostStatus(
             color = MaterialTheme.colorScheme.primary
         }
 
-        HostReachability.Unreachable -> {
+        HostReachability.Unreachable,
+        is HostReachability.Refused,
+        is HostReachability.TimedOut -> {
             label = stringResource(R.string.status_offline)
             color = MaterialTheme.colorScheme.error
         }

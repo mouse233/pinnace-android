@@ -24,6 +24,18 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: true
+          cache-dependency-path: native/wireguard/go.sum
+
+      - name: Install the pinned gomobile and gobind
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261202152028-1141fba19917
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261202152028-1141fba19917
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       # The hosted runner already has a usable SDK and sdkmanager; setup-android@v3
       # rejects the preinstalled cmdline-tools and then fails on the removed
       # "tools" package, so the packages are installed directly instead.
@@ -79,10 +91,32 @@ jobs:
       - name: Cross-compile the Rust core
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370" scripts/build-native.sh release
 
+      # Two wireguard-go devices over loopback exercise the real WireGuard
+      # handshake, the gVisor netstack, TCP/UDP, IPv4/IPv6, the forwarder and
+      # close-time cleanup without a remote peer.
+      - name: Test the userspace WireGuard tunnel
+        working-directory: native/wireguard
+        run: go test ./... -count=1
+
+      - name: Build the WireGuard AAR (arm64-v8a + x86_64, 16 KB aligned)
+        run: scripts/build-wireguard.sh
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests, lint and debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+
+      - name: Verify APK ABIs, ZIP alignment and size
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
+          ABIS="$(unzip -l "$APK" | grep -oE 'lib/[^/]+/' | sort -u | tr '\n' ' ')"
+          if [[ "$ABIS" != "lib/arm64-v8a/ lib/x86_64/ " ]]; then
+            echo "error: unexpected ABIs in the APK: $ABIS" >&2
+            exit 1
+          fi
+          echo "Packaged ABIs: $ABIS"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -99,4 +133,6 @@ jobs:
             app/build/reports/tests
             app/build/reports/lint-results-debug.html
             app/build/test-results
+            core/wireguard/build/reports/tests
+            core/wireguard/build/test-results
           if-no-files-found: ignore

@@ -15,6 +15,28 @@ data class HostAddress(
     val port: Int = DEFAULT_HOST_PORT,
 )
 
+/** How the app reaches a saved host. */
+@Serializable
+enum class ConnectionMode {
+    /** The addresses stored in [HostProfile.addresses], as in the MVP. */
+    Direct,
+
+    /** A saved WireGuard tunnel and the PinnaceHost address inside it. */
+    WireGuard,
+}
+
+/**
+ * The fixed PinnaceHost endpoint inside a WireGuard tunnel. [targetHost] is an IP
+ * literal covered by the tunnel's AllowedIPs; the app never resolves a name
+ * through the system resolver, which would leave the tunnel.
+ */
+@Serializable
+data class WireGuardBinding(
+    val tunnelId: String,
+    val targetHost: String,
+    val targetPort: Int = DEFAULT_HOST_PORT,
+)
+
 /**
  * A host as the app knows it locally. The local alias is separate from the host's own computer
  * name, which is only filled in after `hello`.
@@ -25,6 +47,10 @@ data class HostProfile(
     val name: String,
     val hostName: String? = null,
     val addresses: List<HostAddress> = emptyList(),
+    /** Direct addresses or a WireGuard tunnel; the choice is the person's, never an automatic fallback. */
+    val connectionMode: ConnectionMode = ConnectionMode.Direct,
+    /** Set when [connectionMode] is [ConnectionMode.WireGuard]. */
+    val wireGuard: WireGuardBinding? = null,
     /** The host's device key, saved only after admission succeeds. Null means "not paired". */
     val hostKey: String? = null,
     val audioEnabled: Boolean = true,

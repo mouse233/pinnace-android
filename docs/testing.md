@@ -10,6 +10,8 @@
   `scripts/build-native.sh`.
 - Rust 1.98.1 with `aarch64-linux-android` and `x86_64-linux-android` targets (`rust-toolchain.toml`).
 - `cargo-ndk` 4.1.2.
+- Go 1.27.3, with `gomobile` and `gobind` `v0.0.0-20261202152028-1141fba19917` on `PATH`
+  (`$(go env GOPATH)/bin`). The versions are pinned in `native/wireguard/go.mod` and the CI.
 - Emulator: an API 37 ARM64 image with 16 KB page size (`google_apis_ps16k`). The `Pixel_10_Pro`
   AVD on this machine uses `android-37.1/google_apis_ps16k/arm64-v8a`.
 
@@ -35,14 +37,22 @@ scripts/verify-native.sh
 # Android native library (arm64-v8a + x86_64, 16 KB alignment checked)
 scripts/build-native.sh release
 
+# Userspace WireGuard: real two-device loopback tests, then the AAR
+(cd native/wireguard && go test ./...)
+scripts/build-wireguard.sh
+
+# Install the pinned gomobile toolchain once
+go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261202152028-1141fba19917
+go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261202152028-1141fba19917
+
 # Kotlin bindings from the pinned crate (commit the result)
 scripts/generate-bindings.sh
 
 # APK
 JAVA_HOME=... ./gradlew :app:assembleDebug
 
-# JVM tests and lint
-JAVA_HOME=... ./gradlew :app:testDebugUnitTest :app:lintDebug
+# JVM tests and lint (includes core:wireguard's manager tests)
+JAVA_HOME=... ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug
 
 # Instrumented tests (requires a device/emulator)
 JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
@@ -69,6 +79,10 @@ that empty-content figure. Scrolling back over rows the LazyGrid had disposed co
 frames (p99 105 ms) when every re-entry decoded its icon again; the shared decode cache targets
 under 1-2%. Both figures still need to be re-measured on the two-layer build.
 
+The full `connectedDebugAndroidTest` suite (39 tests, including five WireGuard native tests,
+four transport tests against the real Rust core, and one Keystore storage test) passed on
+2026-12-09 on the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`).
+
 ## Known test gaps
 
 - `cargo test --workspace` fails upstream at v0.1.5 because
@@ -77,6 +91,42 @@ under 1-2%. Both figures still need to be re-measured on the two-layer build.
   does. The upstream file is not patched.
 - The instrumented smoke test proves the Rust library loads and the codec matches selected
   protocol vectors. It does not prove host interoperability.
+- `WireGuardNativeTest` (instrumented) proves the gomobile library loads on the device ABI, the Go
+  wg-quick parser is reachable, unsupported directives are refused, and a userspace tunnel starts,
+  reports a listen port and stops, and that the loopback forwarder binds one port. It was run on
+  the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`): 4 tests, 0 failures. It does not
+  reach a peer. `WireGuardStorageTest` round-trips a tunnel document through the real Android
+  Keystore envelope and the DataStore summary, then verifies deletion removes both.
+  `remoteProbeDoesNotTrustTheLocalForwarder` verifies that a healthy loopback forwarder does not
+  make an unreachable remote target report reachable.
+- `PathGroupTransportTest` (instrumented) uses the real pinned Rust core: a real `Listener` with
+  TLS 1.3 and pinned keys, plus a controllable TCP-only forwarder. It covers TLS/TCP fallback with
+  UDP blocked, finite failure with neither carrier, cancellation of `connect()`, and `HostProbe`
+  reporting a TCP-only host online. The core is not modified.
+  - The QUIC-only and both-carrier variants of this in-process harness were exercised but are not
+    kept in the stable suite: when the Rust host `Listener` and client `PathGroup` share one
+    process, UniFFI's native future poll intermittently stalls, a harness/FFI interaction rather
+    than the app's remote-host path. QUIC-only and QUIC-preference are covered by the upstream
+    `cargo test -p pinnace-core transport::tests` suite (real Listener, 20 tests) and were also
+    observed working through this harness before the stall.
+  - A changed host key is rejected by pinned TLS in all carriers; upstream TLS tests cover
+    pinning. Over a TCP-only path the pinned core reports it as a network error, so the "different
+    device" UI diagnosis is only guaranteed when the QUIC probe can observe the refusal.
+- `native/wireguard/probe_test.go` covers the remote probe: a real listener, an unreachable peer
+  while the local forwarder is healthy, a closed remote port (`refused`), timeout, cancellation,
+  target validation and closed-tunnel refusal.
+- Upstream `cargo test -p pinnace-core transport::tests` (20 tests) also passes; the submodule was
+  not changed.
+- The Go tests in `native/wireguard` start two real wireguard-go devices over loopback UDP and
+  exchange a real WireGuard handshake. They cover IPv4 and IPv6 TCP and UDP, the loopback
+  forwarder (shared TCP/UDP port, datagram sessions), target enforcement against `AllowedIPs`,
+  status counters, refresh, idempotent close, and manager reference counting. This is real
+  wireguard-go interop between two userspace devices; it is **not** a test against a remote
+  WireGuard peer, a real network path, an Android device, or a real Mac.
+- `WireGuardRoutesTest` covers IPv4/IPv6 CIDR containment used by the editor and route provider.
+- Not measured in this environment: real-device CPU, power, latency and throughput of the extra
+  loopback hop, Wi-Fi/cellular handover on hardware, coexistence with a system VPN, long video
+  sessions, and NAT/firewall behaviour of a real peer.
 - `AdmissionClientTest` drives the client state machine against a fake host built from the
   upstream passkey functions and the real control codec (encoding and decoding every message). It
   covers pairing, password entry, retry after a wrong code or password, pairing an unexpectedly
@@ -129,3 +179,24 @@ under 1-2%. Both figures still need to be re-measured on the two-layer build.
 emulator -avd Pixel_10_Pro -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect
 ```
+
+## Measured userspace cost (host loopback, not Android)
+
+Measured on 2026-12-09 on an Apple M1 development host with `go test -bench . -benchmem
+-benchtime=3s` in `native/wireguard`. Both ends are wireguard-go devices over host loopback; this
+includes the real WireGuard handshake and encryption but **not** a real network, a real peer, an
+Android CPU or a video encoder/decoder.
+
+| Path | Throughput | Per-op |
+| --- | --- | --- |
+| `BenchmarkTunnelTCP` (wireguard-go + gVisor) | 20.6 MB/s | 3.18 ms / 64 KiB |
+| `BenchmarkForwarderTCP` (adds the loopback forwarder) | 18.8 MB/s | 3.49 ms / 64 KiB |
+| `BenchmarkForwarderUDP` (1200-byte datagrams, one in flight) | 7.8 MB/s | 154 µs RTT |
+| `BenchmarkLoopbackTCPBaseline` (plain host loopback) | 972 MB/s | 67 µs / 64 KiB |
+
+The forwarder costs roughly 9% of the tunnel's TCP throughput in this microbenchmark; the 64 KiB
+copy is the dominant cost. These numbers are a sanity check for the userspace path, not a claim
+about device performance or Pinnace video bitrates.
+
+At measured build time the AAR was 5.6 MB compressed; `libgojni.so` was 6,518,688 bytes for
+arm64-v8a and 6,950,400 bytes for x86_64 (stripped with `-s -w`).

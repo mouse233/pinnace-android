@@ -80,3 +80,4 @@ if [[ "$failed" -ne 0 ]]; then
     exit 1
 fi
 echo "Native libraries written to $OUT"
+echo "Run scripts/build-wireguard.sh for the embedded userspace WireGuard library."
