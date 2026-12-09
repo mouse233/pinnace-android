@@ -35,7 +35,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -69,8 +68,8 @@ import kotlinx.coroutines.launch
 /**
  * The bottom surface: the remote bar at rest, which grows into the host's launcher as it is dragged
  * up. There is no separate bar behind it and no second sheet: the same rounded surface moves from
- * the bar's height to the compact stage (one row of windows and the Dock) and on to the expanded
- * one (two rows, search, every app). The drag moves the surface from the first
+ * the bar's height to [LauncherStage.Compact] (one row of windows and the Dock) and on to
+ * [LauncherStage.Expanded] (two rows, search, every app). The drag moves the surface from the first
  * pixel, so the pill under the thumb is the one that becomes the launcher's handle.
  *
  * [bar] is the bar's content, supplied by the caller because it names the frontmost app and opens
@@ -85,11 +84,11 @@ import kotlinx.coroutines.launch
  * piece. The bar is the only thing that stays put; it fades out as the launcher, and the picture
  * behind it, follow the same finger-driven progress.
  *
- * The content follows the finger. The compact and expanded layouts are composed side by side and
- * cross-faded by the sheet's own height, so the window rows, the app library and the Dock arrive
- * as the surface uncovers them instead of jumping at the release. Both layers are static while the
- * finger moves; only their layer alphas change. Selecting a window fades the launcher over the
- * full closing travel and brings the control bar down with the handle.
+ * The content stage is frozen for the whole drag. A compact sheet can travel all the way to the
+ * expanded detent while still showing one row of windows and the Dock; only the release
+ * cross-fades to the two rows and the app library, and the reverse happens when dragging down.
+ * Selecting a window fades the launcher over the full closing travel and brings the control bar
+ * down with the handle.
  */
 @Composable
 internal fun LauncherDrawer(
@@ -174,13 +173,41 @@ internal fun LauncherDrawer(
         var settleJob by remember { mutableStateOf<Job?>(null) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
-        // The content cross-fades with the finger: 0 at the compact detent, 1 at the expanded one.
-        // It is a State rather than a Float so the launcher's two stage layers read it inside
-        // graphicsLayer and a drag never recomposes or remeasures their card lists. When the window
-        // is too short for two detents, the compact one is clamped onto the expanded one and only
-        // the expanded stage is reachable, so the content is expanded throughout.
-        val contentProgress = remember(compactPx, expandedPx) {
-            derivedStateOf { launcherContentProgress(heightPx, compactPx, expandedPx) }
+        // The stage the launcher last settled on. It is frozen while a finger is dragging and only
+        // changes when the sheet is released, matching the iOS client: the sheet can travel all
+        // the way to the other detent while still showing this stage's content. The fraction is
+        // animated after release, so the rows, the app library and the Dock change once per level
+        // change instead of following the drag.
+        var stage by remember { mutableStateOf(LauncherStage.Compact) }
+        var stageFraction by remember { mutableFloatStateOf(0f) }
+        var stageJob by remember { mutableStateOf<Job?>(null) }
+        val stageSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+
+        // The expanded content (header, app library, the two-row window strip) is composed as soon
+        // as the sheet reaches the compact detent, while it is still clipped and transparent. The
+        // release then only cross-fades pictures that already exist, instead of composing several
+        // dozen cards in the first frame after the finger lifts. A drag from the bar pays this
+        // cost once, at the moment the compact sheet is first fully visible, not at the swap.
+        var warmExpanded by remember { mutableStateOf(false) }
+        val compactReached = open || heightPx >= compactPx - 0.5f
+        LaunchedEffect(compactReached) {
+            if (compactReached) warmExpanded = true
+        }
+
+        fun switchStage(target: LauncherStage, animate: Boolean = true) {
+            val goal = target.fraction
+            if (stage == target && stageFraction == goal) return
+            stage = target
+            stageJob?.cancel()
+            if (!animate) {
+                stageFraction = goal
+                return
+            }
+            stageJob = scope.launch {
+                animate(stageFraction, goal, animationSpec = stageSpec) { value, _ ->
+                    stageFraction = value
+                }
+            }
         }
 
         fun settleTo(target: Float, selectionStart: Float = 0f) {
@@ -211,7 +238,9 @@ internal fun LauncherDrawer(
                 expandedPx = expandedPx,
                 flingThreshold = flingThreshold,
             )
-            // The content already followed the finger; the release only settles the sheet.
+            // Only the release decides the level. The finger may have dragged the sheet to the
+            // other end, but the content stayed on the stage it started from until now.
+            switchStage(launcherStageFor(target, compactPx, expandedPx))
             if (target <= closedPx + 0.5f) {
                 openedByGesture = false
                 if (latestOpen) latestOnDismiss()
@@ -251,8 +280,9 @@ internal fun LauncherDrawer(
             if (open) launchCloseStart = 0f
             when {
                 // A programmatic open (entering a session, or Back to the launcher) shows the
-                // whole launcher. A gesture settles on the detent it chose and is left alone.
+                // whole launcher. A gesture settles on the stage it chose and is left alone.
                 open && !openedByGesture -> {
+                    switchStage(LauncherStage.Expanded, animate = false)
                     settleTo(expandedPx)
                 }
 
@@ -261,6 +291,14 @@ internal fun LauncherDrawer(
                     val start = if (isBusy && launchCloseStart == 0f) heightPx else launchCloseStart
                     settleTo(closedPx, selectionStart = start)
                 }
+            }
+        }
+        // A programmatic close keeps the stage it was showing until the sheet is gone; reset it
+        // only once the bar is back, so the next swipe from the bar starts at the compact level.
+        LaunchedEffect(open, heightPx, closedPx) {
+            if (!open && heightPx <= closedPx + 0.5f) {
+                switchStage(LauncherStage.Compact, animate = false)
+                warmExpanded = false
             }
         }
         // The one progress value every part of the transition reads: the bar's opacity, the
@@ -303,15 +341,6 @@ internal fun LauncherDrawer(
         val expandedContentHeightPx = (expandedPx - openHandlePx)
             .coerceAtLeast(0f)
             .roundToInt()
-        // Remembered so a frame of the drag does not hand LauncherContent a fresh Modifier and
-        // force it (and both stage layers) to recompose. Only the layers' graphicsLayer alphas
-        // change while the sheet moves.
-        val contentModifier = remember(expandedContentHeightPx, bottomInset) {
-            Modifier
-                .fillMaxWidth()
-                .fixedHeightFromTop(expandedContentHeightPx)
-                .padding(bottom = bottomInset)
-        }
 
         Surface(
             modifier = Modifier
@@ -413,10 +442,9 @@ internal fun LauncherDrawer(
                         }
                     }
                     if (showLauncher) {
-                        // The launcher is attached to the sheet's top edge and measured at its
-                        // open size. The two stage layers cross-fade with the sheet's own height,
-                        // so the content arrives as the surface uncovers it and the release only
-                        // settles the sheet.
+                        // The launcher is attached to the sheet's top edge. While the finger
+                        // drags, the content stays on its stage and the surface only reveals more
+                        // of it from below; the release swaps the stage.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -434,7 +462,9 @@ internal fun LauncherDrawer(
                                 thumbnails = thumbnails,
                                 problem = problem,
                                 isBusy = isBusy,
-                                progress = contentProgress,
+                                stageFraction = stageFraction,
+                                warmExpanded = warmExpanded,
+                                scrollEnabled = stageFraction >= 1f,
                                 onOpenApp = { app -> onOpenApp(app.path, app.name) },
                                 onShowWindow = onShowWindow,
                                 onWindowLongPress = { windowActions = it },
@@ -445,7 +475,10 @@ internal fun LauncherDrawer(
                                 onMore = onMore,
                                 moreExpanded = moreExpanded,
                                 moreMenu = moreMenu,
-                                modifier = contentModifier,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fixedHeightFromTop(expandedContentHeightPx)
+                                    .padding(bottom = bottomInset),
                             )
                         }
                     }
@@ -482,32 +515,27 @@ internal fun LauncherDrawer(
 }
 
 /**
+ * The stage a release shows. A window too short for two detents clamps the compact one onto the
+ * expanded one, so the only reachable stage there is the expanded one; otherwise level 2 (header,
+ * search, app library) could never be opened in landscape, split-screen or freeform.
+ */
+internal fun launcherStageFor(
+    targetPx: Float,
+    compactPx: Float,
+    expandedPx: Float,
+): LauncherStage = when {
+    expandedPx <= compactPx + 0.5f -> LauncherStage.Expanded
+    targetPx > compactPx + 0.5f -> LauncherStage.Expanded
+    else -> LauncherStage.Compact
+}
+
+/**
  * Where a released drag settles. A flick moves exactly one stage in its direction, so a light
  * swipe up from the bar reaches the lower detent instead of jumping to the whole launcher; only a
  * second flick (or dragging past the midpoint) opens the whole launcher. A slow lift also stops at
  * the lower detent once it clears a short threshold, because the bar is small and a light swipe
  * barely moves before the finger lifts.
  */
-/**
- * True when the window is too short for two detents: the compact content clamps to the available
- * height, so [expandedPx] collapses onto [compactPx]. There is only one stage then, and the
- * expanded layout (which scrolls) is the useful one; otherwise the header, search and app library
- * could never be reached.
- */
-internal fun launcherHasSingleStage(compactPx: Float, expandedPx: Float): Boolean =
-    expandedPx <= compactPx + 0.5f
-
-/** The content cross-fade: 0 at the compact detent, 1 at the expanded one (and when only one fits). */
-internal fun launcherContentProgress(
-    heightPx: Float,
-    compactPx: Float,
-    expandedPx: Float,
-): Float = if (launcherHasSingleStage(compactPx, expandedPx)) {
-    1f
-} else {
-    ((heightPx - compactPx) / (expandedPx - compactPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
-}
-
 internal fun launcherSettleTarget(
     heightPx: Float,
     velocity: Float,

@@ -1,12 +1,10 @@
 package app.pinnace.android
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,7 +71,8 @@ class LauncherContentTest {
                         thumbnails = emptyMap(),
                         problem = null,
                         isBusy = false,
-                        progress = remember { mutableFloatStateOf(1f) },
+                        stageFraction = 1f,
+                        scrollEnabled = true,
                         onOpenApp = {},
                         onShowWindow = {},
                         onWindowLongPress = {},
@@ -220,7 +219,8 @@ class LauncherContentTest {
                         thumbnails = emptyMap(),
                         problem = null,
                         isBusy = false,
-                        progress = remember { mutableFloatStateOf(1f) },
+                        stageFraction = 1f,
+                        scrollEnabled = true,
                         onOpenApp = {},
                         onShowWindow = {},
                         onWindowLongPress = {},
@@ -414,52 +414,7 @@ class LauncherContentTest {
     }
 
     @Test
-    fun compactDockSurvivesWhenTheExpandedPlaceIsBelowTheViewport() {
-        compose.setContent {
-            PinnaceTheme {
-                Surface(modifier = Modifier.size(width = 411.dp, height = 400.dp)) {
-                    LauncherContent(
-                        cardHeight = 150.dp,
-                        query = "",
-                        onQueryChange = {},
-                        hostName = "Test Mac",
-                        isController = true,
-                        snapshot = LauncherSnapshot(
-                            windows = listOf(window(id = 1, title = "Terminal", aspect = 1.6f)),
-                            dock = listOf(
-                                LauncherDockInfo("/Applications/Terminal.app", "Terminal", true, null),
-                            ),
-                            apps = listOf(LauncherAppInfo("/Applications/Mail.app", "Mail", "mail")),
-                        ),
-                        icons = emptyMap(),
-                        thumbnails = emptyMap(),
-                        problem = null,
-                        isBusy = false,
-                        progress = remember { mutableFloatStateOf(0f) },
-                        onOpenApp = {},
-                        onShowWindow = {},
-                        onWindowLongPress = {},
-                        onAppLongPress = {},
-                        onRetry = {},
-                        onTakeControl = {},
-                        onStats = {},
-                        onMore = {},
-                        moreExpanded = false,
-                        moreMenu = {},
-                    )
-                }
-            }
-        }
-
-        // The expanded place is a grid item below a 400 dp viewport, so only the compact
-        // placeholder is measured. The shared Dock must still sit at the compact place instead of
-        // staying invisible at the top of the sheet (where it would also be a wrong hit target).
-        val dock = compose.onNodeWithText("Dock").getUnclippedBoundsInRoot()
-        assertTrue("the Dock sits below the compact header", dock.top.value > 250f)
-    }
-
-    @Test
-    fun draggingUpRevealsTheExpandedContentBeforeRelease() {
+    fun draggingUpKeepsTheCompactContentUntilRelease() {
         compose.setContent {
             PinnaceTheme {
                 var open by remember { mutableStateOf(true) }
@@ -500,25 +455,22 @@ class LauncherContentTest {
             swipeDown(startY = height * 0.10f, endY = height * 0.50f)
         }
         compose.onNodeWithTag("compact-window-1").assertExists()
-        // The Dock is one shared node, not one copy per stage layer.
-        compose.onAllNodesWithText("Dock").assertCountEquals(1)
 
-        // The content follows the sheet. By the time the sheet reaches the top the expanded layer
-        // is the one on screen, before the finger is lifted.
+        // Drag the sheet all the way to the expanded detent without lifting the finger. The sheet
+        // moves to the top, but the content must stay on the compact stage.
         compose.onNodeWithTag("launcher-drawer").performTouchInput {
             down(center)
             moveBy(Offset(0f, -height * 1.5f))
         }
-        compose.onNodeWithTag("window-1").assertExists()
-        compose.onNodeWithText("All apps").assertExists()
-        compose.onNodeWithTag("compact-window-1").assertDoesNotExist()
+        compose.onNodeWithTag("compact-window-1").assertExists()
+        compose.onNodeWithTag("window-1").assertDoesNotExist()
+        compose.onNodeWithText("All apps").assertDoesNotExist()
 
-        // Releasing only settles the sheet; the content is already at the expanded stage.
+        // The release is what swaps the layout.
         compose.onNodeWithTag("launcher-drawer").performTouchInput { up() }
         compose.onNodeWithTag("window-1").assertExists()
         compose.onNodeWithText("All apps").assertIsDisplayed()
         compose.onNodeWithTag("compact-window-1").assertDoesNotExist()
-        compose.onAllNodesWithText("Dock").assertCountEquals(1)
     }
 
     @Test

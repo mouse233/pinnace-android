@@ -57,25 +57,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.FloatState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,7 +78,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.lerp
 import app.pinnace.android.R
 import app.pinnace.android.session.DockMenuInfo
 import app.pinnace.android.session.LauncherAppInfo
@@ -170,9 +164,18 @@ private val GRID_ITEM_GAP = 10.dp
 private val DOCK_TOP_GAP = 8.dp
 
 /**
+ * The two things the launcher can show. The stage is frozen for the whole drag and only changes
+ * when the sheet is released; the drag itself just moves the surface.
+ */
+internal enum class LauncherStage { Compact, Expanded }
+
+internal val LauncherStage.fraction: Float
+    get() = if (this == LauncherStage.Compact) 0f else 1f
+
+/**
  * The height of the compact launcher's content: one row of windows and the Dock, with the same
  * grid padding and gaps the expanded layout uses. It is fixed so the lower detent can end exactly
- * below the Dock; the top group (host header, search, banners) is absent there.
+ * below the Dock; the top group (host header, search, banners) is collapsed to nothing there.
  */
 internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
     GRID_VERTICAL_PADDING +
@@ -192,18 +195,13 @@ internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
 internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
     DRAG_HANDLE_HEIGHT + launcherCompactContentHeight(cardHeight) + bottomInset
 
-private val DOCK_SECTION_HEIGHT = SECTION_HEADER_HEIGHT + GRID_ITEM_GAP + DOCK_ROW_HEIGHT
-
 /**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
- * can open.
- *
- * The compact and expanded stages are two static layouts composed side by side. [progress] is 0 at
- * the compact detent and 1 at the expanded one and follows the drawer height, so the finger moves
- * both surfaces together: the layers only change alpha, and nothing is recomposed, measured or
- * decoded while the sheet travels. The Dock is drawn once between them and slides from its compact
- * place to its expanded place with the same value. The search text and the list it filters survive
- * every gesture.
+ * can open. The drawer lays this one layout out once at its open size; the lower detent clips it
+ * below the Dock. [stageFraction] is 0 for the compact content and 1 for the expanded one. It is
+ * frozen for the whole drag and animated only after the finger is released, so the window rows and
+ * the app library change in one short crossfade while the Dock travels between its two places.
+ * The search text and the list it filters survive every gesture.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -218,7 +216,9 @@ internal fun LauncherContent(
     thumbnails: Map<Long, ByteArray>,
     problem: LauncherProblem?,
     isBusy: Boolean,
-    progress: State<Float>,
+    stageFraction: Float,
+    warmExpanded: Boolean = stageFraction >= 1f,
+    scrollEnabled: Boolean,
     onOpenApp: (LauncherAppInfo) -> Unit,
     onShowWindow: (LauncherWindowInfo) -> Unit,
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
@@ -236,7 +236,7 @@ internal fun LauncherContent(
         return
     }
     val filtered = remember(snapshot, query) { snapshot.filtered(query) }
-    LauncherLayers(
+    LauncherBody(
         filtered = filtered,
         query = query,
         onQueryChange = onQueryChange,
@@ -247,7 +247,9 @@ internal fun LauncherContent(
         thumbnails = thumbnails,
         problem = problem,
         enabled = isController && !isBusy,
-        progress = progress,
+        stageFraction = stageFraction.coerceIn(0f, 1f),
+        warmExpanded = warmExpanded,
+        scrollEnabled = scrollEnabled,
         onOpenApp = onOpenApp,
         onShowWindow = onShowWindow,
         onWindowLongPress = onWindowLongPress,
@@ -262,17 +264,9 @@ internal fun LauncherContent(
     )
 }
 
-/**
- * Both stages, the shared Dock and the two thresholds that decide interaction and semantics.
- *
- * The layers are never re-laid out as the sheet moves: their alphas read [progress] inside
- * `graphicsLayer`, which updates a RenderNode property without recomposing anything. The booleans
- * only flip at the half-way point and at the expanded detent, so a drag does not invalidate the
- * window cards or the app grid at all.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LauncherLayers(
+private fun LauncherBody(
     filtered: LauncherSnapshot,
     query: String,
     onQueryChange: (String) -> Unit,
@@ -283,208 +277,9 @@ private fun LauncherLayers(
     thumbnails: Map<Long, ByteArray>,
     problem: LauncherProblem?,
     enabled: Boolean,
-    progress: State<Float>,
-    onOpenApp: (LauncherAppInfo) -> Unit,
-    onShowWindow: (LauncherWindowInfo) -> Unit,
-    onWindowLongPress: (LauncherWindowInfo) -> Unit,
-    onAppLongPress: (String) -> Unit,
-    onRetry: () -> Unit,
-    onTakeControl: () -> Unit,
-    onStats: () -> Unit,
-    onMore: () -> Unit,
-    moreExpanded: Boolean,
-    moreMenu: @Composable (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val compactActive = remember(progress) { derivedStateOf { progress.value < 0.5f } }
-    val expandedActive = remember(progress) { derivedStateOf { progress.value >= 0.5f } }
-    val atRestExpanded = remember(progress) { derivedStateOf { progress.value >= 1f } }
-
-    // The app grid only scrolls at the expanded detent, and it must not switch that off mid-drag:
-    // a downward pull at the top of the list hands the gesture to the sheet, and the grid has to
-    // stay scrollable until the finger lifts and the sheet settles or closes.
-    val scrollExpanded = remember { mutableStateOf(false) }
-    LaunchedEffect(progress) {
-        snapshotFlow { progress.value }.collect { value ->
-            val next = when {
-                value >= 1f -> true
-                value <= 0f -> false
-                else -> scrollExpanded.value
-            }
-            if (next != scrollExpanded.value) scrollExpanded.value = next
-        }
-    }
-    // The Dock placeholders report where the section would sit in each stage. The shared Dock is
-    // drawn at their interpolation, so the tray exists once and travels with the sheet.
-    val compactDockTop = remember { mutableFloatStateOf(Float.NaN) }
-    val expandedDockTop = remember { mutableFloatStateOf(Float.NaN) }
-    val showDock = filtered.dock.isNotEmpty()
-
-    Box(modifier = modifier.fillMaxSize()) {
-        CompactLayer(
-            windows = filtered.windows,
-            showDock = showDock,
-            cardHeight = cardHeight,
-            icons = icons,
-            thumbnails = thumbnails,
-            enabled = enabled && compactActive.value,
-            onDockTop = { compactDockTop.floatValue = it },
-            onShowWindow = onShowWindow,
-            onWindowLongPress = onWindowLongPress,
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer { alpha = (1f - progress.value).coerceIn(0f, 1f) }
-                .zIndex(if (compactActive.value) 2f else 1f)
-                .then(if (compactActive.value) Modifier else Modifier.clearAndSetSemantics {}),
-        )
-        ExpandedLayer(
-            filtered = filtered,
-            query = query,
-            onQueryChange = onQueryChange,
-            hostName = hostName,
-            isController = isController,
-            cardHeight = cardHeight,
-            icons = icons,
-            thumbnails = thumbnails,
-            problem = problem,
-            controlsEnabled = enabled && atRestExpanded.value,
-            windowsEnabled = enabled && expandedActive.value,
-            scrollEnabled = scrollExpanded.value,
-            showDock = showDock,
-            onDockTop = { expandedDockTop.floatValue = it },
-            onOpenApp = onOpenApp,
-            onShowWindow = onShowWindow,
-            onWindowLongPress = onWindowLongPress,
-            onAppLongPress = onAppLongPress,
-            onRetry = onRetry,
-            onTakeControl = onTakeControl,
-            onStats = onStats,
-            onMore = onMore,
-            moreExpanded = moreExpanded,
-            moreMenu = moreMenu,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                .zIndex(if (expandedActive.value) 2f else 1f)
-                .then(if (expandedActive.value) Modifier else Modifier.clearAndSetSemantics {}),
-        )
-        // A measured place is required before the tray is drawn. The compact placeholder is always
-        // composed, but the expanded one is a LazyGrid item and can sit below the grid's viewport
-        // in a short window; the Dock then follows the compact stage and fades with it instead of
-        // disappearing or waiting at y = 0 as an invisible hit target. The booleans are derived so
-        // a scroll that moves the expanded placeholder (and changes its y every frame) does not
-        // recompose the layers; only the graphicsLayer that reads the y does.
-        val hasCompactDock by remember(compactDockTop) {
-            derivedStateOf { !compactDockTop.floatValue.isNaN() }
-        }
-        val hasExpandedDock by remember(expandedDockTop) {
-            derivedStateOf { !expandedDockTop.floatValue.isNaN() }
-        }
-        val compactDockGone by remember(progress) {
-            derivedStateOf { progress.value >= 1f }
-        }
-        if (
-            showDock &&
-            (hasCompactDock || hasExpandedDock) &&
-            (hasExpandedDock || !compactDockGone)
-        ) {
-            DockSection(
-                apps = filtered.dock,
-                icons = icons,
-                enabled = enabled,
-                progress = progress,
-                compactTop = compactDockTop,
-                expandedTop = expandedDockTop,
-                hasCompact = hasCompactDock,
-                hasExpanded = hasExpandedDock,
-                interactiveForCompact = compactActive.value,
-                onOpenApp = onOpenApp,
-                onLongClick = onAppLongPress,
-            )
-        }
-    }
-}
-
-/**
- * Level 1: one row of windows and the Dock. It has no header, search field or app library; the
- * Dock itself is drawn by [DockSection], and this layer only reserves its place.
- */
-@Composable
-private fun CompactLayer(
-    windows: List<LauncherWindowInfo>,
-    showDock: Boolean,
-    cardHeight: Dp,
-    icons: Map<String, ByteArray>,
-    thumbnails: Map<Long, ByteArray>,
-    enabled: Boolean,
-    onDockTop: (Float) -> Unit,
-    onShowWindow: (LauncherWindowInfo) -> Unit,
-    onWindowLongPress: (LauncherWindowInfo) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val rows = remember(windows) { windowRows(windows, rows = 1) }
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = modifier
-            .padding(horizontal = 16.dp)
-            // The compact detent budgets one grid gap above the window section (the old collapsed
-            // header item left it); the layer keeps the same leading air so the Dock ends where
-            // the detent says it does.
-            .padding(
-                top = GRID_VERTICAL_PADDING + GRID_ITEM_GAP,
-                bottom = GRID_VERTICAL_PADDING,
-            ),
-        verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
-    ) {
-        SectionHeader(
-            title = stringResource(R.string.launcher_windows),
-            count = windows.size,
-        )
-        if (windows.isEmpty()) {
-            EmptyHint(stringResource(R.string.launcher_no_windows))
-        } else {
-            WindowStrip(
-                rowsOfWindows = rows,
-                cardHeight = cardHeight,
-                icons = icons,
-                thumbnails = thumbnails,
-                enabled = enabled,
-                tagPrefix = "compact-window",
-                scrollState = scrollState,
-                onShowWindow = onShowWindow,
-                onWindowLongPress = onWindowLongPress,
-            )
-        }
-        if (showDock) {
-            // The Dock's own air, then its place. Both stage layers reserve the same section.
-            Spacer(Modifier.height(DOCK_TOP_GAP))
-            DockPlaceholder(onDockTop)
-        }
-    }
-}
-
-/**
- * Level 2: the host header, search, the two-row window strip, the Dock's place and the adaptive
- * app library. It is composed while level 1 is shown as well, below the compact surface, so the
- * first expansion does not compose or measure anything.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ExpandedLayer(
-    filtered: LauncherSnapshot,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    hostName: String,
-    isController: Boolean,
-    cardHeight: Dp,
-    icons: Map<String, ByteArray>,
-    thumbnails: Map<Long, ByteArray>,
-    problem: LauncherProblem?,
-    controlsEnabled: Boolean,
-    windowsEnabled: Boolean,
+    stageFraction: Float,
+    warmExpanded: Boolean,
     scrollEnabled: Boolean,
-    showDock: Boolean,
-    onDockTop: (Float) -> Unit,
     onOpenApp: (LauncherAppInfo) -> Unit,
     onShowWindow: (LauncherWindowInfo) -> Unit,
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
@@ -497,8 +292,7 @@ private fun ExpandedLayer(
     moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rows = remember(filtered.windows) { windowRows(filtered.windows, rows = 2) }
-    val scrollState = rememberScrollState()
+    val expanded = stageFraction >= 1f
     LazyVerticalGrid(
         columns = GridCells.Adaptive(80.dp),
         modifier = modifier.fillMaxSize(),
@@ -507,48 +301,64 @@ private fun ExpandedLayer(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         userScrollEnabled = scrollEnabled,
     ) {
+        // Host header, search and any banner: expanded-only. The item stays in the grid even at
+        // compact so the spacing after it never changes; its content is measured at full size and
+        // collapsed to zero height while the stage is compact. Once the sheet has warmed the
+        // expanded stage it is kept composed (and measured) while invisible, so the release does
+        // not pay for its first composition.
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP)) {
-                LauncherHeader(
-                    hostName = hostName,
-                    isController = isController,
-                    enabled = controlsEnabled,
-                    onTakeControl = onTakeControl,
-                    onStats = onStats,
-                    onMore = onMore,
-                    moreExpanded = moreExpanded,
-                    moreMenu = moreMenu,
-                )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = controlsEnabled,
-                    placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            IconButton(
-                                onClick = { onQueryChange("") },
-                                enabled = controlsEnabled,
-                            ) {
-                                Icon(
-                                    Icons.Default.Clear,
-                                    contentDescription = stringResource(R.string.clear_search),
-                                )
+            if (warmExpanded) {
+                Column(
+                    modifier = Modifier
+                        .clipToBounds()
+                        .collapseVertically(stageFraction)
+                        .alpha(stageFraction)
+                        // Fully transparent content is not part of the screen for accessibility
+                        // until the stage has actually arrived.
+                        .then(if (stageFraction < 1f) Modifier.clearAndSetSemantics {} else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
+                ) {
+                    LauncherHeader(
+                        hostName = hostName,
+                        isController = isController,
+                        enabled = expanded,
+                        onTakeControl = onTakeControl,
+                        onStats = onStats,
+                        onMore = onMore,
+                        moreExpanded = moreExpanded,
+                        moreMenu = moreMenu,
+                    )
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = expanded,
+                        placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { onQueryChange("") },
+                                    enabled = expanded,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Clear,
+                                        contentDescription = stringResource(R.string.clear_search),
+                                    )
+                                }
                             }
-                        }
-                    } else {
-                        null
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(28.dp),
-                )
-                problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
-                    ProblemBanner(problem = it, onRetry = onRetry)
-                }
-                filtered.notice?.let {
-                    NoticeCard(notice = it)
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(28.dp),
+                    )
+                    problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
+                        ProblemBanner(problem = it, onRetry = onRetry)
+                    }
+                    filtered.notice?.let {
+                        NoticeCard(notice = it)
+                    }
                 }
             }
         }
@@ -565,119 +375,159 @@ private fun ExpandedLayer(
             }
         } else {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                WindowStrip(
-                    rowsOfWindows = rows,
+                WindowSection(
+                    windows = filtered.windows,
                     cardHeight = cardHeight,
+                    stageFraction = stageFraction,
+                    warmExpanded = warmExpanded,
                     icons = icons,
                     thumbnails = thumbnails,
-                    enabled = windowsEnabled,
-                    tagPrefix = "window",
-                    scrollState = scrollState,
+                    enabled = enabled,
                     onShowWindow = onShowWindow,
                     onWindowLongPress = onWindowLongPress,
                 )
             }
         }
 
-        if (showDock) {
+        if (filtered.dock.isNotEmpty()) {
+            // A little air between the window cards and the Dock, on top of the grid's own gap.
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(DOCK_TOP_GAP))
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                DockPlaceholder(onDockTop)
+                SectionHeader(title = stringResource(R.string.launcher_dock))
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                DockRow(
+                    apps = filtered.dock,
+                    icons = icons,
+                    enabled = enabled,
+                    onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
+                    onLongClick = onAppLongPress,
+                )
             }
         }
 
-        if (filtered.apps.isNotEmpty() || query.isBlank()) {
+        // The library is composed as soon as the expanded stage is warmed, while the sheet is still
+        // on the compact detent: its items sit below the Dock, outside the compact surface, and
+        // stay fully transparent. Its icons therefore decode while the user is still at level 1
+        // instead of in the frame that swaps stages.
+        val hideExpanded = stageFraction < 1f
+        if (warmExpanded && (filtered.apps.isNotEmpty() || query.isBlank())) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(modifier = Modifier.testTag("launcher-all-apps")) {
+                Box(
+                    modifier = Modifier
+                        .alpha(stageFraction)
+                        .testTag("launcher-all-apps")
+                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
                     SectionHeader(
                         title = stringResource(R.string.launcher_all_apps),
                         count = filtered.apps.size,
                     )
                 }
             }
-            gridItems(filtered.apps, key = { it.path }, contentType = { "app" }) { app ->
-                AppTile(
-                    app = app,
-                    icon = icons[app.path],
-                    enabled = controlsEnabled,
-                    onClick = { onOpenApp(app) },
-                    onLongClick = { onAppLongPress(app.path) },
-                )
+            gridItems(filtered.apps, key = { it.path }) { app ->
+                Box(
+                    modifier = Modifier
+                        .alpha(stageFraction)
+                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
+                    AppTile(
+                        app = app,
+                        icon = icons[app.path],
+                        enabled = enabled && expanded,
+                        onClick = { onOpenApp(app) },
+                        onLongClick = { onAppLongPress(app.path) },
+                    )
+                }
             }
         }
 
-        if (filtered.isEmpty && query.isNotBlank()) {
+        if (warmExpanded && filtered.isEmpty && query.isNotBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyHint(stringResource(R.string.launcher_no_matches))
+                Box(
+                    modifier = Modifier
+                        .alpha(stageFraction)
+                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
+                    EmptyHint(stringResource(R.string.launcher_no_matches))
+                }
             }
         }
     }
 }
 
-/** Reserves the Dock's section in a stage layout and reports where its top landed. */
-@Composable
-private fun DockPlaceholder(onDockTop: (Float) -> Unit) {
-    Spacer(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(DOCK_SECTION_HEIGHT)
-            .onGloballyPositioned { onDockTop(it.positionInParent().y) },
-    )
-}
-
 /**
- * The one Dock both stages share. It is laid out at the top of the content and translated to the
- * interpolated placeholder position, so the tray is never drawn twice during the crossfade. When
- * only the compact place is known (the expanded one is a grid item below the viewport in a short
- * window), the Dock accompanies the compact layer and fades out with it; once that layer is gone
- * the section is not composed at all, so it cannot linger as an invisible hit target.
+ * The window area. Both stages are laid out once at their own row count: the compact one in a
+ * single row, the expanded one in two. Once the expanded stage is warm, the incoming strip has
+ * already been composed and decoded, so the release only fades one over the other while the
+ * container's height follows the fraction. The hidden strip is kept out of the semantics tree.
  */
 @Composable
-private fun DockSection(
-    apps: List<LauncherDockInfo>,
+private fun WindowSection(
+    windows: List<LauncherWindowInfo>,
+    cardHeight: Dp,
+    stageFraction: Float,
+    warmExpanded: Boolean,
     icons: Map<String, ByteArray>,
+    thumbnails: Map<Long, ByteArray>,
     enabled: Boolean,
-    progress: State<Float>,
-    compactTop: FloatState,
-    expandedTop: FloatState,
-    hasCompact: Boolean,
-    hasExpanded: Boolean,
-    interactiveForCompact: Boolean,
-    onOpenApp: (LauncherAppInfo) -> Unit,
-    onLongClick: (String) -> Unit,
+    onShowWindow: (LauncherWindowInfo) -> Unit,
+    onWindowLongPress: (LauncherWindowInfo) -> Unit,
 ) {
+    val compactScroll = rememberScrollState()
+    val expandedScroll = rememberScrollState()
+    val compactRows = remember(windows) { windowRows(windows, rows = 1) }
+    val expandedRows = remember(windows) { windowRows(windows, rows = 2) }
+    val compactHeight = windowStripHeight(compactRows, cardHeight)
+    val expandedHeight = windowStripHeight(expandedRows, cardHeight)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .zIndex(3f)
-            .graphicsLayer {
-                val from = compactTop.floatValue
-                val to = expandedTop.floatValue
-                translationY = when {
-                    hasCompact && hasExpanded -> from + (to - from) * progress.value
-                    hasCompact -> from
-                    hasExpanded -> to
-                    else -> 0f
-                }
-                alpha = when {
-                    hasCompact && hasExpanded -> 1f
-                    hasCompact -> (1f - progress.value).coerceIn(0f, 1f)
-                    hasExpanded -> progress.value.coerceIn(0f, 1f)
-                    else -> 0f
-                }
-            },
+            .height(lerp(compactHeight, expandedHeight, stageFraction))
+            .clipToBounds(),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP)) {
-            SectionHeader(title = stringResource(R.string.launcher_dock))
-            DockRow(
-                apps = apps,
+        if (warmExpanded) {
+            WindowStrip(
+                rowsOfWindows = compactRows,
+                cardHeight = cardHeight,
                 icons = icons,
-                enabled = enabled && (hasExpanded || interactiveForCompact),
-                onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
-                onLongClick = onLongClick,
+                thumbnails = thumbnails,
+                enabled = enabled && stageFraction < 0.5f,
+                tagPrefix = "compact-window",
+                scrollState = compactScroll,
+                modifier = Modifier
+                    .alpha(1f - stageFraction)
+                    .then(
+                        if (stageFraction >= 0.5f) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ),
+                onShowWindow = onShowWindow,
+                onWindowLongPress = onWindowLongPress,
+            )
+            WindowStrip(
+                rowsOfWindows = expandedRows,
+                cardHeight = cardHeight,
+                icons = icons,
+                thumbnails = thumbnails,
+                enabled = enabled && stageFraction >= 0.5f,
+                tagPrefix = "window",
+                scrollState = expandedScroll,
+                modifier = Modifier
+                    .alpha(stageFraction)
+                    .then(
+                        if (stageFraction < 0.5f) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ),
+                onShowWindow = onShowWindow,
+                onWindowLongPress = onWindowLongPress,
             )
         }
     }
@@ -691,6 +541,19 @@ private fun windowStripHeight(
     // row in the expanded stage.
     val usedRows = rowsOfWindows.size.coerceAtLeast(1)
     return (cardHeight + WINDOW_INFO_HEIGHT) * usedRows + WINDOW_ROW_GAP * (usedRows - 1)
+}
+
+/**
+ * Collapses a measured child to [progress] of its height. The child is always measured at its full
+ * size, so the content inside keeps its layout while the height shrinks; pair it with
+ * `clipToBounds()` and an alpha to hide the outgoing stage.
+ */
+private fun Modifier.collapseVertically(progress: Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0))
+    val height = (placeable.height * progress.coerceIn(0f, 1f)).roundToInt()
+    layout(constraints.maxWidth, height) {
+        placeable.place(0, 0)
+    }
 }
 
 @Composable
@@ -812,9 +675,7 @@ private fun WindowStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(stripHeight)
-            // The stage that is not on screen must not scroll under the finger: `enabled` is the
-            // same threshold that owns clicks and semantics for this layer.
-            .horizontalScroll(scrollState, enabled = enabled),
+            .horizontalScroll(scrollState),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(WINDOW_ROW_GAP)) {
             rowsOfWindows.forEach { row ->
