@@ -1,5 +1,6 @@
 package app.pinnace.android.session
 
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -272,8 +273,13 @@ class RemoteSession(
     private var pumpJob: Job? = null
     private var reportJob: Job? = null
     private var launcherTimeoutJob: Job? = null
-    private var launchRevealJob: Job? = null
-    private var launchRevealGeneration = 0
+    private var launchTimeoutJob: Job? = null
+    private var nextLaunchId = 0L
+    private val launchRequests = LaunchRequests()
+    private val launchReveal = LaunchReveal()
+
+    @Volatile
+    private var presentedDecoder: VideoDecoder? = null
 
     val framesRendered: Long get() = renderedFrames.get()
     val keyframesReceived: Long get() = receivedKeyframes.get()
@@ -384,8 +390,7 @@ class RemoteSession(
     /** Leaves the remote picture for the launcher and refreshes the host's window list. */
     fun showLauncher() {
         if (terminal.get() || HostFeature.LAUNCHER !in connected.host.features) return
-        cancelLaunchReveal()
-        launchingFlow.value = null
+        cancelLaunch()
         menuBarFlow.value = null
         menuFlow.value = null
         touchBarFlow.value = null
@@ -401,9 +406,8 @@ class RemoteSession(
      */
     fun hideLauncher() {
         if (terminal.get() || modeFlow.value != RemoteMode.LAUNCHER) return
-        cancelLaunchReveal()
+        cancelLaunch()
         modeFlow.value = RemoteMode.REMOTE
-        launchingFlow.value = null
         if (HostFeature.MENU_BAR in connected.host.features) fetchMenuBar()
         if (HostFeature.TOUCH_BAR in connected.host.features) fetchTouchBar()
     }
@@ -519,57 +523,119 @@ class RemoteSession(
     private fun canLaunch(): Boolean =
         !terminal.get() &&
             isControllerFlow.value &&
+            lockedUserFlow.value == null &&
+            reconnectStatusFlow.value == null &&
             HostFeature.LAUNCHER in connected.host.features
 
     private fun beginLaunch(info: Launching, request: ControlRequest) {
-        cancelLaunchReveal()
-        launchingFlow.value = info
+        val id = ++nextLaunchId
+        val currentDecoder = decoder
+        launchReveal.hold(id)
+        launchingFlow.value = info.copy(
+            id = id,
+            hasPreviousPicture = currentDecoder != null && presentedDecoder === currentDecoder,
+        )
         launcherProblemFlow.value = null
+        modeFlow.value = RemoteMode.REMOTE
+        launchRequests.queue(LaunchRequests.Command(id, request))
+        watchLaunchTimeout(id, LAUNCH_REPLY_TIMEOUT_MS)
+        sendNextLaunch()
+    }
+
+    private fun sendNextLaunch() {
+        val command = launchRequests.takeNext() ?: return
+        val connection = connected.connection
         scope.launch {
             try {
-                connected.connection.send(Frame(Channel.CONTROL, encodeRequest(request)))
+                connection.send(Frame(Channel.CONTROL, encodeRequest(command.request)))
             } catch (_: PinnaceException) {
-                launchingFlow.value = null
-                launcherProblemFlow.value = LauncherProblem.LAUNCH_FAILED
+                if (connection !== connected.connection || !launchRequests.failSend(command)) return@launch
+                failLaunch(command.id, LauncherProblem.LAUNCH_FAILED)
+                sendNextLaunch()
             }
         }
     }
 
-    /**
-     * Keeps the launch overlay up until the host has finished filling the window, then reveals the
-     * picture. The host says `launched` before `settle()` fills the window and may grow the stage
-     * for an app that refuses a smaller size, so switching to the picture on `launched` would show
-     * it at one scale and then jump to another.
-     */
-    private fun scheduleLaunchReveal() {
-        cancelLaunchReveal()
-        val generation = ++launchRevealGeneration
-        launchRevealJob = scope.launch {
-            val reveal = LaunchReveal()
-            while (isActive) {
-                val streaming = stateFlow.value as? RemoteSessionState.Streaming
-                    ?: return@launch
-                val size = encodedSizeFlow.value ?: streaming.display
-                if (reveal.observe(SystemClock.elapsedRealtime(), size)) break
-                delay(LAUNCH_REVEAL_POLL_MS)
-            }
-            if (isActive && generation == launchRevealGeneration) revealLaunchedWindow()
+    private fun watchLaunchTimeout(id: Long, timeoutMs: Long) {
+        launchTimeoutJob?.cancel()
+        launchTimeoutJob = scope.launch {
+            delay(timeoutMs)
+            failLaunch(id, LauncherProblem.LAUNCH_TIMEOUT)
         }
     }
 
-    private fun revealLaunchedWindow() {
-        if (terminal.get() || modeFlow.value != RemoteMode.LAUNCHER) return
+    private fun failLaunch(id: Long, problem: LauncherProblem) {
+        if (launchingFlow.value?.id != id) return
+        cancelLaunch()
+        launcherProblemFlow.value = problem
+        modeFlow.value = RemoteMode.LAUNCHER
+    }
+
+    private fun cancelLaunch() {
+        launchTimeoutJob?.cancel()
+        launchTimeoutJob = null
+        launchRequests.cancelQueued()
+        launchReveal.cancel()
         launchingFlow.value = null
-        modeFlow.value = RemoteMode.REMOTE
+    }
+
+    fun holdsLaunchPicture(id: Long): Boolean = launchReveal.holdsPreviousPicture(id)
+
+    fun finishLaunchAnimation(id: Long) {
+        if (launchingFlow.value?.takeIf { it.revealing }?.id == id) launchingFlow.value = null
+    }
+
+    private fun targetPicturePresented(id: Long) {
+        val launch = launchingFlow.value?.takeIf { it.id == id } ?: return
+        if (!launchReveal.finish(id)) return
+        launchTimeoutJob?.cancel()
+        launchTimeoutJob = null
+        activeWindowFlow.value = ActiveWindow(launch.windowId, launch.title, launch.appName, launch.appPath)
+        launchingFlow.value = launch.copy(revealing = true)
         fetchMenuBar()
         fetchTouchBar()
-        requestKeyframe(force = true)
     }
 
-    private fun cancelLaunchReveal() {
-        launchRevealJob?.cancel()
-        launchRevealJob = null
-        launchRevealGeneration++
+    private fun onHostLaunched() {
+        val command = launchRequests.finish()
+        if (command == null) {
+            // The host can also bring a window forward on its own or through the Dock menu.
+            // Its reply has no window ID, so later Close Window must address the active window.
+            if (launchingFlow.value == null) {
+                activeWindowFlow.value = null
+                menuBarFlow.value = null
+                menuFlow.value = null
+                touchBarFlow.value = null
+            }
+            if (modeFlow.value == RemoteMode.LAUNCHER) {
+                modeFlow.value = RemoteMode.REMOTE
+                requestKeyframe(force = true)
+            }
+            fetchMenuBar()
+            fetchTouchBar()
+        } else if (launchingFlow.value?.id == command.id) {
+            menuBarFlow.value = null
+            menuFlow.value = null
+            touchBarFlow.value = null
+            closeButtonFlow.value = null
+            launchReveal.confirm(command.id, arrivalUs())
+            watchLaunchTimeout(command.id, LAUNCH_FRAME_TIMEOUT_MS)
+            // Protocol v1 has no window ID on video. Ask for a fresh decode boundary once the
+            // host confirms placement, then wait for its picture to go through the Surface.
+            requestKeyframe(force = true)
+        }
+        sendNextLaunch()
+    }
+
+    private fun onHostLaunchFailed(problem: LauncherProblem) {
+        val command = launchRequests.finish()
+        if (command != null) {
+            failLaunch(command.id, problem)
+            sendNextLaunch()
+        } else if (launchingFlow.value == null) {
+            launcherProblemFlow.value = problem
+            modeFlow.value = RemoteMode.LAUNCHER
+        }
     }
 
     private fun sendControl(request: ControlRequest) {
@@ -709,7 +775,7 @@ class RemoteSession(
         pumpJob?.cancel()
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
-        cancelLaunchReveal()
+        cancelLaunch()
         reconnectStatusFlow.value = null
         input.close()
         audioPlayer?.stop()
@@ -737,6 +803,10 @@ class RemoteSession(
                 // closed connection is a consequence, not something to reconnect.
                 if (terminal.get()) return
                 val failure = error.asFailure()
+                if (launchingFlow.value != null) {
+                    cancelLaunch()
+                    modeFlow.value = RemoteMode.LAUNCHER
+                }
                 if (error is PinnaceException.Closed && reconnect == null) {
                     end(RemoteSessionState.Ended)
                     return
@@ -818,8 +888,8 @@ class RemoteSession(
         reportJob = null
         launcherTimeoutJob?.cancel()
         // A launch belongs to the connection that was lost; its reply will not arrive here.
-        cancelLaunchReveal()
-        launchingFlow.value = null
+        launchRequests.reset()
+        cancelLaunch()
         audioPlayer?.stop()
         audioPlayer = null
         chosenAudioCodec = null
@@ -896,7 +966,10 @@ class RemoteSession(
                 requestKeyframe()
                 return
             }
-            if (packet.keyframe) receivedKeyframes.incrementAndGet()
+            if (packet.keyframe) {
+                receivedKeyframes.incrementAndGet()
+                launchReveal.onKeyframe(arrivalUs)
+            }
             stats.onFrame(frame.payload.size, frame.tookUs, packet.sentAt, arrivalUs)
             decoder?.feed(packet, presentationTimeUs = arrivalUs, arrivalUs = arrivalUs)
         } finally {
@@ -985,54 +1058,31 @@ class RemoteSession(
 
             is ControlResponse.Launcher -> {
                 launcherFlow.value = response.contents.toSnapshot()
-                launcherProblemFlow.value = null
+                if (launcherProblemFlow.value == LauncherProblem.UNAVAILABLE) launcherProblemFlow.value = null
                 launcherTimeoutJob?.cancel()
             }
 
-            ControlResponse.Launched -> {
-                val launch = launchingFlow.value
-                activeWindowFlow.value = ActiveWindow(
-                    windowId = launch?.windowId,
-                    title = launch?.title ?: connected.host.computerName,
-                    appName = launch?.appName ?: connected.host.computerName,
-                    appPath = launch?.appPath,
-                )
-                menuBarFlow.value = null
-                menuFlow.value = null
-                touchBarFlow.value = null
-                // The window is on the display but not necessarily filled yet: keep the launcher
-                // and its overlay until the picture stops changing size.
-                scheduleLaunchReveal()
+            ControlResponse.Launched -> onHostLaunched()
+            is ControlResponse.LaunchFailed -> onHostLaunchFailed(LauncherProblem.LAUNCH_FAILED)
+
+            is ControlResponse.AwaitingWindow -> {
+                val id = launchRequests.activeId
+                launchingFlow.update { if (it?.id == id) it?.copy(awaitingWindow = true) else it }
             }
 
-            is ControlResponse.LaunchFailed -> {
-                cancelLaunchReveal()
-                launchingFlow.value = null
-                launcherProblemFlow.value = LauncherProblem.LAUNCH_FAILED
-                modeFlow.value = RemoteMode.LAUNCHER
-            }
-
-            is ControlResponse.AwaitingWindow -> launchingFlow.update {
-                it?.copy(appName = response.appName, awaitingWindow = true)
-            }
-
-            ControlResponse.NoWindowOpened -> {
-                cancelLaunchReveal()
-                launchingFlow.value = null
-                launcherProblemFlow.value = LauncherProblem.NO_WINDOW_OPENED
-                modeFlow.value = RemoteMode.LAUNCHER
-            }
+            ControlResponse.NoWindowOpened -> onHostLaunchFailed(LauncherProblem.NO_WINDOW_OPENED)
 
             ControlResponse.WindowClosed -> {
-                cancelLaunchReveal()
-                launchingFlow.value = null
                 activeWindowFlow.value = null
                 menuBarFlow.value = null
                 menuFlow.value = null
                 touchBarFlow.value = null
                 closeButtonFlow.value = null
-                modeFlow.value = RemoteMode.LAUNCHER
-                fetchLauncher()
+                if (launchRequests.activeId == null || launchingFlow.value?.revealing != false) {
+                    cancelLaunch()
+                    modeFlow.value = RemoteMode.LAUNCHER
+                    fetchLauncher()
+                }
             }
 
             is ControlResponse.CloseFailed ->
@@ -1078,6 +1128,7 @@ class RemoteSession(
                 val operates = response.controller == Controller.You
                 isControllerFlow.value = operates
                 input.enabled = operates
+                if (!operates && launchingFlow.value != null) showLauncher()
             }
 
             is ControlResponse.TextInputFocus -> textInputFlow.value = response.state
@@ -1085,6 +1136,7 @@ class RemoteSession(
             is ControlResponse.ScreenLocked -> {
                 lockedUserFlow.value = response.user
                 unlockFailureFlow.value = null
+                if (launchingFlow.value != null) showLauncher()
             }
 
             ControlResponse.ScreenUnlocked -> {
@@ -1136,14 +1188,52 @@ class RemoteSession(
         }
         lateinit var created: VideoDecoder
         val listener = object : VideoDecoder.Listener {
+            private var pictureSize: DisplaySize? = null
+            private var reportedSize: DisplaySize? = null
+
             override fun onOutputFormatChanged(width: Int, height: Int) {
-                scope.launch {
-                    if (decoder === created) encodedSizeFlow.value = DisplaySize(width.toLong(), height.toLong())
+                pictureSize = DisplaySize(width.toLong(), height.toLong())
+                if (!launchReveal.isHolding) publishPicture()
+            }
+
+            override fun shouldRenderFrame(presentationTimeUs: Long): Boolean =
+                decoder === created && launchReveal.canSubmit(presentationTimeUs)
+
+            override fun onFrameSubmitted(presentationTimeUs: Long) {
+                // Older Android versions may omit presentation callbacks. The output buffer
+                // submitted to the Surface is the readiness signal on those devices.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    onPicturePresented(presentationTimeUs)
                 }
             }
 
             override fun onFrameRendered(presentationTimeUs: Long) {
-                if (decoder === created) renderedFrames.incrementAndGet()
+                if (decoder !== created) return
+                renderedFrames.incrementAndGet()
+                onPicturePresented(presentationTimeUs)
+            }
+
+            private fun onPicturePresented(presentationTimeUs: Long) {
+                if (decoder !== created) return
+                presentedDecoder = created
+                val id = launchReveal.onPresented(presentationTimeUs)
+                if (id != null || !launchReveal.isHolding) publishPicture(id)
+            }
+
+            private fun publishPicture(launchId: Long? = null) {
+                val changedSize = pictureSize?.takeIf { it != reportedSize }
+                if (changedSize == null && launchId == null) return
+                if (changedSize != null) reportedSize = changedSize
+                scope.launch {
+                    if (decoder !== created) {
+                        if (launchId != null && launchReveal.retryPresentation(launchId)) {
+                            requestKeyframe(force = true)
+                        }
+                        return@launch
+                    }
+                    if (changedSize != null) encodedSizeFlow.value = changedSize
+                    if (launchId != null) targetPicturePresented(launchId)
+                }
             }
 
             override fun onKeyframeNeeded() {
@@ -1177,6 +1267,7 @@ class RemoteSession(
     private fun stopDecoder() {
         val previous = decoder ?: return
         decoder = null
+        presentedDecoder = null
         recoveryRequestFor.compareAndSet(previous, null)
         previous.stop()
     }
@@ -1222,7 +1313,7 @@ class RemoteSession(
         reconnectStatusFlow.value = null
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
-        cancelLaunchReveal()
+        cancelLaunch()
         input.close()
         audioPlayer?.stop()
         audioPlayer = null
@@ -1237,6 +1328,7 @@ class RemoteSession(
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3
         const val LAUNCHER_TIMEOUT_MS = 6_000L
-        const val LAUNCH_REVEAL_POLL_MS = 50L
+        const val LAUNCH_REPLY_TIMEOUT_MS = 30_000L
+        const val LAUNCH_FRAME_TIMEOUT_MS = 6_000L
     }
 }

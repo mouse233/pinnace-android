@@ -10,12 +10,14 @@ import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
+import app.pinnace.android.session.LaunchReveal
 import app.pinnace.core.ffi.VideoCodec
 import app.pinnace.core.ffi.VideoHeader
 import app.pinnace.core.ffi.encodeVideoHeader
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -46,8 +48,27 @@ class VideoDecoderTest {
                 reader.setOnImageAvailableListener({
                     it.acquireLatestImage()?.use { imageArrived.countDown() }
                 }, handler)
-                decodePackets(VideoCodec.HEVC, packets, handler, reader.surface)
+                val gate = LaunchReveal().apply { hold(1) }
+                val firstPresented = AtomicLong(Long.MIN_VALUE)
+                val firstNewPtsUs = System.nanoTime() / 1_000 + 2 * PTS_STEP_US
+                gate.confirm(1, firstNewPtsUs - 1)
+                gate.onKeyframe(firstNewPtsUs)
+                decodePackets(
+                    VideoCodec.HEVC,
+                    packets,
+                    handler,
+                    reader.surface,
+                    startUs = firstNewPtsUs - 2 * PTS_STEP_US,
+                    canRender = gate::canSubmit,
+                    onRendered = { pts ->
+                        firstPresented.compareAndSet(Long.MIN_VALUE, pts)
+                        gate.onPresented(pts)?.let { gate.finish(it) }
+                    },
+                )
                 assertTrue("no frame reached the HEVC output surface", imageArrived.await(5, TimeUnit.SECONDS))
+                assertTrue("a pre-launch frame reached the surface",
+                    firstPresented.get() >= firstNewPtsUs)
+                assertTrue("the target frame completed the reveal", !gate.isHolding)
             }
         }
     }
@@ -144,6 +165,9 @@ class VideoDecoderTest {
         packets: List<VideoPacket>,
         handler: Handler,
         surface: Surface? = null,
+        startUs: Long = System.nanoTime() / 1_000,
+        canRender: (Long) -> Boolean = { true },
+        onRendered: (Long) -> Unit = {},
     ) {
         val decoded = CountDownLatch(FRAME_COUNT)
         val rendered = CountDownLatch(if (surface == null) 0 else 1)
@@ -157,7 +181,11 @@ class VideoDecoderTest {
             maxFrameAgeUs = TimeUnit.SECONDS.toMicros(10),
             listener = object : VideoDecoder.Listener {
                 override fun onOutputFormatChanged(width: Int, height: Int) = Unit
-                override fun onFrameRendered(presentationTimeUs: Long) = rendered.countDown()
+                override fun shouldRenderFrame(presentationTimeUs: Long) = canRender(presentationTimeUs)
+                override fun onFrameRendered(presentationTimeUs: Long) {
+                    onRendered(presentationTimeUs)
+                    rendered.countDown()
+                }
                 override fun onFrameDecoded(presentationTimeUs: Long) = decoded.countDown()
                 override fun onKeyframeNeeded() = Unit
                 override fun onDecoderFailed(detail: String) {
@@ -168,7 +196,6 @@ class VideoDecoderTest {
             },
         )
         try {
-            val startUs = System.nanoTime() / 1_000
             packets.forEachIndexed { index, packet ->
                 decoder.feed(packet, startUs + index * PTS_STEP_US)
             }
