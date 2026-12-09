@@ -368,7 +368,26 @@ private fun LauncherLayers(
                 .zIndex(if (expandedActive.value) 2f else 1f)
                 .then(if (expandedActive.value) Modifier else Modifier.clearAndSetSemantics {}),
         )
-        if (showDock) {
+        // A measured place is required before the tray is drawn. The compact placeholder is always
+        // composed, but the expanded one is a LazyGrid item and can sit below the grid's viewport
+        // in a short window; the Dock then follows the compact stage and fades with it instead of
+        // disappearing or waiting at y = 0 as an invisible hit target. The booleans are derived so
+        // a scroll that moves the expanded placeholder (and changes its y every frame) does not
+        // recompose the layers; only the graphicsLayer that reads the y does.
+        val hasCompactDock by remember(compactDockTop) {
+            derivedStateOf { !compactDockTop.floatValue.isNaN() }
+        }
+        val hasExpandedDock by remember(expandedDockTop) {
+            derivedStateOf { !expandedDockTop.floatValue.isNaN() }
+        }
+        val compactDockGone by remember(progress) {
+            derivedStateOf { progress.value >= 1f }
+        }
+        if (
+            showDock &&
+            (hasCompactDock || hasExpandedDock) &&
+            (hasExpandedDock || !compactDockGone)
+        ) {
             DockSection(
                 apps = filtered.dock,
                 icons = icons,
@@ -376,6 +395,9 @@ private fun LauncherLayers(
                 progress = progress,
                 compactTop = compactDockTop,
                 expandedTop = expandedDockTop,
+                hasCompact = hasCompactDock,
+                hasExpanded = hasExpandedDock,
+                interactiveForCompact = compactActive.value,
                 onOpenApp = onOpenApp,
                 onLongClick = onAppLongPress,
             )
@@ -403,7 +425,15 @@ private fun CompactLayer(
     val rows = remember(windows) { windowRows(windows, rows = 1) }
     val scrollState = rememberScrollState()
     Column(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            // The compact detent budgets one grid gap above the window section (the old collapsed
+            // header item left it); the layer keeps the same leading air so the Dock ends where
+            // the detent says it does.
+            .padding(
+                top = GRID_VERTICAL_PADDING + GRID_ITEM_GAP,
+                bottom = GRID_VERTICAL_PADDING,
+            ),
         verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
     ) {
         SectionHeader(
@@ -599,9 +629,10 @@ private fun DockPlaceholder(onDockTop: (Float) -> Unit) {
 
 /**
  * The one Dock both stages share. It is laid out at the top of the content and translated to the
- * interpolated placeholder position, so the tray is never drawn twice during the crossfade. A
- * placeholder is not measured yet on the first frame; the Dock stays invisible until both have
- * reported a position instead of flashing at the top of the sheet.
+ * interpolated placeholder position, so the tray is never drawn twice during the crossfade. When
+ * only the compact place is known (the expanded one is a grid item below the viewport in a short
+ * window), the Dock accompanies the compact layer and fades out with it; once that layer is gone
+ * the section is not composed at all, so it cannot linger as an invisible hit target.
  */
 @Composable
 private fun DockSection(
@@ -611,6 +642,9 @@ private fun DockSection(
     progress: State<Float>,
     compactTop: FloatState,
     expandedTop: FloatState,
+    hasCompact: Boolean,
+    hasExpanded: Boolean,
+    interactiveForCompact: Boolean,
     onOpenApp: (LauncherAppInfo) -> Unit,
     onLongClick: (String) -> Unit,
 ) {
@@ -622,9 +656,18 @@ private fun DockSection(
             .graphicsLayer {
                 val from = compactTop.floatValue
                 val to = expandedTop.floatValue
-                val placed = !from.isNaN() && !to.isNaN()
-                alpha = if (placed) 1f else 0f
-                translationY = if (placed) from + (to - from) * progress.value else 0f
+                translationY = when {
+                    hasCompact && hasExpanded -> from + (to - from) * progress.value
+                    hasCompact -> from
+                    hasExpanded -> to
+                    else -> 0f
+                }
+                alpha = when {
+                    hasCompact && hasExpanded -> 1f
+                    hasCompact -> (1f - progress.value).coerceIn(0f, 1f)
+                    hasExpanded -> progress.value.coerceIn(0f, 1f)
+                    else -> 0f
+                }
             },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP)) {
@@ -632,7 +675,7 @@ private fun DockSection(
             DockRow(
                 apps = apps,
                 icons = icons,
-                enabled = enabled,
+                enabled = enabled && (hasExpanded || interactiveForCompact),
                 onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
                 onLongClick = onLongClick,
             )
@@ -769,7 +812,9 @@ private fun WindowStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(stripHeight)
-            .horizontalScroll(scrollState),
+            // The stage that is not on screen must not scroll under the finger: `enabled` is the
+            // same threshold that owns clicks and semantics for this layer.
+            .horizontalScroll(scrollState, enabled = enabled),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(WINDOW_ROW_GAP)) {
             rowsOfWindows.forEach { row ->

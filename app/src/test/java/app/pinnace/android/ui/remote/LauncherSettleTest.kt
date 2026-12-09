@@ -47,4 +47,22 @@ class LauncherSettleTest {
         assertEquals(compact, settle(height = 700f, velocity = 0f), 0.01f)
         assertEquals(expanded, settle(height = 1_100f, velocity = 0f), 0.01f)
     }
+
+    @Test
+    fun `content progress runs from the compact detent to the expanded one`() {
+        assertEquals(0f, launcherContentProgress(closed, compact, expanded), 0.01f)
+        assertEquals(0f, launcherContentProgress(compact, compact, expanded), 0.01f)
+        assertEquals(0.5f, launcherContentProgress(900f, compact, expanded), 0.01f)
+        assertEquals(1f, launcherContentProgress(expanded, compact, expanded), 0.01f)
+    }
+
+    @Test
+    fun `a window too short for two detents keeps the expanded content reachable`() {
+        // In a short window compactPx is clamped to the available height, so expandedPx collapses
+        // onto it; the single stage must be the expanded one, not level 1.
+        assertEquals(true, launcherHasSingleStage(compactPx = 900f, expandedPx = 900f))
+        assertEquals(1f, launcherContentProgress(heightPx = 200f, 900f, 900f), 0.01f)
+        assertEquals(1f, launcherContentProgress(heightPx = 900f, 900f, 900f), 0.01f)
+        assertEquals(false, launcherHasSingleStage(compactPx = 600f, expandedPx = 1_200f))
+    }
 }
