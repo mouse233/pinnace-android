@@ -1,51 +1,89 @@
 package app.pinnace.android.session
 
-import app.pinnace.core.ffi.DisplaySize
-
 /**
- * Decides when the picture of a just-launched window has stopped changing size.
- *
- * The host replies `launched` as soon as the window is on the phone's display, then keeps filling
- * it for the next few seconds and may grow the stage when the app refuses a smaller window. The
- * encoded picture therefore often changes size after `launched`; revealing it before then shows the
- * window at one scale and then jumps to another. This waits for the size to stay put, with a floor
- * so a late first change is not missed and a ceiling so a window that keeps resizing cannot hold
- * the launcher forever.
+ * Keeps the last Surface buffer visible until the decoder can present a picture from the
+ * keyframe boundary after Host confirmation. Control and video have separate transport paths,
+ * so a decoded frame that was already queued when the Host replied is insufficient.
  */
-internal class LaunchReveal(
-    private val minWaitMs: Long = MIN_WAIT_MS,
-    private val quietMs: Long = QUIET_MS,
-    private val maxWaitMs: Long = MAX_WAIT_MS,
-) {
-    private var startedAt: Long? = null
-    private var lastChangeAt = 0L
-    private var lastSize: DisplaySize? = null
-
-    /** Records the picture size seen at [nowMs] and says whether the reveal may proceed. */
-    fun observe(nowMs: Long, size: DisplaySize?): Boolean {
-        val start = startedAt
-        if (start == null) {
-            startedAt = nowMs
-            lastChangeAt = nowMs
-            lastSize = size
-            return false
-        }
-        if (size != lastSize) {
-            lastSize = size
-            lastChangeAt = nowMs
-        }
-        val elapsed = nowMs - start
-        return elapsed >= maxWaitMs || (elapsed >= minWaitMs && nowMs - lastChangeAt >= quietMs)
+internal class LaunchReveal {
+    private class Attempt(val id: Long) {
+        var confirmedAtUs: Long? = null
+        var keyframeUs: Long? = null
+        var submitted = false
+        var presented = false
     }
 
-    companion object {
-        /** Long enough for the host's first fill, which runs right after `launched`, to be seen. */
-        const val MIN_WAIT_MS = 500L
+    @Volatile
+    private var attempt: Attempt? = null
 
-        /** How long the picture must hold its size before it is considered filled. */
-        const val QUIET_MS = 400L
+    val isHolding: Boolean get() = attempt != null
 
-        /** A cap so a window that keeps resizing still reaches the screen. */
-        const val MAX_WAIT_MS = 3_000L
+    @Synchronized
+    fun hold(id: Long) {
+        attempt = Attempt(id)
+    }
+
+    @Synchronized
+    fun confirm(id: Long, nowUs: Long) {
+        val current = attempt?.takeIf { it.id == id } ?: return
+        current.confirmedAtUs = nowUs
+    }
+
+    fun onKeyframe(presentationTimeUs: Long) {
+        if (attempt == null) return
+        synchronized(this) {
+            val current = attempt ?: return
+            val confirmed = current.confirmedAtUs ?: return
+            if (presentationTimeUs > confirmed && current.keyframeUs == null) {
+                current.keyframeUs = presentationTimeUs
+            }
+        }
+    }
+
+    fun canSubmit(presentationTimeUs: Long): Boolean {
+        if (attempt == null) return true
+        synchronized(this) {
+            val current = attempt ?: return true
+            val keyframe = current.keyframeUs ?: return false
+            if (presentationTimeUs < keyframe) return false
+            current.submitted = true
+            return true
+        }
+    }
+
+    fun onPresented(presentationTimeUs: Long): Long? {
+        if (attempt == null) return null
+        synchronized(this) {
+            val current = attempt ?: return null
+            val keyframe = current.keyframeUs ?: return null
+            if (!current.submitted || current.presented || presentationTimeUs < keyframe) return null
+            current.presented = true
+            return current.id
+        }
+    }
+
+    @Synchronized
+    fun finish(id: Long): Boolean {
+        val current = attempt ?: return false
+        if (current.id != id || !current.presented) return false
+        attempt = null
+        return true
+    }
+
+    @Synchronized
+    fun retryPresentation(id: Long): Boolean {
+        val current = attempt ?: return false
+        if (current.id != id || !current.presented) return false
+        current.presented = false
+        return true
+    }
+
+    @Synchronized
+    fun holdsPreviousPicture(id: Long): Boolean =
+        attempt?.let { it.id == id && !it.submitted } == true
+
+    @Synchronized
+    fun cancel() {
+        attempt = null
     }
 }

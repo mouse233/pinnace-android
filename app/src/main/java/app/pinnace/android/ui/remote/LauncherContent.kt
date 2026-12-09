@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
 import app.pinnace.android.session.DockMenuInfo
-import app.pinnace.android.session.Launching
 import app.pinnace.android.session.LauncherAppInfo
 import app.pinnace.android.session.LauncherDockInfo
 import app.pinnace.android.session.LauncherNotice
@@ -812,46 +811,6 @@ private fun EmptyHint(text: String) {
     }
 }
 
-@Composable
-internal fun LaunchingOverlay(launching: Launching) {
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
-            // Consume every tap so the items under the scrim cannot start a second launch.
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = {},
-            ),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            modifier = Modifier.padding(24.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                Text(
-                    text = if (launching.awaitingWindow) {
-                        stringResource(R.string.launcher_waiting_window, launching.appName)
-                    } else {
-                        stringResource(R.string.launcher_opening, launching.appName)
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WindowActionsSheet(
@@ -956,5 +915,6 @@ private fun problemText(problem: LauncherProblem): String = when (problem) {
     LauncherProblem.UNAVAILABLE -> stringResource(R.string.launcher_unavailable)
     LauncherProblem.NO_WINDOW_OPENED -> stringResource(R.string.launcher_no_window)
     LauncherProblem.LAUNCH_FAILED -> stringResource(R.string.launcher_launch_failed)
+    LauncherProblem.LAUNCH_TIMEOUT -> stringResource(R.string.launcher_launch_timeout)
     LauncherProblem.CLOSE_FAILED -> stringResource(R.string.launcher_close_failed)
 }

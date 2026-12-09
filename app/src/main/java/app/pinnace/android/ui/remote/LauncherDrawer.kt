@@ -1,6 +1,5 @@
 package app.pinnace.android.ui.remote
 
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -23,8 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalAbsoluteTonalElevation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,11 +42,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -76,7 +83,8 @@ import kotlinx.coroutines.launch
  * once at its open size and attached to the sheet's top edge, so the surface and everything in it
  * move as one piece. The bar is the only thing that stays put; it fades out as the launcher, and
  * the picture behind it, follow the same finger-driven progress. Nothing is remeasured, reflowed,
- * or swapped for another layout while the sheet moves, and closing runs the same motion backwards.
+ * or swapped for another layout while the sheet moves. Selecting a window fades the launcher
+ * over the full closing travel and brings the control bar down with the handle.
  */
 @Composable
 internal fun LauncherDrawer(
@@ -107,6 +115,7 @@ internal fun LauncherDrawer(
     moreExpanded: Boolean = false,
     moreMenu: @Composable (Boolean) -> Unit = {},
     onProgressChange: (Float) -> Unit = {},
+    onTopChange: (Float) -> Unit = {},
     bar: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
@@ -118,6 +127,7 @@ internal fun LauncherDrawer(
     val latestOnOpen by rememberUpdatedState(onOpen)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val latestOnProgress by rememberUpdatedState(onProgressChange)
+    val latestOnTopChange by rememberUpdatedState(onTopChange)
 
     BoxWithConstraints(
         modifier = modifier
@@ -151,15 +161,18 @@ internal fun LauncherDrawer(
         // The surface's height in pixels. Drags update it synchronously so no delta is dropped;
         // settling and opening animate it from wherever it currently is.
         var heightPx by remember { mutableFloatStateOf(closedPx) }
+        var launchCloseStart by remember { mutableFloatStateOf(0f) }
         var settleJob by remember { mutableStateOf<Job?>(null) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
-        fun settleTo(target: Float, spec: AnimationSpec<Float> = settleSpec) {
+        fun settleTo(target: Float, selectionStart: Float = 0f) {
             settleJob?.cancel()
+            launchCloseStart = selectionStart
             settleJob = scope.launch {
-                animate(heightPx, target, animationSpec = spec) { value, _ ->
+                animate(heightPx, target, animationSpec = settleSpec) { value, _ ->
                     heightPx = value
                 }
+                launchCloseStart = 0f
             }
         }
 
@@ -167,6 +180,7 @@ internal fun LauncherDrawer(
 
         fun dragTo(newHeight: Float) {
             settleJob?.cancel()
+            launchCloseStart = 0f
             heightPx = newHeight.coerceIn(closedPx, expandedPx)
         }
 
@@ -198,7 +212,9 @@ internal fun LauncherDrawer(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                if (!launcherEnabled || source != NestedScrollSource.UserInput || available.y == 0f) {
+                    return Offset.Zero
+                }
                 val before = heightPx
                 dragTo(heightPx - available.y)
                 // Report the part of the movement the sheet took, in the same direction as the
@@ -207,25 +223,26 @@ internal fun LauncherDrawer(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (heightPx < expandedPx - 0.5f) settleAfterDrag(available.y)
+                if (launcherEnabled && heightPx < expandedPx - 0.5f) settleAfterDrag(available.y)
                 return Velocity.Zero
             }
         }
 
         LaunchedEffect(open, closedPx, compactPx, expandedPx) {
+            if (open) launchCloseStart = 0f
             when {
                 // A programmatic open (entering a session, or Back to the launcher) shows the
                 // whole launcher. A gesture settles on the stage it chose and is left alone.
-                open && heightPx <= closedPx + 1f && !openedByGesture ->
+                open && !openedByGesture ->
                     settleTo(expandedPx)
 
-                !open -> settleTo(closedPx)
+                !open -> {
+                    openedByGesture = false
+                    val start = if (isBusy && launchCloseStart == 0f) heightPx else launchCloseStart
+                    settleTo(closedPx, selectionStart = start)
+                }
             }
         }
-        LaunchedEffect(open) {
-            if (!open) openedByGesture = false
-        }
-
         // The one progress value every part of the transition reads: the bar's opacity, the
         // launcher's opacity, the handle, the surface insets and the picture behind. It is the
         // drag itself, not a second animation that has to catch up.
@@ -237,6 +254,12 @@ internal fun LauncherDrawer(
                 .collect { latestOnProgress(it) }
         }
         val fade = openFraction
+        val selecting = !open && launchCloseStart > closedPx + 1f
+        val contentOpacity = if (selecting) {
+            ((heightPx - closedPx) / (launchCloseStart - closedPx)).coerceIn(0f, 1f)
+        } else {
+            fade
+        }
         val shape = RoundedCornerShape(
             topStart = SHEET_CORNER,
             topEnd = SHEET_CORNER,
@@ -245,6 +268,10 @@ internal fun LauncherDrawer(
         )
         val handleHeight = BAR_HANDLE_HEIGHT + (DRAG_HANDLE_HEIGHT - BAR_HANDLE_HEIGHT) * fade
         val horizontalInset = BAR_SIDE_INSET * (1f - fade)
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        val drawerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(
+            LocalAbsoluteTonalElevation.current + 3.dp,
+        )
 
         val showLauncher = open || heightPx > closedPx + 1f
 
@@ -276,15 +303,38 @@ internal fun LauncherDrawer(
                         // A finger on the sheet wins over any animation still running.
                         dragTo(heightPx - delta)
                     },
-                    onDragStarted = { settleJob?.cancel() },
+                    onDragStarted = {
+                        settleJob?.cancel()
+                        launchCloseStart = 0f
+                    },
                     onDragStopped = { velocity -> settleAfterDrag(velocity) },
                 ),
             shape = shape,
-            color = MaterialTheme.colorScheme.surface,
+            color = if (selecting) Color.Transparent else surfaceColor,
+            contentColor = contentColorFor(surfaceColor),
             tonalElevation = 3.dp,
             shadowElevation = 8.dp + 8.dp * fade,
         ) {
-            Column(modifier = Modifier.fillMaxSize().clip(shape)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { latestOnTopChange(it.boundsInRoot().top) }
+                    .clip(shape)
+                    .drawBehind {
+                        if (selecting) {
+                            // The bar travels just below the handle. Keep its background solid
+                            // and fade the rest of the panel along with the launcher content.
+                            val barBottom = (barHeight - BAR_HANDLE_HEIGHT + handleHeight).toPx()
+                                .coerceIn(0f, size.height)
+                            drawRect(drawerColor, size = Size(size.width, barBottom))
+                            drawRect(
+                                drawerColor.copy(alpha = contentOpacity),
+                                topLeft = Offset(0f, barBottom),
+                                size = Size(size.width, size.height - barBottom),
+                            )
+                        }
+                    },
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -310,13 +360,13 @@ internal fun LauncherDrawer(
                         // the handle above.
                         .clipToBounds(),
                 ) {
-                    // The bar keeps its size and its place at the bottom of the surface while it
-                    // fades out, so the crossfade moves nothing but opacity.
+                    // Following a selection, the bar travels with the handle as the sheet
+                    // lowers. The regular drag keeps the bar anchored at the bottom.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .alpha(1f - fade),
-                        contentAlignment = Alignment.BottomCenter,
+                            .alpha(1f - contentOpacity),
+                        contentAlignment = if (selecting) Alignment.TopCenter else Alignment.BottomCenter,
                     ) {
                         // The surface around the bar grows wider and taller as it opens. These
                         // insets cancel that growth, so the bar keeps the exact size and place
@@ -340,7 +390,7 @@ internal fun LauncherDrawer(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .alpha(fade),
+                                .alpha(contentOpacity),
                             contentAlignment = Alignment.TopCenter,
                         ) {
                             LauncherContent(
