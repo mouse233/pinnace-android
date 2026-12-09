@@ -1,0 +1,42 @@
+package app.pinnace.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class HostProfileNameTest {
+
+    private fun profile(
+        name: String,
+        hostName: String? = null,
+        address: String? = "192.168.1.20",
+    ) = HostProfile(
+        id = "host",
+        name = name,
+        hostName = hostName,
+        addresses = address?.let { listOf(HostAddress(it)) }.orEmpty(),
+    )
+
+    @Test
+    fun `the server computer name wins over a local alias`() {
+        val host = profile(name = "Studio", hostName = "Zoë's Mac mini")
+        assertEquals("Zoë's Mac mini", host.deviceName)
+    }
+
+    @Test
+    fun `an alias is used when the computer name is not known yet`() {
+        val host = profile(name = "Studio")
+        assertEquals("Studio", host.deviceName)
+    }
+
+    @Test
+    fun `an address is the fallback when no name is saved`() {
+        val host = profile(name = "")
+        assertEquals("192.168.1.20", host.deviceName)
+    }
+
+    @Test
+    fun `a blank profile still has a readable name`() {
+        val host = profile(name = "", address = null)
+        assertEquals("Pinnace host", host.deviceName)
+    }
+}

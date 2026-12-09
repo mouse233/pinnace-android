@@ -52,6 +52,17 @@ data class HostProfile(
                 ?: "Pinnace host"
         }
 
+    /**
+     * The name the device list shows: the Mac's own computer name once it is known, else the
+     * local alias, else an address. The computer name wins so a profile whose alias was filled in
+     * with the IP address still shows the real device name after pairing.
+     */
+    val deviceName: String
+        get() = hostName?.takeIf { it.isNotBlank() }
+            ?: name.takeIf { it.isNotBlank() }
+            ?: addresses.firstOrNull()?.host
+            ?: "Pinnace host"
+
     fun withTrustedKey(key: String, computerName: String?, seenEpochMs: Long): HostProfile =
         copy(
             hostKey = key,

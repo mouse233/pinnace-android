@@ -17,6 +17,8 @@
     <string name="devices_empty_body">Run PinnaceHost on your Mac, then add its IP address. Connections are direct; no account or discovery service is involved.</string>
     <string name="layout_grid">Grid</string>
     <string name="layout_list">List</string>
+    <string name="switch_to_list">Switch to list view</string>
+    <string name="switch_to_grid">Switch to grid view</string>
     <string name="status_paired">Paired</string>
     <string name="status_not_paired">Not paired</string>
     <string name="status_last_seen">Last connected %1$s</string>
