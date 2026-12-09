@@ -203,6 +203,16 @@ class RemoteSession(
     private val thumbnailsFlow = MutableStateFlow<Map<Long, ByteArray>>(emptyMap())
     val thumbnails: StateFlow<Map<Long, ByteArray>> = thumbnailsFlow.asStateFlow()
 
+    // The host sends one blob per app and per window; one state update per blob would recompose
+    // the launcher once per icon while its list streams in. Hold a burst for a couple of frames
+    // and publish it as one map.
+    private val blobs = BlobBatch(
+        scope = scope,
+        batchMillis = 32L,
+        onIcons = { batch -> iconsFlow.update { it + batch } },
+        onThumbnails = { batch -> thumbnailsFlow.update { it + batch } },
+    )
+
     private val launchingFlow = MutableStateFlow<Launching?>(null)
     val launching: StateFlow<Launching?> = launchingFlow.asStateFlow()
 
@@ -385,7 +395,9 @@ class RemoteSession(
     fun fetchLauncher() {
         if (terminal.get() || HostFeature.LAUNCHER !in connected.host.features) return
         launcherProblemFlow.value = null
-        sendControl(ControlRequest.FetchLauncher(iconsFlow.value.keys.toList()))
+        // Icons still waiting for their batch have been received too; do not ask for them again.
+        val known = iconsFlow.value.keys + blobs.pendingIconPaths()
+        sendControl(ControlRequest.FetchLauncher(known.toList()))
         if (launcherFlow.value == null) scheduleLauncherTimeout()
     }
 
@@ -1020,9 +1032,8 @@ class RemoteSession(
 
     private fun onBlob(frame: Frame) {
         when (val blob = decodeBlob(frame.payload)) {
-            is Blob.AppIcon -> iconsFlow.update { it + (blob.path to blob.png) }
-            is Blob.WindowThumbnail ->
-                thumbnailsFlow.update { it + (blob.id.toLong() to blob.jpeg) }
+            is Blob.AppIcon -> blobs.icon(blob.path, blob.png)
+            is Blob.WindowThumbnail -> blobs.thumbnail(blob.id.toLong(), blob.jpeg)
 
             is Blob.TouchBarPreview ->
                 touchBarPreviewsFlow.update { it + (blob.title to blob.jpeg) }
