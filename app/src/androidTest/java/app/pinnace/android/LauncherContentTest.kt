@@ -1,6 +1,7 @@
 package app.pinnace.android
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -410,6 +411,51 @@ class LauncherContentTest {
         compose.onNodeWithText("Dock").assertIsDisplayed()
         compose.onNodeWithText("All apps").assertDoesNotExist()
         compose.onNodeWithTag("compact-window-1").assertExists()
+    }
+
+    @Test
+    fun compactDockSurvivesWhenTheExpandedPlaceIsBelowTheViewport() {
+        compose.setContent {
+            PinnaceTheme {
+                Surface(modifier = Modifier.size(width = 411.dp, height = 400.dp)) {
+                    LauncherContent(
+                        cardHeight = 150.dp,
+                        query = "",
+                        onQueryChange = {},
+                        hostName = "Test Mac",
+                        isController = true,
+                        snapshot = LauncherSnapshot(
+                            windows = listOf(window(id = 1, title = "Terminal", aspect = 1.6f)),
+                            dock = listOf(
+                                LauncherDockInfo("/Applications/Terminal.app", "Terminal", true, null),
+                            ),
+                            apps = listOf(LauncherAppInfo("/Applications/Mail.app", "Mail", "mail")),
+                        ),
+                        icons = emptyMap(),
+                        thumbnails = emptyMap(),
+                        problem = null,
+                        isBusy = false,
+                        progress = remember { mutableFloatStateOf(0f) },
+                        onOpenApp = {},
+                        onShowWindow = {},
+                        onWindowLongPress = {},
+                        onAppLongPress = {},
+                        onRetry = {},
+                        onTakeControl = {},
+                        onStats = {},
+                        onMore = {},
+                        moreExpanded = false,
+                        moreMenu = {},
+                    )
+                }
+            }
+        }
+
+        // The expanded place is a grid item below a 400 dp viewport, so only the compact
+        // placeholder is measured. The shared Dock must still sit at the compact place instead of
+        // staying invisible at the top of the sheet (where it would also be a wrong hit target).
+        val dock = compose.onNodeWithText("Dock").getUnclippedBoundsInRoot()
+        assertTrue("the Dock sits below the compact header", dock.top.value > 250f)
     }
 
     @Test
