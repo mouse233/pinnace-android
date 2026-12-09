@@ -49,20 +49,18 @@ class LauncherSettleTest {
     }
 
     @Test
-    fun `content progress runs from the compact detent to the expanded one`() {
-        assertEquals(0f, launcherContentProgress(closed, compact, expanded), 0.01f)
-        assertEquals(0f, launcherContentProgress(compact, compact, expanded), 0.01f)
-        assertEquals(0.5f, launcherContentProgress(900f, compact, expanded), 0.01f)
-        assertEquals(1f, launcherContentProgress(expanded, compact, expanded), 0.01f)
+    fun `the release picks the stage the sheet settled on`() {
+        // The stage is swapped only on release: a drag frozen at level 1 that settles on the lower
+        // detent keeps level 1, and one that settles on the expanded detent shows level 2.
+        assertEquals(LauncherStage.Compact, launcherStageFor(compact, compact, expanded))
+        assertEquals(LauncherStage.Expanded, launcherStageFor(expanded, compact, expanded))
     }
 
     @Test
-    fun `a window too short for two detents keeps the expanded content reachable`() {
-        // In a short window compactPx is clamped to the available height, so expandedPx collapses
-        // onto it; the single stage must be the expanded one, not level 1.
-        assertEquals(true, launcherHasSingleStage(compactPx = 900f, expandedPx = 900f))
-        assertEquals(1f, launcherContentProgress(heightPx = 200f, 900f, 900f), 0.01f)
-        assertEquals(1f, launcherContentProgress(heightPx = 900f, 900f, 900f), 0.01f)
-        assertEquals(false, launcherHasSingleStage(compactPx = 600f, expandedPx = 1_200f))
+    fun `a window too short for two detents still reaches level 2`() {
+        // In landscape, split-screen or freeform the compact height clamps onto the expanded one.
+        // The single detent must show the expanded stage, or the app library could never open.
+        assertEquals(LauncherStage.Expanded, launcherStageFor(compact, compact, compact))
+        assertEquals(LauncherStage.Expanded, launcherStageFor(expanded, compact, compact))
     }
 }
