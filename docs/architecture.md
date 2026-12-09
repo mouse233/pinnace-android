@@ -197,7 +197,10 @@ messages and blobs; no wire message, host change or permission bypass was added.
   `LauncherProblem.UNAVAILABLE` rather than leaving the user on a spinner forever.
 - `LauncherContents` (`windows`, `dock`, `apps`, `notice`) is mapped to app-domain types in
   `session/Launcher.kt`; the UI never touches generated UniFFI types. `Blob.AppIcon` and
-  `Blob.WindowThumbnail` are decoded off the main thread and cached by app path/window id.
+  `Blob.WindowThumbnail` are decoded off the main thread, downsampled to the size they are drawn
+  at, and shared through one bounded cache keyed by blob identity and target size. Scrolling an
+  item out of the grid and back, or showing the same window in both the compact and expanded
+  strips, reuses that decode instead of doing it again.
 - The launcher is a drawer over the live picture (`LauncherDrawer`), not another screen. The
   bottom bar's pull-up slides it up to a compact stage — one row of windows above the Dock; a
   further upward swipe or drag expands it to two rows, search and the adaptive all-apps grid.

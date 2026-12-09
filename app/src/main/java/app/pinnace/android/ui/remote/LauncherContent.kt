@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -750,7 +751,10 @@ private fun WindowCard(
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                val image = rememberBlobImage(thumbnail)
+                // The picture fills the card, so its height is the size to decode to. Both strips
+                // ask for the same bucket and share one decode.
+                val targetPx = with(LocalDensity.current) { size.height.toPx() }.roundToInt()
+                val image = rememberBlobImage(thumbnail, targetPx)
                 if (image != null) {
                     Image(
                         bitmap = image,
@@ -873,7 +877,10 @@ private fun AppTile(
 
 @Composable
 internal fun AppAvatar(icon: ByteArray?, name: String, size: Dp) {
-    val image = rememberBlobImage(icon)
+    // One bucket for every icon use, so the Dock, a window card and the app grid share a decode
+    // instead of asking for 18/28/44/48 dp variants of the same picture.
+    val targetPx = with(LocalDensity.current) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
+    val image = rememberBlobImage(icon, targetPx)
     val shape = RoundedCornerShape(size * 0.24f)
     Box(
         modifier = Modifier.size(size).clip(shape),
