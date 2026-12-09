@@ -17,6 +17,8 @@
     <string name="devices_empty_body">在 Mac 上运行 PinnaceHost，然后添加它的 IP 地址。连接是直连的，不涉及账号或发现服务。</string>
     <string name="layout_grid">网格</string>
     <string name="layout_list">列表</string>
+    <string name="switch_to_list">切换到列表视图</string>
+    <string name="switch_to_grid">切换到网格视图</string>
     <string name="status_paired">已配对</string>
     <string name="status_not_paired">未配对</string>
     <string name="status_last_seen">上次连接 %1$s</string>

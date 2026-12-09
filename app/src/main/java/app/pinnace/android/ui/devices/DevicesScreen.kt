@@ -3,12 +3,16 @@ package app.pinnace.android.ui.devices
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,16 +22,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -58,15 +66,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
@@ -79,8 +90,6 @@ import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.connection.NearbyDiscovery
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
-import java.text.DateFormat
-import java.util.Date
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -106,7 +115,9 @@ fun DevicesScreen(
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val context = LocalContext.current
-    var grid by remember { mutableStateOf(true) }
+    var grid by rememberSaveable { mutableStateOf(true) }
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     var deleting by remember { mutableStateOf<HostProfile?>(null) }
     var pendingTest by remember { mutableStateOf<HostProfile?>(null) }
     var pendingNearby by remember { mutableStateOf(false) }
@@ -246,8 +257,18 @@ fun DevicesScreen(
                             contentDescription = stringResource(R.string.nearby_hosts),
                         )
                     }
-                    TextButton(onClick = { grid = !grid }) {
-                        Text(stringResource(if (grid) R.string.layout_list else R.string.layout_grid))
+                    // The icon shows the layout the tap switches to, not the one on screen.
+                    IconButton(onClick = { grid = !grid }) {
+                        Icon(
+                            imageVector = if (grid) {
+                                Icons.AutoMirrored.Filled.ViewList
+                            } else {
+                                Icons.Default.GridView
+                            },
+                            contentDescription = stringResource(
+                                if (grid) R.string.switch_to_list else R.string.switch_to_grid,
+                            ),
+                        )
                     }
                     IconButton(onClick = onSettings) {
                         Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings_title))
@@ -274,48 +295,59 @@ fun DevicesScreen(
             EmptyDevices(Modifier.padding(insets), onAdd)
             return@Scaffold
         }
-        if (grid) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(180.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(insets),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(hosts, key = { it.id }) { profile ->
-                    HostCard(
-                        profile = profile,
-                        preview = previews[profile.id],
-                        status = statuses[profile.id],
-                        grid = true,
-                        onClick = { onOpen(profile.id) },
-                        onEdit = { onEdit(profile.id) },
-                        onTest = { test(profile) },
-                        onDelete = { deleting = profile },
-                    )
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = grid,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                fadeIn(animationSpec = motion.defaultEffectsSpec())
+                    .togetherWith(fadeOut(animationSpec = motion.fastEffectsSpec()))
+            },
+            label = "devices-layout",
+        ) { isGrid ->
+            if (isGrid) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(150.dp),
+                    state = gridState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(insets),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(hosts, key = { it.id }) { profile ->
+                        GridHostCard(
+                            profile = profile,
+                            preview = previews[profile.id],
+                            status = statuses[profile.id],
+                            onClick = { onOpen(profile.id) },
+                            onEdit = { onEdit(profile.id) },
+                            onTest = { test(profile) },
+                            onDelete = { deleting = profile },
+                        )
+                    }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(insets),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(hosts, key = { it.id }) { profile ->
-                    HostCard(
-                        profile = profile,
-                        preview = previews[profile.id],
-                        status = statuses[profile.id],
-                        grid = false,
-                        onClick = { onOpen(profile.id) },
-                        onEdit = { onEdit(profile.id) },
-                        onTest = { test(profile) },
-                        onDelete = { deleting = profile },
-                    )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(insets),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(hosts, key = { it.id }) { profile ->
+                        ListHostCard(
+                            profile = profile,
+                            preview = previews[profile.id],
+                            status = statuses[profile.id],
+                            onClick = { onOpen(profile.id) },
+                            onEdit = { onEdit(profile.id) },
+                            onTest = { test(profile) },
+                            onDelete = { deleting = profile },
+                        )
+                    }
                 }
             }
         }
@@ -332,7 +364,7 @@ fun DevicesScreen(
     deleting?.let { profile ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.delete_title, profile.displayName)) },
+            title = { Text(stringResource(R.string.delete_title, profile.deviceName)) },
             text = { Text(stringResource(R.string.delete_body)) },
             confirmButton = {
                 TextButton(onClick = {
@@ -406,102 +438,127 @@ private fun HostPreview(bytes: ByteArray?, modifier: Modifier = Modifier) {
     }
 }
 
+/** A portrait card: preview on top, then the name and status beside the overflow menu. */
 @Composable
-private fun HostCard(
+private fun GridHostCard(
     profile: HostProfile,
     preview: ByteArray?,
     status: HostReachability?,
-    grid: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier
-                .clickable(onClick = onClick)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             HostPreview(
                 bytes = preview,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (grid) Modifier.aspectRatio(1.6f) else Modifier.height(72.dp))
-                    .clip(RoundedCornerShape(12.dp)),
+                    .aspectRatio(1.6f)
+                    .clip(MaterialTheme.shapes.medium),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = profile.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = if (grid) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = profile.deviceName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    HostStatus(status)
+                }
+                HostMenu(onEdit = onEdit, onTest = onTest, onDelete = onDelete)
+            }
+        }
+    }
+}
+
+/** A horizontal card: preview at the left, name, status and address in the middle, menu at the end. */
+@Composable
+private fun ListHostCard(
+    profile: HostProfile,
+    preview: ByteArray?,
+    status: HostReachability?,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onTest: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HostPreview(
+                bytes = preview,
+                modifier = Modifier
+                    .fillMaxWidth(0.38f)
+                    .aspectRatio(1.6f)
+                    .clip(MaterialTheme.shapes.medium),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = profile.deviceName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Box {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = stringResource(R.string.more_actions),
-                        )
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_edit)) },
-                            onClick = { menu = false; onEdit() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_test)) },
-                            onClick = { menu = false; onTest() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_delete)) },
-                            onClick = { menu = false; onDelete() },
-                        )
-                    }
+                HostStatus(status, style = MaterialTheme.typography.bodyMedium)
+                profile.addresses.firstOrNull()?.let { address ->
+                    Text(
+                        text = address.host,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Text(
-                text = profile.addresses.joinToString("\n") { Addresses.display(it) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (grid) 2 else 3,
-                overflow = TextOverflow.Ellipsis,
+            HostMenu(onEdit = onEdit, onTest = onTest, onDelete = onDelete)
+        }
+    }
+}
+
+@Composable
+private fun HostMenu(
+    onEdit: () -> Unit,
+    onTest: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }) {
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.more_actions),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(
-                            color = if (profile.isPaired) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outline
-                            },
-                            shape = CircleShape,
-                        ),
-                )
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    text = stringResource(
-                        if (profile.isPaired) R.string.status_paired else R.string.status_not_paired,
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            ReachabilityRow(status)
-            profile.lastSeenEpochMs?.let { seen ->
-                Text(
-                    text = stringResource(
-                        R.string.status_last_seen,
-                        DateFormat.getDateTimeInstance().format(Date(seen)),
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.menu_edit)) },
+                onClick = { menu = false; onEdit() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.menu_test)) },
+                onClick = { menu = false; onTest() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.menu_delete)) },
+                onClick = { menu = false; onDelete() },
+            )
         }
     }
 }
@@ -572,45 +629,45 @@ private fun NearbyHostsSheet(
     }
 }
 
+/**
+ * The single status marker on a device card. Pairing, transport and latency stay in the device
+ * details, so one dot and one label describe the host's current reachability.
+ */
 @Composable
-private fun ReachabilityRow(status: HostReachability?) {
-    val text: String
-    val color: androidx.compose.ui.graphics.Color
+private fun HostStatus(
+    status: HostReachability?,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+) {
+    val label: String
+    val color: Color
     when (status) {
         null, HostReachability.Unknown -> {
-            text = stringResource(R.string.status_unknown)
+            label = stringResource(R.string.status_unknown)
             color = MaterialTheme.colorScheme.outline
         }
 
         HostReachability.Checking -> {
-            text = stringResource(R.string.status_checking)
+            label = stringResource(R.string.status_checking)
             color = MaterialTheme.colorScheme.outline
         }
 
-        is HostReachability.Online -> {
-            text = status.kind?.let {
-                stringResource(R.string.status_online_via, pathLabel(it), status.millis)
-            } ?: stringResource(R.string.status_online)
-            color = MaterialTheme.colorScheme.primary
-        }
-
-        is HostReachability.Reachable -> {
-            text = stringResource(R.string.status_reachable, status.millis)
+        is HostReachability.Online, is HostReachability.Reachable -> {
+            label = stringResource(R.string.status_online)
             color = MaterialTheme.colorScheme.primary
         }
 
         HostReachability.Unreachable -> {
-            text = stringResource(R.string.status_offline)
+            label = stringResource(R.string.status_offline)
             color = MaterialTheme.colorScheme.error
         }
 
         HostReachability.IdentityChanged -> {
-            text = stringResource(R.string.status_identity_changed)
+            label = stringResource(R.string.status_identity_changed)
             color = MaterialTheme.colorScheme.error
         }
 
         is HostReachability.Failed -> {
-            text = stringResource(R.string.status_check_failed)
+            label = stringResource(R.string.status_check_failed)
             color = MaterialTheme.colorScheme.error
         }
     }
@@ -620,11 +677,13 @@ private fun ReachabilityRow(status: HostReachability?) {
                 .size(8.dp)
                 .background(color, CircleShape),
         )
-        Spacer(Modifier.size(6.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
+            text = label,
+            style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
