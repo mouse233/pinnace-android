@@ -454,6 +454,8 @@ class LauncherContentTest {
             swipeDown(startY = height * 0.10f, endY = height * 0.50f)
         }
         compose.onNodeWithTag("compact-window-1").assertExists()
+        // The Dock is one shared node, not one copy per stage layer.
+        compose.onAllNodesWithText("Dock").assertCountEquals(1)
 
         // The content follows the sheet. By the time the sheet reaches the top the expanded layer
         // is the one on screen, before the finger is lifted.
@@ -470,6 +472,7 @@ class LauncherContentTest {
         compose.onNodeWithTag("window-1").assertExists()
         compose.onNodeWithText("All apps").assertIsDisplayed()
         compose.onNodeWithTag("compact-window-1").assertDoesNotExist()
+        compose.onAllNodesWithText("Dock").assertCountEquals(1)
     }
 
     @Test
