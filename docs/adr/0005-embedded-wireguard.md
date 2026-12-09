@@ -115,6 +115,10 @@ can therefore never be sent through the system network.
   send large datagrams: the tunnel and any intermediate path decide. Pinnace's QUIC traffic is
   expected to stay near the usual ~1200-byte UDP payload; no application-level fragmentation or
   MTU spoofing is added.
+- Peer `Endpoint` host names are resolved once when the tunnel starts, through the system resolver,
+  because wireguard-go's `StdNetBind.ParseEndpoint` accepts only IP literals. The resolved address
+  is what the device uses until the tunnel restarts; a DNS change needs a restart. The forwarder's
+  *target* remains an IP literal and is never resolved through the system resolver.
 - DNS: the configured DNS servers are handed to gVisor (`CreateNetTUN`), but the forwarder's target
   is required to be an IP literal so the Rust core never performs a system DNS lookup that would
   leave the tunnel. Search domains are rejected. DNS therefore only affects code that asks the

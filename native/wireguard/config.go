@@ -14,6 +14,7 @@
 package wg
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -23,6 +24,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -434,7 +436,7 @@ func (config *parsedConfig) uapi() (string, error) {
 		fmt.Fprintf(&b, "listen_port=%d\n", config.ListenPort)
 	}
 	b.WriteString("replace_peers=true\n")
-	for _, peer := range config.Peers {
+	for index, peer := range config.Peers {
 		publicKey, err := keyHex(peer.PublicKey)
 		if err != nil {
 			return "", fmt.Errorf("PublicKey: %w", err)
@@ -452,7 +454,11 @@ func (config *parsedConfig) uapi() (string, error) {
 			}
 		}
 		if peer.Endpoint != "" {
-			fmt.Fprintf(&b, "endpoint=%s\n", peer.Endpoint)
+			endpoint, err := resolveEndpoint(peer.Endpoint)
+			if err != nil {
+				return "", fmt.Errorf("Peer %d Endpoint: %w", index+1, err)
+			}
+			fmt.Fprintf(&b, "endpoint=%s\n", endpoint)
 		}
 		if peer.PersistentKeepalive != 0 {
 			fmt.Fprintf(&b, "persistent_keepalive_interval=%d\n", peer.PersistentKeepalive)
@@ -463,6 +469,42 @@ func (config *parsedConfig) uapi() (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// resolveEndpoint turns a wg-quick Endpoint into the IP literal wireguard-go's
+// UAPI parser requires. wireguard-go's StdNetBind.ParseEndpoint uses
+// netip.ParseAddrPort and does not resolve names. Resolution happens once when
+// the tunnel starts, like wg-quick; a DNS change needs a tunnel restart.
+func resolveEndpoint(value string) (string, error) {
+	host, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return "", errors.New("must be host:port (IPv6 in brackets)")
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" {
+			return "", errors.New("a zone is not supported")
+		}
+		return net.JoinHostPort(ip.Unmap().String(), port), nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return "", fmt.Errorf("resolving %q: %w", value, err)
+	}
+	if len(addresses) == 0 {
+		return "", fmt.Errorf("resolving %q: no addresses", value)
+	}
+	// Prefer IPv4 when a name has both, as a mobile network is more likely to
+	// have a working IPv4 path; an IPv6-only name still works.
+	chosen := addresses[0]
+	for _, address := range addresses {
+		if address.Is4() {
+			chosen = address
+			break
+		}
+	}
+	return net.JoinHostPort(chosen.Unmap().String(), port), nil
 }
 
 func interfaceAddresses(config *parsedConfig) []netip.Addr {

@@ -308,6 +308,7 @@
     <string name="wireguard_status_unknown">Status not checked</string>
     <string name="wireguard_status_starting">Starting…</string>
     <string name="wireguard_status_error">Could not read the tunnel: %1$s</string>
+    <string name="wireguard_status_failed">Could not start</string>
     <string name="wireguard_status_running">Running</string>
     <string name="wireguard_status_handshake">Handshake %1$s</string>
     <string name="wireguard_status_no_handshake">No handshake yet</string>
