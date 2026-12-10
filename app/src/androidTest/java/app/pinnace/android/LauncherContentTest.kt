@@ -65,8 +65,6 @@ class LauncherContentTest {
                         cardHeight = 150.dp,
                         query = query,
                         onQueryChange = { query = it },
-                        hostName = "Test Mac",
-                        isController = true,
                         snapshot = snapshot,
                         icons = emptyMap(),
                         thumbnails = emptyMap(),
@@ -80,8 +78,6 @@ class LauncherContentTest {
                         onWindowLongPress = {},
                         onAppLongPress = {},
                         onRetry = {},
-                        onTakeControl = {},
-                        onStats = {},
                         onMore = onMore,
                         moreExpanded = false,
                         moreMenu = {},
@@ -210,8 +206,6 @@ class LauncherContentTest {
                         cardHeight = 150.dp,
                         query = "",
                         onQueryChange = {},
-                        hostName = "Test Mac",
-                        isController = true,
                         snapshot = LauncherSnapshot(
                             windows = emptyList(),
                             dock = emptyList(),
@@ -229,8 +223,6 @@ class LauncherContentTest {
                         onWindowLongPress = {},
                         onAppLongPress = {},
                         onRetry = {},
-                        onTakeControl = {},
-                        onStats = {},
                         onMore = { menuOpen = true },
                         moreExpanded = menuOpen,
                         moreMenu = { expanded ->
@@ -318,8 +310,6 @@ class LauncherContentTest {
                 var open by remember { mutableStateOf(true) }
                 LauncherDrawer(
                     open = open,
-                    hostName = "Test Mac",
-                    isController = true,
                     snapshot = LauncherSnapshot(
                         windows = listOf(window(id = 1, title = "Terminal", aspect = 1.6f)),
                         dock = listOf(
@@ -339,8 +329,6 @@ class LauncherContentTest {
                     onPressDockMenuItem = { _, _ -> },
                     onDismissDockMenu = {},
                     onRetry = {},
-                    onTakeControl = {},
-                    onStats = {},
                     onMore = {},
                     onOpen = { open = true },
                     onDismiss = {
@@ -423,8 +411,6 @@ class LauncherContentTest {
                 var open by remember { mutableStateOf(true) }
                 LauncherDrawer(
                     open = open,
-                    hostName = "Test Mac",
-                    isController = true,
                     snapshot = LauncherSnapshot(
                         windows = listOf(window(id = 1, title = "Terminal", aspect = 1.6f)),
                         dock = listOf(
@@ -444,8 +430,6 @@ class LauncherContentTest {
                     onPressDockMenuItem = { _, _ -> },
                     onDismissDockMenu = {},
                     onRetry = {},
-                    onTakeControl = {},
-                    onStats = {},
                     onMore = {},
                     onOpen = { open = true },
                     onDismiss = { open = false },
@@ -483,8 +467,6 @@ class LauncherContentTest {
             PinnaceTheme {
                 LauncherDrawer(
                     open = true,
-                    hostName = "Test Mac",
-                    isController = true,
                     snapshot = LauncherSnapshot(
                         windows = (1L..5L).map {
                             window(id = it, title = "Window $it", aspect = 1.6f)
@@ -506,8 +488,6 @@ class LauncherContentTest {
                     onPressDockMenuItem = { _, _ -> },
                     onDismissDockMenu = {},
                     onRetry = {},
-                    onTakeControl = {},
-                    onStats = {},
                     onMore = {},
                     onOpen = {},
                     onDismiss = {},
@@ -548,8 +528,6 @@ class LauncherContentTest {
             PinnaceTheme {
                 LauncherDrawer(
                     open = open.value,
-                    hostName = "Test Mac",
-                    isController = true,
                     snapshot = LauncherSnapshot(emptyList(), emptyList(), emptyList()),
                     icons = emptyMap(),
                     thumbnails = emptyMap(),
@@ -563,8 +541,6 @@ class LauncherContentTest {
                     onPressDockMenuItem = { _, _ -> },
                     onDismissDockMenu = {},
                     onRetry = {},
-                    onTakeControl = {},
-                    onStats = {},
                     onMore = {},
                     onDismiss = {},
                     bar = { Text("Remote controls") },

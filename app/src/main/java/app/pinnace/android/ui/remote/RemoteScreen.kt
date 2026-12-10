@@ -1121,7 +1121,6 @@ fun RemoteScreen(
             if (!inPip && (!keyboardOpen || mode == RemoteMode.LAUNCHER)) {
                 LauncherDrawer(
                     open = mode == RemoteMode.LAUNCHER,
-                    hostName = hostName,
                     isController = isController,
                     snapshot = launcher,
                     icons = emptyMap(),
@@ -1140,8 +1139,6 @@ fun RemoteScreen(
                     onRetry = {
                         if (launcher == null) session.fetchLauncher() else session.showLauncher()
                     },
-                    onTakeControl = session::takeControl,
-                    onStats = { statsVisible = true },
                     onMore = {
                         moreAnchor = MoreAnchor.Header
                         moreOpen = true
