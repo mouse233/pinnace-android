@@ -66,7 +66,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -200,10 +199,10 @@ private val BITRATE_OPTIONS = listOf(
 private enum class MoreAnchor { Bar, Header }
 
 /**
- * The iOS Dock tray tint sampled from the reference screenshot (#DAE5E6) at 14% over black. It
- * keeps the tray reading as a separate, slightly cool surface against the pure black launcher.
+ * The Dock tray fill for the OLED skin. The iOS reference tray is a cool grey, which reads blue
+ * over a black surface; a neutral white at 10% keeps the same lifted-tray look without the tint.
  */
-private val BLACK_SKIN_DOCK_TRAY = Color(0x24DAE5E6)
+private val OLED_DOCK_TRAY = Color(0x1AFFFFFF)
 
 /**
  * The remote screen. After a session is ready it shows the host's launcher (windows, Dock, apps);
@@ -342,7 +341,6 @@ fun RemoteScreen(
     var barSurfaceHeight by remember { mutableStateOf(BAR_REST_HEIGHT) }
     var draft by remember { mutableStateOf("") }
     var framesPerSecond by remember { mutableLongStateOf(0) }
-    var confirmLeave by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     // Which More button owns the open menu; the other one's DropdownMenu stays collapsed.
     var moreAnchor by remember { mutableStateOf(MoreAnchor.Bar) }
@@ -437,7 +435,8 @@ fun RemoteScreen(
                 session.showLauncher()
             }
 
-            else -> confirmLeave = true
+            // Leaving needs no second confirmation: the exit actions are already deliberate.
+            else -> leave()
         }
     }
 
@@ -641,7 +640,6 @@ fun RemoteScreen(
         menuOpen = false
         touchBarOpen = false
         statsVisible = false
-        confirmLeave = false
     }
 
     Box(
@@ -727,7 +725,7 @@ fun RemoteScreen(
                     onEdit = { moreOpen = false; editingHost = true },
                     onStats = { moreOpen = false; statsVisible = true },
                     onTakeControl = { moreOpen = false; session.takeControl() },
-                    onDisconnect = { moreOpen = false; confirmLeave = true },
+                    onDisconnect = { moreOpen = false; leave() },
                 )
             }
             // The Mac's menu bar and the Touch Bar open as anchored dropdowns, exactly like the
@@ -1188,11 +1186,11 @@ fun RemoteScreen(
             // One surface for both: at rest it is the bar above, and it grows into the host's
             // launcher without a second sheet appearing behind it.
             if (!inPip && (!keyboardOpen || mode == RemoteMode.LAUNCHER)) {
-                val alwaysBlack = remoteSkin == RemoteSkin.AlwaysBlack
-                PinnaceRemoteTheme(alwaysBlack = alwaysBlack) {
+                val oled = remoteSkin == RemoteSkin.Oled
+                PinnaceRemoteTheme(oled = oled) {
                     CompositionLocalProvider(
-                        LocalLauncherDockColor provides if (alwaysBlack) {
-                            BLACK_SKIN_DOCK_TRAY
+                        LocalLauncherDockColor provides if (oled) {
+                            OLED_DOCK_TRAY
                         } else {
                             null
                         },
@@ -1372,27 +1370,6 @@ fun RemoteScreen(
                 current = maxBitrate,
                 onSelect = session::setMaxBitrate,
                 onDismiss = { bitrateOpen = false },
-            )
-        }
-
-        if (confirmLeave) {
-            AlertDialog(
-                onDismissRequest = { confirmLeave = false },
-                title = { Text(stringResource(R.string.remote_disconnect)) },
-                text = { Text(stringResource(R.string.disconnect_body)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmLeave = false
-                        leave()
-                    }) {
-                        Text(stringResource(R.string.remote_disconnect))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmLeave = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
             )
         }
 

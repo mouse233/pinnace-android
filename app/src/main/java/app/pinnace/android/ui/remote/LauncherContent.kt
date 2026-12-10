@@ -51,6 +51,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -119,6 +120,7 @@ import app.pinnace.android.session.LauncherSnapshot
 import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.session.MenuItemInfo
 import app.pinnace.android.session.filtered
+import app.pinnace.android.ui.theme.LocalRemoteBlackSkin
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -649,6 +651,16 @@ private fun LauncherSearchBar(
                 onClick = onMore,
                 enabled = expanded,
                 modifier = Modifier.size(56.dp),
+                // The tonal button's default container is secondaryContainer; under the OLED
+                // skin that reads as a blue disc on the black launcher.
+                colors = if (LocalRemoteBlackSkin.current) {
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                } else {
+                    IconButtonDefaults.filledTonalIconButtonColors()
+                },
             ) {
                 Icon(
                     Icons.Default.MoreVert,
