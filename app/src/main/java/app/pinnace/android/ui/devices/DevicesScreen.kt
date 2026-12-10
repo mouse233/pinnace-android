@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,12 +36,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,9 +47,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,11 +79,8 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.ui.remote.pathLabel
 import app.pinnace.android.ui.remote.rememberBlobImage
-import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.HostReachability
 import app.pinnace.android.connection.LocalNetworkPermission
-import app.pinnace.android.connection.NearbyDiscovery
-import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
@@ -120,8 +112,6 @@ fun DevicesScreen(
     val listState = rememberLazyListState()
     var deleting by remember { mutableStateOf<HostProfile?>(null) }
     var pendingTest by remember { mutableStateOf<HostProfile?>(null) }
-    var pendingNearby by remember { mutableStateOf(false) }
-    var nearbyOpen by remember { mutableStateOf(false) }
     var statuses by remember { mutableStateOf<Map<String, HostReachability>>(emptyMap()) }
     var statusTick by remember { mutableStateOf(0) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -223,13 +213,11 @@ fun DevicesScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         val profile = pendingTest
-        val wantsNearby = pendingNearby
         pendingTest = null
-        pendingNearby = false
-        when {
-            granted && profile != null -> runTest(profile)
-            granted && wantsNearby -> nearbyOpen = true
-            !granted -> scope.launch {
+        if (granted && profile != null) {
+            runTest(profile)
+        } else if (!granted) {
+            scope.launch {
                 snackbar.showSnackbar(resources.getString(R.string.local_network_denied))
             }
         }
@@ -246,45 +234,12 @@ fun DevicesScreen(
         runTest(profile)
     }
 
-    fun findNearby() {
-        if (!LocalNetworkPermission.isGranted(context)) {
-            pendingNearby = true
-            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-            return
-        }
-        nearbyOpen = true
-    }
-
-    fun addFound(found: NearbyDiscovery.Found) {
-        nearbyOpen = false
-        val existing = hosts.firstOrNull { profile ->
-            profile.addresses.any { it.host == found.host && it.port == found.port }
-        }
-        if (existing != null) {
-            onOpen(existing.id)
-            return
-        }
-        scope.launch {
-            val added = container.hosts.add(
-                name = found.name,
-                addresses = listOf(HostAddress(found.host, found.port)),
-            )
-            snackbar.showSnackbar(resources.getString(R.string.nearby_added, added.displayName))
-        }
-    }
-
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.devices_title)) },
                 actions = {
-                    IconButton(onClick = { findNearby() }) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = stringResource(R.string.nearby_hosts),
-                        )
-                    }
                     // The icon shows the layout the tap switches to, not the one on screen.
                     IconButton(onClick = { grid = !grid }) {
                         Icon(
@@ -379,14 +334,6 @@ fun DevicesScreen(
                 }
             }
         }
-    }
-
-    if (nearbyOpen) {
-        NearbyHostsSheet(
-            discovery = container.nearby,
-            onAdd = ::addFound,
-            onDismiss = { nearbyOpen = false },
-        )
     }
 
     deleting?.let { profile ->
@@ -590,72 +537,6 @@ private fun HostMenu(
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.menu_delete)) },
                 onClick = { menu = false; onDelete() },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NearbyHostsSheet(
-    discovery: NearbyDiscovery,
-    onAdd: (NearbyDiscovery.Found) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val flow = remember(discovery) { discovery.discover() }
-    val results by flow.collectAsState(initial = emptyList())
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.nearby_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = stringResource(R.string.nearby_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (results.isEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.size(12.dp))
-                    Text(
-                        text = stringResource(R.string.nearby_searching),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    items(results, key = { it.serviceName }) { found ->
-                        ListItem(
-                            headlineContent = { Text(found.name) },
-                            supportingContent = {
-                                Text(
-                                    Addresses.display(HostAddress(found.host, found.port)),
-                                )
-                            },
-                            trailingContent = {
-                                TextButton(onClick = { onAdd(found) }) {
-                                    Text(stringResource(R.string.nearby_add))
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            Text(
-                text = stringResource(R.string.nearby_key_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

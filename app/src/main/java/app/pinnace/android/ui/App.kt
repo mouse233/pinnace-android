@@ -29,6 +29,7 @@ import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.SessionException
 import app.pinnace.android.session.SessionFailure
 import app.pinnace.android.ui.connect.ConnectScreen
+import app.pinnace.android.ui.devices.AddDeviceScreen
 import app.pinnace.android.ui.devices.DevicesScreen
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.navigation.DepthChild
@@ -88,10 +89,25 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                         entry<Route.Devices>(metadata = routeDepthMetadata(DepthRoot)) {
                             DevicesScreen(
                                 container = container,
-                                onAdd = { navigator.editHost(null) },
+                                onAdd = { navigator.addDevice() },
                                 onOpen = { navigator.connect(it) },
                                 onEdit = { navigator.editHost(it) },
                                 onSettings = { navigator.openSettings() },
+                            )
+                        }
+
+                        entry<Route.AddDevice>(metadata = routeDepthMetadata(DepthChild)) {
+                            AddDeviceScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                                onConfigure = { found ->
+                                    navigator.configureDiscovered(
+                                        name = found.name,
+                                        host = found.host,
+                                        port = found.port,
+                                    )
+                                },
+                                onManual = dropUnlessResumed { navigator.addHostManually() },
                             )
                         }
 
@@ -128,6 +144,9 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 profileId = route.profileId,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                                 onSaved = dropUnlessResumed { navigator.goBack() },
+                                draftName = route.draftName,
+                                draftHost = route.draftHost,
+                                draftPort = route.draftPort,
                             )
                         }
 
