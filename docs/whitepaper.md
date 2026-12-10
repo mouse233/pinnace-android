@@ -5,6 +5,8 @@
 > 项目性质：非官方、原生 Android 客户端  
 > 目标：与未经修改的 PinnaceHost 互操作  
 > 本文同时作为 Coding Agent 的实施约束。MUST 为强制要求，SHOULD 为推荐要求，MAY 为可选项。
+>
+> **状态说明**：本白皮书为项目初期的设计与工程规范。当前实际实现范围、架构现状与验证状态请参阅 [README.md](../README.md)、[architecture.md](architecture.md) 与 [release.md](release.md)。
 
 ## 1. 产品定位
 
@@ -25,7 +27,7 @@ Pinnace for Android 是面向 Android 手机、平板和折叠屏的 macOS 远�
 > **扩展状态（2026-12-09）**：本仓库在 MVP 之后实现了内嵌用户态 WireGuard 路由。它使用官方
 > wireguard-go 与 gVisor，通过 gomobile 打包，不使用 `VpnService`、系统 TUN、Root 或系统路由；
 > Rust Core 与 Pinnace 协议未修改。实现细节、限制与未验证项见
-> [ADR 0005](docs/adr/0005-embedded-wireguard.md) 与 [docs/release.md](docs/release.md)。
+> [ADR 0005](adr/0005-embedded-wireguard.md) 与 [release.md](release.md)。
 
 ## 2. MVP 范围与非目标
 
@@ -110,12 +112,12 @@ pinnace-android/
 ├── docs/
 │   ├── architecture.md
 │   ├── protocol-compatibility.md
+│   ├── whitepaper.md
 │   ├── adr/
 │   └── testing.md
 ├── gradle/libs.versions.toml
 ├── rust-toolchain.toml
 ├── README.md
-├── WHITEPAPER.md
 ├── LICENSE
 ├── NOTICE                     # 如果上游要求
 └── .github/workflows/
@@ -359,7 +361,7 @@ PinnaceHost → upstream Rust transport / frame decoder
 2. 优先完成 M0–M2，再进入媒体和 UI。禁止先提交大批未连接真实协议的漂亮页面来宣称 MVP 完成。可用 fake 数据做 Preview/UI tests，但生产构建不得把 mock 当真实 Host。
 3. 每个里程碑独立、小而完整的 commit，附验证命令和结果；native patch 独立记录。不要未经授权 push、发布、创建付费服务或修改用户设备网络配置。
 4. 遇到 Android 交叉编译阻碍、FFI 缺口、Host 实际 codec 限制、许可证问题，先检查真实源码并提出最小修复；若无法完成，保留可工作的部分并报告 blocker。不要降级 TLS、安全校验或伪造结果。
-5. 禁止把 Tailscale、Cloudflare、mDNS、Conversations 等后续功能顺手做进 MVP。WireGuard 已由产品负责人在 MVP 后明确授权，按 [ADR 0005](docs/adr/0005-embedded-wireguard.md) 实现；其余后续功能仍不得顺手加入。只保留未来扩展所需的明确抽象，不引入空泛的插件框架。
+5. 禁止把 Tailscale、Cloudflare、mDNS、Conversations 等后续功能顺手做进 MVP。WireGuard 已由产品负责人在 MVP 后明确授权，按 [ADR 0005](adr/0005-embedded-wireguard.md) 实现；其余后续功能仍不得顺手加入。只保留未来扩展所需的明确抽象，不引入空泛的插件框架。
 6. UI 只使用 Android 原生 Compose + M3 Expressive；视频 Surface 属必要平台互操作例外。禁止 WebView / HTML UI、Flutter、React Native、iOS 视觉复刻与无意义占位页面。
 7. 代码实现结束后输出：实际实现范围、未实现范围、架构或版本偏差、测试与真实设备证据、构建命令、已知问题、下一步建议。任何尚未验证的声明必须标注。
 

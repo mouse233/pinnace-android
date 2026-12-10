@@ -5,7 +5,7 @@ This project reuses the Pinnace protocol core from PinnaceHost.
 ## PinnaceHost
 
 - Source: https://github.com/hiouttime/PinnaceHost
-- Pinned: `v0.1.5`, commit `c8f41be784d338c547e313b4865409e49b37b8b5`
+- Pinned: `v0.1.6`, commit `2b4509259e35fcd6956c77fc695ad7811b90b22f`
 - License: Apache License 2.0 (`native/PinnaceHost/LICENSE`)
 - The repository contains no `NOTICE` file at this commit.
 
@@ -48,7 +48,9 @@ Direct dependencies, all under the Apache License 2.0 unless noted:
 | --- | --- | --- |
 | AndroidX Core KTX | 1.19.1 | Apache-2.0 |
 | AndroidX Activity Compose | 1.13.0 | Apache-2.0 |
-| AndroidX Lifecycle (runtime, viewmodel-compose) | 2.11.1 | Apache-2.0 |
+| AndroidX Concurrent Futures | 1.2.0 | Apache-2.0 |
+| AndroidX Lifecycle (runtime, viewmodel-compose, viewmodel-navigation3) | 2.11.1 | Apache-2.0 |
+| AndroidX Navigation 3 (runtime, ui) | 1.3.0-alpha06 | Apache-2.0 |
 | AndroidX DataStore Preferences | 1.3.0 | Apache-2.0 |
 | Jetpack Compose (BOM, UI, Material 3, Material Icons) | 2026.12.00 / Material3 1.6.0-alpha02 | Apache-2.0 |
 | Kotlin standard library and kotlinx.coroutines | 2.5.0 / 1.11.0 | Apache-2.0 |

@@ -19,7 +19,7 @@ launcher and display-correctness work; it changes no build inputs, permissions o
 
 First run:
 
-1. Run PinnaceHost v0.1.5 on a Mac, grant Screen Recording (and Audio Recording for sound),
+1. Run PinnaceHost v0.1.6 on a Mac, grant Screen Recording (and Audio Recording for sound),
    grant Accessibility if you want the launcher to list windows and apps, and open its pairing
    window.
 2. Add the Mac's IP and port (default `5988`) in the app. IPv4 and IPv6 literals are accepted;
@@ -35,16 +35,20 @@ paths:
 
 1. checkout with recursive submodules;
 2. JDK 21, Android SDK platform `android-37.2`, build tools `36.0.0`, NDK `30.0.16248370`;
-3. Rust `1.98.1` with the two Android targets, `cargo-ndk` 4.1.2;
-4. upstream core tests (single-threaded, retried once because the upstream
-   `a_session_pings_after_two_idle_seconds` test asserts a wall-clock pong and is load-sensitive)
-   and the FFI protocol vectors;
-5. `scripts/build-native.sh release` (also checks 16 KB `LOAD` alignment);
-6. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`.
+3. Go `1.27.3` with pinned `gomobile`/`gobind` (when the WireGuard AAR cache misses);
+4. Rust `1.98.1` with the two Android targets, `cargo-ndk` `4.1.2` (when the Rust cache misses);
+5. upstream core tests, FFI protocol vectors, and FFI bindings tests (with the two documented
+   Linux CI test workarounds in `.github/workflows/ci.yml`), plus `scripts/build-native.sh release`
+   (16 KB `LOAD` alignment checked);
+6. `go test ./... -count=1` in `native/wireguard` and `scripts/build-wireguard.sh` (16 KB `LOAD`
+   alignment checked);
+7. `:app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug :app:assembleDebug`
+   and APK `zipalign -c -P 16 4` + ABI verification (`arm64-v8a` and `x86_64`).
 
 Instrumented tests need an ARM64 API 37 emulator with 16 KB pages. They are run on the development
-host and reported separately (18/18 at M7); CI does not claim them. JVM tests are 69/69. A green CI run proves the repeatable build,
-JVM tests, lint and APK packaging, not host interoperability.
+host and reported separately (see [testing.md](testing.md)); CI does not claim them. A green CI
+run proves the repeatable build, JVM unit tests, Go loopback tests, lint, and APK packaging, not
+host interoperability.
 
 ### Clean checkout
 
@@ -135,7 +139,7 @@ today).
 - **No real-host interoperability claim.** The MVP has not established an authenticated session
   with an unmodified PinnaceHost or rendered its remote desktop. That remains the gate for calling
   the client interoperable.
-- PinnaceHost v0.1.5 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
+- PinnaceHost v0.1.6 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
   encodes those. A device without an HEVC decoder receives `unsupportedCodecs` from a stock host.
   The client advertises only decoders it can use: HEVC/H.264 video and AAC-ELD audio.
 - A changed host key over a TCP-only path is still rejected by pinned TLS, but the pinned core

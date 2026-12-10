@@ -25,3 +25,7 @@ compatibility and make test results unreproducible.
   `docs/protocol-compatibility.md`.
 - If an upstream fix is required, it is proposed upstream or carried as a separate, documented
   patch; the app does not fork the protocol core.
+
+## Updates
+
+- **2026-12-11:** Bumped the `native/PinnaceHost` submodule pin from `v0.1.5` (`c8f41be784d338c547e313b4865409e49b37b8b5`) to `v0.1.6` (`2b4509259e35fcd6956c77fc695ad7811b90b22f`) and regenerated UniFFI Kotlin bindings. See [docs/protocol-compatibility.md](../protocol-compatibility.md) and [docs/protocol-usage-audit.md](../protocol-usage-audit.md).
