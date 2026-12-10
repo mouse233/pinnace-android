@@ -1,10 +1,11 @@
 # Architecture
 
-Status: M0–M7 and the embedded WireGuard extension (ADR 0005) implemented; M6 is release
-preparation and is recorded in [release.md](release.md), M7 is the launcher and
-display-correctness work. The native core, identity storage, host profiles, direct and WireGuard
-routes, admission/pairing state machine, `beginSession` → video decoder → receiver-report pipeline,
-input/audio layer, the Material 3 product UI, and the window/Dock/app launcher exist. Real-host acceptance is not yet verified: no unmodified
+Status: Client milestones M0–M11, DNS-SD discovery, identity backup/restore, Picture-in-Picture,
+the embedded WireGuard extension (ADR 0005), and the PinnaceHost v0.1.6 protocol sync are
+implemented; release preparation is recorded in [release.md](release.md). The native core,
+identity storage, host profiles, direct and WireGuard routes, admission/pairing state machine,
+`beginSession` → video decoder → receiver-report pipeline, input/audio layer, Material 3 product
+UI, and window/Dock/app launcher exist. Real-host acceptance is not yet verified: no unmodified
 PinnaceHost has been reachable from this Android build, so pairing is proven against a fake host
 that uses the upstream passkey functions, the decoder is proven against H.264 encoded on the same
 device and wrapped in the protocol's packet layout, and the launcher is proven against synthetic
@@ -97,9 +98,10 @@ Rules enforced from the start:
   calls points) as the session display (the host fits content into it, per the profile's
   `fitsContent`), the limits chosen by `streamLimits` (see "Connection settings" below) and the
   device's decoder list. `fullChroma` comes from what an offered HEVC decoder reports, and `hdr`
-  from that capability plus the profile's `hdrEnabled`, not from constants. PinnaceHost v0.1.5 only encodes HEVC and refuses a session unless AAC-ELD
-  is listed, so HEVC and AAC-ELD alone are advertised; Opus is not advertised because
-  `AudioPlayer` cannot decode it. A device without an HEVC decoder will get
+  from that capability plus the profile's `hdrEnabled`, not from constants. PinnaceHost v0.1.6 only
+  encodes HEVC and refuses a session unless AAC-ELD is listed; `AudioCodecs.available()` probes
+  `MediaCodec` for AAC-ELD and Opus and advertises only codecs this device can create, configure,
+  and start. A device without an HEVC decoder will get
   `sessionFailed(unsupportedCodecs)` from a stock host.
 - On `sessionReady` it calls `Connection.enterSession()`, reports `Streaming`, and starts the
   four-per-second receiver reports. `Quality`, `Display`, `Controller` and lock state are kept in
@@ -133,10 +135,11 @@ Rules enforced from the start:
   Characters outside Latin-1 return null and must go through the text input (`Text`), which the
   IME uses; `leaveTextInput` is sent when the IME closes. `TextInputFocus`/`TextInputMoved` place
   the text row beside the host's field and draw its caret (see M9 below).
-- `AudioPlayer` decodes AAC-ELD (the only codec PinnaceHost v0.1.5 encodes) through MediaCodec
-  with an explicit AudioSpecificConfig, and plays 48 kHz stereo on an `AudioTrack`. An empty
-  packet flushes the decoder. If the device cannot create an AAC decoder the session runs without
-  sound and `audioUnavailable` says why; audio is then not requested in `SessionOptions`.
+- `AudioPlayer` decodes AAC-ELD or Opus (48 kHz stereo, 10 ms frames) through MediaCodec
+  with an explicit AudioSpecificConfig (for AAC-ELD) or OpusHead (for Opus), and plays 48 kHz stereo
+  on an `AudioTrack`. An empty packet flushes the decoder. If the device cannot create a usable
+  decoder the session runs without sound and `audioUnavailable` says why; audio is then not
+  requested in `SessionOptions`.
 
 ## Product UI (M5)
 

@@ -1,0 +1,100 @@
+# Pinnace for Android
+
+[![CI](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml/badge.svg)](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)
+![PinnaceHost v0.1.6](https://img.shields.io/badge/PinnaceHost-v0.1.6%20(Protocol%20v1)-555)
+
+[English](README.md) | 简体中文
+
+Pinnace 的非官方 Android 客户端，与原版开发者无隶属或背书关系。
+
+面向 macOS 主机的原生 Android 远程桌面客户端，基于上游
+[PinnaceHost](https://github.com/hiouttime/PinnaceHost) 的 Rust 协议核心构建。使用 Kotlin、Jetpack
+Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 UI 框架，也不重写线缆协议。
+
+## 当前状态
+
+协议固定在 `PinnaceHost v0.1.6`（`2b45092`，Protocol v1）。上游 Rust 核心与协议向量测试、Go
+用户态 WireGuard 双端 loopback 测试、JVM 单元测试、Android Lint 以及 API 37 模拟器集成测试均已通过，**但目前尚未在真实物理 Mac 上与未修改的 PinnaceHost 完成过端到端联调**（开发测试环境中无可达 Mac）。真机配对、Mac 实时音视频播放、启动器缩略图/菜单、直播流中的画中画与网络切换恢复等均待真实主机验证。完整测试矩阵和已知限制见
+[docs/protocol-compatibility.md](docs/protocol-compatibility.md) 与 [docs/release.md](docs/release.md)。
+
+## 主要功能
+
+- **连接与发现**：IPv4/IPv6 直连（QUIC 优先并回退 TLS 1.3/TCP，默认端口 `5988`）、局域网 DNS-SD
+  发现（`_pinnace._tcp`，仅发现已打开配对窗口的主机）、逐地址 TCP 测试与已配对主机探测、网络切换重新竞速及退避重连。
+- **内嵌 WireGuard 路由**：按设备可选的用户态隧道（`wireguard-go` + gVisor），不使用
+  `VpnService`、无需 Root、不占用系统 VPN 槽位。支持 `.conf` 导入、本地二维码图片识别、手动填写及 Keystore 加密保存隧道密钥。
+- **身份与配对**：Keystore 保护的 P-256 设备身份（支持口令加密备份与恢复）、6 位配对码校验与主机公钥固定、Mac 登录密码验证，以及用于锁屏和系统认证弹窗的可选生物识别/锁屏凭据解锁。
+- **音视频**：`MediaCodec` 硬件异步解码 HEVC/H.264 直出 `SurfaceView`，按解码器能力协商 HDR 与
+  4:4:4，48 kHz 立体声 AAC-ELD/Opus 音频（按设备实际可配置解码器协商），计费网络自动限流与自定义帧率/码率、自适应/原始尺寸切换，以及原生画中画（PiP）。
+- **输入与 Mac 控制**：单指点击、带惯性滑动的触控板滚动、双指右键、双指平移/捏合缩放、实体键鼠（X11 KeySym 映射）、跟随光标的 IME 输入行、控制权提示横幅（控制 / 仅观看）以及两段式窗口关闭按钮。
+- **启动器与界面**：Material 3 Mac 窗口/Dock/应用启动器抽屉（含搜索）、菜单栏与 Touch Bar 控件、实时统计浮窗、脱敏的核心日志查看、手机/平板/折叠屏自适应布局、浅色/深色/动态取色主题与中英文界面。
+
+## 运行要求
+
+- Mac（macOS 15+）上运行 `PinnaceHost v0.1.6`，可通过 IP 直连（默认端口 `5988`）。
+- Android 12（API 31）及以上；正式 ABI 为 `arm64-v8a`（模拟器打包 `x86_64`，不支持 32 位 ABI）。
+- 通过 IP 字面地址、DNS-SD 广播或内嵌 WireGuard 路由连接，无需系统 VPN、中继服务器、NAT 穿透服务或账号。
+
+## 首次连接
+
+1. 在 Mac 上启动 `PinnaceHost v0.1.6`，授予 **屏幕录制**（音频需要 **音频录制**；启动器、菜单栏、Touch Bar 与输入控制需要 **辅助功能**），并打开配对窗口。
+2. 自行编译 Debug APK，或从 [GitHub Actions CI](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml)
+   成功记录的产物中下载 `pinnace-debug-apk`（Release 构建目前未配置签名，详见 [docs/release.md](docs/release.md)）。
+3. 在 App 中输入 Mac 的 IPv4/IPv6 地址与端口（`5988`），或使用 **查找附近主机** 选择局域网内广播 `_pinnace._tcp` 的设备。Android 17+ 直连局域网时会请求本地网络权限。
+4. 连接并输入 Mac 显示的 6 位配对码；若主机要求 Mac 登录密码则按提示输入。
+5. 如需通过 WireGuard 连接，先在 **设置 → WireGuard 隧道** 中导入 `.conf` 或二维码图片，再在设备 **编辑** 页将 **连接路由** 选为 **WireGuard** 并填写隧道内 Mac 的 IP 和端口。隧道按需启动，闲置 1 分钟后自动停止，不会接管其他应用的流量。
+
+## 常见问题
+
+- **“主机无响应”**：确认 IP、端口（`5988`）、双方处于同一网络（或处于同一隧道可达网段）且 Mac 配对窗口处于打开状态。“测试连接”只检测 TCP 端口是否可达，不验证设备身份。
+- **“另一台设备已响应”**：已保存的主机公钥不再匹配（例如重装过 PinnaceHost 或更换了 Mac）。请在设备 **编辑** 页忘记配对后重新配对。
+- **画面空白或启动器为空**：请在 macOS 系统设置中为 PinnaceHost 授予 **屏幕录制** 与 **辅助功能** 权限后重启 PinnaceHost。
+- **编解码不兼容**：`PinnaceHost v0.1.6` 要求客户端支持 HEVC 与 AAC-ELD；缺少对应解码器的设备会静音或无法开启会话。
+
+## 构建与测试
+
+环境依赖与精确固定版本见 [docs/testing.md](docs/testing.md)。
+
+```sh
+git submodule update --init --recursive
+
+scripts/build-native.sh release       # 交叉编译 arm64-v8a + x86_64 Rust 核心，校验 16 KB 对齐
+scripts/build-wireguard.sh            # 编译 wireguard-go + gVisor 库，校验 16 KB 对齐
+JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
+```
+
+Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。`core/protocol/` 中的 UniFFI Kotlin 绑定已提交至仓库，仅在更新 `native/PinnaceHost` 后需要执行 `scripts/generate-bindings.sh`。
+
+测试命令：
+
+```sh
+scripts/verify-native.sh
+(cd native/wireguard && go test ./... -count=1)
+JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug
+JAVA_HOME=/path/to/jdk21 ./gradlew :app:connectedDebugAndroidTest
+```
+
+## 不在范围内
+
+- Tailscale、Cloudflare、ICE/STUN/TURN 及中继服务。（内嵌 WireGuard 为用户态扩展路由，不使用 `VpnService`，也不会接管其他应用。）
+- 主动网段扫描。局域网发现仅监听主机打开配对窗口期间广播的 `_pinnace._tcp`。
+- 账号、遥测统计、广告或开发者服务端。
+- 手机向 Mac 回传摄像头画面（收到 `captureWanted` 时返回 `captureFailed(off)`）以及 `v0.1.6` 新增的 `Agent*` 会话线程协议。
+
+## 文档索引
+
+- [docs/architecture.md](docs/architecture.md) — 模块边界、会话流程、音视频与输入、启动器及 WireGuard 路由。
+- [docs/protocol-compatibility.md](docs/protocol-compatibility.md) — 上游版本固定、FFI 审计、工具链选型与待验证问题。
+- [docs/protocol-usage-audit.md](docs/protocol-usage-audit.md) — Pinnace Protocol v1 消息覆盖审计。
+- [docs/testing.md](docs/testing.md) — 本地环境搭建、命令、基准数据与已知测试空白。
+- [docs/release.md](docs/release.md) — APK 打包、CI 流程、安全审查、测试矩阵与已知限制。
+- [docs/adr/](docs/adr/) — 架构决策记录。
+- [docs/whitepaper.md](docs/whitepaper.md) — 原始工程白皮书。
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)。上游及第三方代码保留各自许可证，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -91,8 +91,10 @@ responses remain.
   decoder reports it, so an H.264-only or SDR-only device keeps both off.
 - `maxFps` came from `HostProfile.maxFps`, which was dead. **Closed by M9:** it is passed to
   `SessionOptions` and the session starts with the profile's limit.
-- **Opus was declared but cannot play.** **Closed by M9:** `audioCodecs` now lists only AAC-ELD,
-  the one codec `AudioPlayer` decodes.
+- **Opus was declared but cannot play.** **Closed by M9:** `audioCodecs` listed only AAC-ELD at M9.
+  *(Later updated: `AudioPlayer` and `AudioCodecs.available()` now support both AAC-ELD and Opus
+  through `MediaCodec`, advertising each codec only when the device can configure and start its
+  decoder.)*
 - `SessionRole.OBSERVE` was never used; every session asked for `CONTROL`. **Closed by M10:** a
   per-host "watch only" setting starts the session as `OBSERVE`, and the existing take-control
   path switches it to operating.
@@ -179,7 +181,8 @@ M9 closes the five MVP gaps without adding protocol surface; the counts stay 27/
   (`ACCESS_NETWORK_STATE`), debounced and ignoring the callback's first `onAvailable`, which
   describes the network the session is already on. `ConnectedHost.networkChanged()` re-confirms
   every path while the live connection keeps working.
-- **Audio codecs**: `audioCodecs` lists only AAC-ELD. `HostProfile.audioEnabled` seeds
+- **Audio codecs**: at M9, `audioCodecs` listed only AAC-ELD (later expanded to probe both
+  AAC-ELD and Opus via `AudioCodecs.available()`). `HostProfile.audioEnabled` seeds
   `SessionOptions.audio`, and `HostFeature.AUDIO` must be present for the sound item to appear.
   A session started muted creates its player when sound is turned on instead of needing a restart.
 - **Per-host limits**: the profile read during admission is carried on `ConnectedHost`

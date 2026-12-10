@@ -1,7 +1,7 @@
 # Protocol and upstream compatibility (M0)
 
-Status as of 2026-12-07. This document records what was actually inspected and verified for
-milestone M0. It is evidence, not a claim that the Android client already interoperates with a
+Status as of 2026-12-11 (updated for PinnaceHost `v0.1.6`). This document records what was actually inspected and verified for
+milestone M0 and subsequent protocol updates. It is evidence, not a claim that the Android client already interoperates with a
 host: no authenticated session has been established from this app yet.
 
 ## 1. Pinned upstream
@@ -10,7 +10,7 @@ host: no authenticated session has been established from this app yet.
 | --- | --- |
 | Repository | https://github.com/hiouttime/PinnaceHost |
 | Tag | `v0.1.6` (stable) |
-| Commit | `2b45092a3b08e36fb8e9072d8078b1b122248155` |
+| Commit | `2b4509259e35fcd6956c77fc695ad7811b90b22f` |
 | Protocol | Pinnace protocol v1 (`Protocol/v1.md`), no version negotiation |
 | License | Apache-2.0; no `NOTICE` file in the repository at this commit |
 | Vendored crates | `Core/vendor/nix` (MIT), `Core/vendor/webrtc-ice` (MIT / Apache-2.0) |
@@ -100,7 +100,7 @@ classes / enum classes as documented in the generated file. Message fields keep 
 
 ### 3a. Launcher surface used by M7
 
-The pinned FFI at v0.1.5 already exposes the whole launcher flow, so no upstream change was made:
+The pinned FFI since v0.1.5 already exposes the whole launcher flow, so no upstream change was made:
 
 | Message / API | Use |
 | --- | --- |

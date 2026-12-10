@@ -85,10 +85,11 @@ four transport tests against the real Rust core, and one Keystore storage test) 
 
 ## Known test gaps
 
-- `cargo test --workspace` fails upstream at v0.1.5 because
-  `Core/ffi/tests/bindings.rs` still imports the removed `connect` function. Use `cargo test`
-  (root package) plus `cargo test -p pinnace-ffi --test vectors`, as `scripts/verify-native.sh`
-  does. The upstream file is not patched.
+- In `v0.1.6`, `Core/ffi/tests/bindings.rs` builds and runs (unlike `v0.1.5`). On Linux CI runners,
+  `a_session_pings_after_two_idle_seconds` (timer-phase race under load) and
+  `ice_selects_a_loopback_pair_and_quic_runs_over_it` (multi-NIC `docker0`/`eth0` `PathKind`
+  label) require special handling as documented in `.github/workflows/ci.yml`. The upstream
+  submodule is not patched.
 - The instrumented smoke test proves the Rust library loads and the codec matches selected
   protocol vectors. It does not prove host interoperability.
 - `WireGuardNativeTest` (instrumented) proves the gomobile library loads on the device ABI, the Go
