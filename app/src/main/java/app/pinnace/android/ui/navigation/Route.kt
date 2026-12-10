@@ -24,8 +24,21 @@ sealed interface Route : NavKey {
     @Serializable
     data class WireGuardEdit(val tunnelId: String? = null) : Route
 
+    /** Choosing between nearby discovery and the manual form. */
     @Serializable
-    data class EditHost(val profileId: String? = null) : Route
+    data object AddDevice : Route
+
+    /**
+     * The host editor. [profileId] edits an existing profile; otherwise the draft fields prefill a
+     * new one, which is how a discovered host arrives here with its name and address filled in.
+     */
+    @Serializable
+    data class EditHost(
+        val profileId: String? = null,
+        val draftName: String? = null,
+        val draftHost: String? = null,
+        val draftPort: Int? = null,
+    ) : Route
 
     @Serializable
     data class Connect(val profileId: String) : Route

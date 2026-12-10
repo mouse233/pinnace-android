@@ -26,9 +26,15 @@ class AppUiSmokeTest {
     fun deviceListOpensAddAndSettings() {
         compose.onNodeWithText("Devices").assertIsDisplayed()
 
+        // The FAB opens the unified Add device page, which scans and keeps the manual form one
+        // tap away.
         compose.onNodeWithContentDescription("Add device").performClick()
+        compose.onNodeWithText("Nearby devices").assertIsDisplayed()
+        compose.onNodeWithText("Add manually").performClick()
         compose.onNodeWithText("Pairing").performScrollTo().assertIsDisplayed()
 
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Nearby devices").assertIsDisplayed()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Devices").assertIsDisplayed()
 
