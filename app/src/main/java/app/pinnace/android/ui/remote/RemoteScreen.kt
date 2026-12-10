@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,6 +122,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -307,6 +311,8 @@ fun RemoteScreen(
     val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
     var statsVisible by remember { mutableStateOf(false) }
+    // Bumped after a path refresh and on the 1 s stats tick so non-state connection getters stay current.
+    var statsRefresh by remember { mutableIntStateOf(0) }
     var soundOn by remember { mutableStateOf(audioSupported) }
     // Where the fitted picture sits, for the text row (root) and the PiP transition (window).
     var videoBounds by remember { mutableStateOf(Rect.Zero) }
@@ -542,6 +548,7 @@ fun RemoteScreen(
             val now = session.framesRendered
             framesPerSecond = now - last
             last = now
+            statsRefresh++
         }
     }
 
@@ -1278,12 +1285,16 @@ fun RemoteScreen(
                 bitrateCap = maxBitrate,
                 encodedSize = encodedSize,
                 connected = link,
+                refreshTick = statsRefresh,
                 hostName = hostName,
                 framesPerSecond = framesPerSecond,
                 bottomReserved = barSurfaceHeight + 16.dp,
                 onRefreshPaths = {
                     session.link.value.refreshPaths()
-                    scope.launch { session.link.value.settlePaths() }
+                    scope.launch {
+                        session.link.value.settlePaths()
+                        statsRefresh++
+                    }
                 },
                 onDismiss = { statsVisible = false },
             )
@@ -2283,6 +2294,7 @@ private fun StatsOverlay(
     bitrateCap: Long,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
+    refreshTick: Int,
     hostName: String,
     framesPerSecond: Long,
     bottomReserved: Dp,
@@ -2295,27 +2307,38 @@ private fun StatsOverlay(
             .safeDrawingPadding(),
     ) {
         val density = LocalDensity.current
-        val marginPx = with(density) { STATS_MARGIN.toPx() }.roundToInt()
+        val marginPx = with(density) { STATS_MARGIN.toPx() }
         val bottomPx = with(density) { bottomReserved.toPx() }.roundToInt()
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
         val cardWidth = minOf(STATS_CARD_WIDTH, (maxWidth - STATS_MARGIN * 2).coerceAtLeast(160.dp))
         var cardSize by remember { mutableStateOf(IntSize.Zero) }
-        var offset by remember { mutableStateOf(IntOffset.Zero) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
         var placed by remember { mutableStateOf(false) }
 
-        fun clamp(candidate: IntOffset, size: IntSize): IntOffset {
-            val maxX = (widthPx - size.width).coerceAtLeast(0)
-            val maxY = (heightPx - size.height - bottomPx).coerceAtLeast(0)
-            return IntOffset(
-                candidate.x.coerceIn(0, maxX),
-                candidate.y.coerceIn(0, maxY),
+        fun clamp(
+            candidate: Offset,
+            size: IntSize,
+            maxWidthPx: Int = widthPx,
+            maxHeightPx: Int = heightPx,
+            reservedBottomPx: Int = bottomPx,
+        ): Offset {
+            val maxX = (maxWidthPx - size.width).coerceAtLeast(0).toFloat()
+            val maxY = (maxHeightPx - size.height - reservedBottomPx).coerceAtLeast(0).toFloat()
+            return Offset(
+                candidate.x.coerceIn(0f, maxX),
+                candidate.y.coerceIn(0f, maxY),
             )
         }
 
         // Top-left, with a margin on both sides; the clamp still keeps it off the bar.
-        fun restingOffset(size: IntSize): IntOffset =
-            clamp(IntOffset(marginPx, marginPx), size)
+        fun restingOffset(size: IntSize): Offset =
+            clamp(Offset(marginPx, marginPx), size)
+
+        val currentWidthPx by rememberUpdatedState(widthPx)
+        val currentHeightPx by rememberUpdatedState(heightPx)
+        val currentBottomPx by rememberUpdatedState(bottomPx)
+        val currentCardSize by rememberUpdatedState(cardSize)
 
         // The bar's measured height and the window can change under an open card; keep it in
         // bounds instead of leaving it half under the bar.
@@ -2325,7 +2348,7 @@ private fun StatsOverlay(
 
         Surface(
             modifier = Modifier
-                .offset { offset }
+                .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
                 .width(cardWidth)
                 // Hidden until the first measure, so the card never flashes at the top-left
                 // before it is placed in its resting corner.
@@ -2340,15 +2363,15 @@ private fun StatsOverlay(
                         restingOffset(measured)
                     }
                 }
-                .pointerInput(widthPx, heightPx, bottomPx, cardSize) {
+                .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         offset = clamp(
-                            offset + IntOffset(
-                                dragAmount.x.roundToInt(),
-                                dragAmount.y.roundToInt(),
-                            ),
-                            cardSize,
+                            candidate = offset + dragAmount,
+                            size = currentCardSize,
+                            maxWidthPx = currentWidthPx,
+                            maxHeightPx = currentHeightPx,
+                            reservedBottomPx = currentBottomPx,
                         )
                     }
                 },
@@ -2364,6 +2387,7 @@ private fun StatsOverlay(
                 bitrateCap = bitrateCap,
                 encodedSize = encodedSize,
                 connected = connected,
+                refreshTick = refreshTick,
                 hostName = hostName,
                 framesPerSecond = framesPerSecond,
                 onRefreshPaths = onRefreshPaths,
@@ -2381,27 +2405,23 @@ private fun StatsContent(
     bitrateCap: Long,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
+    refreshTick: Int,
     hostName: String,
     framesPerSecond: Long,
     onRefreshPaths: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val size = encodedSize ?: quality?.size ?: state?.display
-    val rtt = connected.rttMs
-    val tunnel = connected.route as? ConnectionRoute.WireGuard
+    val rtt = remember(refreshTick, liveBitrate, framesPerSecond, connected) { connected.rttMs }
+    val pathKind = remember(refreshTick, liveBitrate, framesPerSecond, connected) { connected.pathKind }
+    val carrier = remember(refreshTick, liveBitrate, framesPerSecond, connected) { connected.carrier }
     val codec = state?.videoCodec?.let {
         when (it) {
             VideoCodec.HEVC -> "HEVC"
             VideoCodec.H264 -> "H.264"
         }
     }
-    val path = buildString {
-        // A WireGuard session's path group sees 127.0.0.1; name the real tunnel instead.
-        if (tunnel != null) append("WireGuard · ${tunnel.tunnelName} · ")
-        append(pathLabel(connected.pathKind))
-        append(" · ")
-        append(carrierLabel(connected.carrier))
-    }
+    val path = statsPathLabel(connected.route, pathKind, carrier)
     val fraction = if (bitrateCap > 0) {
         (liveBitrate.toFloat() / bitrateCap).coerceIn(0f, 1f)
     } else {
@@ -2422,6 +2442,7 @@ private fun StatsContent(
                 description = stringResource(R.string.stats_refresh_paths),
                 onClick = onRefreshPaths,
             )
+            Spacer(Modifier.width(4.dp))
             StatsIconButton(
                 icon = Icons.Default.Close,
                 description = stringResource(R.string.hide_stats),
@@ -2429,24 +2450,31 @@ private fun StatsContent(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             StatsTile(
                 label = stringResource(R.string.stats_rtt),
                 value = if (rtt == 0u) stringResource(R.string.not_available) else "$rtt ms",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
             )
             StatsTile(
                 label = stringResource(R.string.stats_bitrate),
                 value = if (liveBitrate > 0) formatBitrate(liveBitrate) else "0 Mbps",
                 progress = fraction,
                 caption = bitrateCap.takeIf { it > 0 }?.let { "/ ${formatBitrate(it)}" },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             StatsPill(stringResource(R.string.stats_fps, framesPerSecond))
             codec?.let { StatsPill(it) }
@@ -2473,7 +2501,7 @@ private fun StatsTile(
 ) {
     Column(
         modifier = modifier
-            .height(STATS_TILE_HEIGHT)
+            .heightIn(min = STATS_TILE_HEIGHT)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2516,6 +2544,7 @@ private fun StatsTile(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -2533,6 +2562,7 @@ private fun StatsPill(text: String) {
             text = text,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }
@@ -2544,7 +2574,7 @@ private fun StatsIconButton(icon: ImageVector, description: String, onClick: () 
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -2577,6 +2607,22 @@ internal fun pathLabel(path: PathKind): String = when (path) {
 private fun carrierLabel(carrier: Carrier): String = when (carrier) {
     Carrier.STREAM -> "TCP"
     Carrier.QUIC -> "QUIC"
+}
+
+internal fun statsPathLabel(
+    route: ConnectionRoute,
+    pathKind: PathKind,
+    carrier: Carrier,
+): String = buildString {
+    // A WireGuard session's path group sees 127.0.0.1; name the real tunnel instead.
+    val tunnel = route as? ConnectionRoute.WireGuard
+    if (tunnel != null) {
+        append("WireGuard · ${tunnel.tunnelName}")
+    } else {
+        append(pathLabel(pathKind))
+    }
+    append(" · ")
+    append(carrierLabel(carrier))
 }
 
 /** What the session copy calls the host: a Mac, a PC, or a computer. */
