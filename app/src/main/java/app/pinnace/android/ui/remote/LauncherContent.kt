@@ -274,8 +274,6 @@ internal fun LauncherContent(
     cardHeight: Dp,
     query: String,
     onQueryChange: (String) -> Unit,
-    // The device-name row is gone, but a viewer still may not launch anything on the Mac.
-    isController: Boolean = true,
     snapshot: LauncherSnapshot?,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
@@ -293,6 +291,8 @@ internal fun LauncherContent(
     moreExpanded: Boolean,
     moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    // The device-name row is gone, but a viewer still may not launch anything on the Mac.
+    isController: Boolean = true,
     iconLookup: BlobLookup<String> = remember(icons) { BlobLookup { icons[it] } },
     thumbnailLookup: BlobLookup<Long> = remember(thumbnails) { BlobLookup { thumbnails[it] } },
 ) {

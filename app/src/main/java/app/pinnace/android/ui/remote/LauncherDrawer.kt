@@ -95,7 +95,6 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LauncherDrawer(
     open: Boolean,
-    isController: Boolean = true,
     snapshot: LauncherSnapshot?,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
@@ -112,6 +111,7 @@ internal fun LauncherDrawer(
     onMore: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    isController: Boolean = true,
     launcherEnabled: Boolean = true,
     onOpen: () -> Unit = {},
     barHeight: Dp = BAR_REST_HEIGHT,
