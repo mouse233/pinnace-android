@@ -1,0 +1,43 @@
+name: Dependency graph
+
+# Dependabot cannot read Gradle builds by itself, so GitHub's dependency graph
+# would miss the Maven/Google artifacts without this submission. The snapshot
+# feeds Dependabot alerts and the dependency review on pull requests.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-graph-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  submit:
+    name: Submit Gradle dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # AGP configures the project eagerly; the hosted runner does not ship the
+      # compileSdk platform this project pins (android-37.2).
+      - name: Install SDK platform and build tools
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Submit dependency snapshots
+        uses: gradle/actions/dependency-submission@v4

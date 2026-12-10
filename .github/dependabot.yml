@@ -1,0 +1,49 @@
+version: 2
+
+updates:
+  # Android/Compose stack. Dependabot reads gradle/libs.versions.toml.
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      androidx:
+        patterns:
+          - "androidx.*"
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+      kotlinx:
+        patterns:
+          - "org.jetbrains.kotlinx*"
+    ignore:
+      # The toolchain is pinned to a verified compatibility matrix; see
+      # docs/adr/0002-toolchain.md. Security updates are not affected by ignore.
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlin*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "gradle"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # GitHub Actions used by the workflows.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Userspace WireGuard (Go). gomobile/gobind are also pinned in .github/workflows/ci.yml.
+  - package-ecosystem: gomod
+    directory: "/native/wireguard"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "golang.org/x/mobile"
