@@ -77,11 +77,10 @@ internal class BlobImageCache(
     private val decoders = Semaphore(permits = 4)
 
     /**
-     * A synchronous lookup for composition. A hit draws in the same frame instead of showing the
-     * letter placeholder for a frame and recomposing when the decode arrives, which is what
-     * scrolling back through already-seen icons otherwise pays for every time.
+     * Returns an already-decoded bitmap synchronously, or null if it is not cached yet. A hit draws
+     * in the same frame instead of showing the placeholder for a frame and recomposing later.
      */
-    fun cached(blob: ByteArray?, targetPx: Int): ImageBitmap? =
+    fun getCached(blob: ByteArray?, targetPx: Int): ImageBitmap? =
         if (blob == null) null else cache.get(BlobImageKey(blob, targetPx))
 
     suspend fun load(blob: ByteArray?, targetPx: Int): ImageBitmap? {

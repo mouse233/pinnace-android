@@ -273,11 +273,15 @@ fun RemoteScreen(
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
     // the same frame as the sheet instead of chasing it with a second animation.
     var launcherFraction by remember { mutableFloatStateOf(0f) }
-    var launcherTop by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    val launcherTop = remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
-    val icons by session.icons.collectAsState()
-    val thumbnails by session.thumbnails.collectAsState()
+    val iconBlobs = remember(session) { KeyedBlobs<String>() }
+    val thumbnailBlobs = remember(session) { KeyedBlobs<Long>() }
+    LaunchedEffect(session) {
+        launch { session.icons.collect { iconBlobs.updateFrom(it) } }
+        launch { session.thumbnails.collect { thumbnailBlobs.updateFrom(it) } }
+    }
     val launching by session.launching.collectAsState()
     // A launch owns the whole transition: no touch, key or bar action belongs to the Mac until
     // the reveal has finished and `launching` clears.
@@ -652,7 +656,6 @@ fun RemoteScreen(
             val frontAppPath = target?.appPath ?: activeWindow?.appPath?.takeIf { activeIsFront }
                 ?: launcher?.windows?.firstOrNull { it.appName == frontApp }?.appPath
                 ?: launcher?.apps?.firstOrNull { it.name == frontApp }?.path
-            val frontIcon = frontAppPath?.let { icons[it] }
             // One menu content, two anchors. The child invokes it beside its own More button, so
             // the official DropdownMenu scales and fades out of that button.
             val moreMenu: @Composable (Boolean) -> Unit = { expanded ->
@@ -686,7 +689,7 @@ fun RemoteScreen(
                 RemoteBottomBarContent(
                     appName = frontApp,
                     windowTitle = frontWindow,
-                    icon = frontIcon,
+                    icon = frontAppPath?.let(iconBlobs::get),
                     controlsEnabled = !launchInProgress,
                     menuEnabled = menuSupported && !launchInProgress,
                     onMenu = {
@@ -1048,13 +1051,13 @@ fun RemoteScreen(
                     if (!inPip && lockedUser == null) launching?.let { launch ->
                         WindowLaunchTransition(
                             launch = launch,
-                            icon = launch.appPath?.let(icons::get),
+                            icon = launch.appPath?.let(iconBlobs::get),
                             surfaceView = videoView,
                             pictureScale = backdrop.scale,
                             canCapture = { session.holdsLaunchPicture(launch.id) },
                             onFinished = session::finishLaunchAnimation,
                             modifier = Modifier.matchParentSize(),
-                            drawerTopInRoot = launcherTop,
+                            drawerTopInRoot = launcherTop.floatValue,
                         )
                     }
                 }
@@ -1092,8 +1095,10 @@ fun RemoteScreen(
                     hostName = hostName,
                     isController = isController,
                     snapshot = launcher,
-                    icons = icons,
-                    thumbnails = thumbnails,
+                    icons = emptyMap(),
+                    thumbnails = emptyMap(),
+                    iconLookup = iconBlobs,
+                    thumbnailLookup = thumbnailBlobs,
                     problem = launcherProblem,
                     isBusy = launching != null,
                     dockMenu = dockMenu,
@@ -1122,7 +1127,7 @@ fun RemoteScreen(
                     moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
                     moreMenu = moreMenu,
                     onProgressChange = { launcherFraction = it },
-                    onTopChange = { launcherTop = it },
+                    onTopChange = { launcherTop.floatValue = it },
                     bar = barContent,
                 )
             }
