@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -12,6 +14,29 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val splitAbiEnabled = providers.gradleProperty("splitAbi").orNull?.toBoolean() == true
+val baseVersionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 2
+val resolvedVersionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropertiesFile.isFile) {
+        keystorePropertiesFile.inputStream().use(::load)
+    }
+}
+val releaseStorePath = System.getenv("PINNACE_KEYSTORE_PATH")
+    ?: keystoreProps.getProperty("storeFile")
+val releaseStorePassword = System.getenv("PINNACE_KEYSTORE_PASSWORD")
+    ?: keystoreProps.getProperty("storePassword")
+val releaseKeyAlias = System.getenv("PINNACE_KEY_ALIAS")
+    ?: keystoreProps.getProperty("keyAlias")
+val releaseKeyPassword = System.getenv("PINNACE_KEY_PASSWORD")
+    ?: keystoreProps.getProperty("keyPassword")
+val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "app.pinnace.android"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -21,12 +46,34 @@ android {
         applicationId = "io.github.mouse233.pinnace"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "0.1.0-m7"
+        versionCode = baseVersionCode
+        versionName = resolvedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            // arm64-v8a is the shipping target; x86_64 exists for the emulator. No 32-bit ABIs.
-            abiFilters += listOf("arm64-v8a", "x86_64")
+        if (!splitAbiEnabled) {
+            ndk {
+                // arm64-v8a is the shipping target; x86_64 exists for the emulator. No 32-bit ABIs.
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = splitAbiEnabled
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -38,7 +85,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Release signing is intentionally unset until a keystore is configured locally.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -52,6 +101,17 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // JNA's AAR ships 32-bit and MIPS dispatch libraries; exclude them so universal APKs
+            // under splits.abi only package arm64-v8a and x86_64.
+            excludes += setOf(
+                "lib/armeabi/**",
+                "lib/armeabi-v7a/**",
+                "lib/mips/**",
+                "lib/mips64/**",
+                "lib/x86/**",
+            )
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -86,9 +146,24 @@ val syncLegalAssets = tasks.register<SyncLegalAssets>("syncLegalAssets") {
     outputDir.set(layout.buildDirectory.dir("generated/legalAssets"))
 }
 
+val abiCodeOffsets = mapOf(
+    null to 0,          // universal
+    "arm64-v8a" to 1,
+    "x86_64" to 2,
+)
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(syncLegalAssets) { it.outputDir }
+        if (splitAbiEnabled) {
+            variant.outputs.forEach { output ->
+                val abi = output.filters.find {
+                    it.filterType == FilterConfiguration.FilterType.ABI
+                }?.identifier
+                val offset = abiCodeOffsets[abi] ?: 0
+                output.versionCode.set(baseVersionCode * 10 + offset)
+            }
+        }
     }
 }
 

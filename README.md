@@ -99,6 +99,8 @@ git submodule update --init --recursive
 scripts/build-native.sh release       # arm64-v8a + x86_64 Rust core, 16 KB aligned
 scripts/build-wireguard.sh            # wireguard-go + gVisor library, 16 KB aligned
 JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
+# Or build R8-minified split release APKs (arm64-v8a, x86_64, universal):
+JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleRelease -PsplitAbi=true
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. UniFFI Kotlin bindings in

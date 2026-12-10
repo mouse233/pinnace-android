@@ -12,11 +12,16 @@ launcher and display-correctness work; it changes no build inputs, permissions o
   emulator. There is no 32-bit ABI.
 - It is debuggable and signed with the local debug key, as every debug build is. It is not a store
   release.
-- `assembleRelease` builds an **unsigned** release APK with R8 code minification and resource
-  shrinking enabled (`isMinifyEnabled = true`, `isShrinkResources = true`). Release signing is
-  deliberately unset: no keystore or password belongs in this repository. Configure signing through
-  a local, untracked `keystore.properties` before distributing a release build.
-- CI uploads the debug APK and the test/lint reports for every push and pull request.
+- `assembleRelease` builds an **unsigned** release APK by default with R8 code minification and
+  resource shrinking enabled (`isMinifyEnabled = true`, `isShrinkResources = true`). Passing
+  `-PsplitAbi=true` emits three separate APKs (`arm64-v8a`, `x86_64`, and `universal`) with
+  per-ABI `versionCode` offsets (`base*10 + 0/1/2`). Release signing is kept out of the repository
+  and is read from an untracked local `keystore.properties` (`storeFile`, `storePassword`,
+  `keyAlias`, `keyPassword`) or CI `PINNACE_KEYSTORE_*` environment variables.
+- CI (`.github/workflows/ci.yml`) uploads the debug APK and test/lint reports for every push and
+  pull request; `.github/workflows/release.yml` builds the split release APKs (`arm64-v8a`,
+  `x86_64`, `universal`) plus `SHA256SUMS.txt` on `v*` tags (signed when `ANDROID_KEYSTORE_*`
+  GitHub Secrets are configured).
 
 First run:
 
