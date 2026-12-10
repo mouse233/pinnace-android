@@ -5,6 +5,7 @@ import app.pinnace.core.ffi.ControlRequest
 import app.pinnace.core.ffi.ControlResponse
 import app.pinnace.core.ffi.Identity
 import app.pinnace.core.ffi.InputEvent
+import app.pinnace.core.ffi.UnlockTarget
 import app.pinnace.core.ffi.decodeInput
 import app.pinnace.core.ffi.decodeRequest
 import app.pinnace.core.ffi.decodeResponse
@@ -39,6 +40,18 @@ class NativeCoreSmokeTest {
         val bytes = encodeRequest(ControlRequest.TakeControl)
         assertArrayEquals(byteArrayOf(0xA1.toByte(), 0x07, 0xA0.toByte()), bytes)
         assertTrue(decodeRequest(bytes) is ControlRequest.TakeControl)
+
+        val leaveBytes = encodeRequest(ControlRequest.Leave)
+        assertArrayEquals(byteArrayOf(0xA1.toByte(), 0x18, 0x2C, 0xA0.toByte()), leaveBytes)
+        assertTrue(decodeRequest(leaveBytes) is ControlRequest.Leave)
+
+        val unlockPrompt = ControlRequest.Unlock("hunter2", UnlockTarget.PROMPT)
+        assertEquals(unlockPrompt, decodeRequest(encodeRequest(unlockPrompt)))
+
+        val authPrompt = ControlResponse.AuthPrompt("Allow Safari?")
+        assertEquals(authPrompt, decodeResponse(encodeResponse(authPrompt)))
+        val authPromptCleared = ControlResponse.AuthPrompt(null)
+        assertEquals(authPromptCleared, decodeResponse(encodeResponse(authPromptCleared)))
 
         val focus = ControlResponse.TextInputFocus(null)
         assertEquals(focus, decodeResponse(encodeResponse(focus)))

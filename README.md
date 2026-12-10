@@ -59,7 +59,7 @@ icons, thumbnails and launch results are equally unverified.
 
 Verified on 2026-12-07 (M10/M11 unit tests on 2026-12-08):
 
-- Upstream pinned to `v0.1.5` (`c8f41be...`), protocol v1, Apache-2.0.
+- Upstream pinned to `v0.1.6` (`2b45092...`), protocol v1, Apache-2.0.
 - `pinnace-ffi` cross-compiled for `arm64-v8a` and `x86_64` with NDK r30; every `.so` is 16 KB
   aligned.
 - Host tests: `cargo test` (97 tests) and the FFI protocol vectors (8 tests) pass.
@@ -136,7 +136,7 @@ attaches it to the workflow run. Release builds are unsigned; see
 
 ## First connection and troubleshooting
 
-1. Run PinnaceHost v0.1.5 on the Mac, grant Screen Recording (and Audio Recording for sound), and
+1. Run PinnaceHost v0.1.6 on the Mac, grant Screen Recording (and Audio Recording for sound), and
    open its pairing window.
 2. Add the Mac's IPv4/IPv6 address and port (default `5988`) in the app, or use the search action
    to pick up a host advertising `_pinnace._tcp` with its pairing window open.

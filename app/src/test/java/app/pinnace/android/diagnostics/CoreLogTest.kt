@@ -52,4 +52,17 @@ class CoreLogTest {
         assertEquals("line 5", snapshot.first().message)
         assertEquals("line 204", snapshot.last().message)
     }
+
+    @Test
+    fun dropsPeriodicRuntimeHeartbeatsButKeepsStallWarnings() {
+        CoreLog.add("INFO", "pinnace_ffi", "the core: 3 tasks alive, 0 queued")
+        CoreLog.add("WARN", "pinnace_ffi", "the core ran a task 300 ms late; 3 tasks alive, 1 queued")
+        CoreLog.add("WARN", "pinnace_ffi", "can't resolve host.local: failed")
+
+        val snapshot = CoreLog.snapshot()
+        assertEquals(2, snapshot.size)
+        assertEquals("WARN", snapshot[0].level)
+        assertTrue(snapshot[0].message.startsWith("the core ran a task"))
+        assertEquals("WARN", snapshot[1].level)
+    }
 }

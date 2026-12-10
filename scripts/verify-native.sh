@@ -18,10 +18,8 @@ cargo test
 echo "== upstream codec vectors =="
 cargo test -p pinnace-ffi --test vectors
 
-echo "== known upstream issue =="
-echo "Core/ffi/tests/bindings.rs is stale at v0.1.5: it imports the removed \`connect\`"
-echo "function, so \`cargo test --workspace\` fails. This is upstream's file; it is not patched."
-echo "See docs/protocol-compatibility.md."
+echo "== upstream FFI bindings =="
+cargo test -p pinnace-ffi --test bindings
 
 echo "== Android release build and alignment =="
 "$ROOT/scripts/build-native.sh" release

@@ -16,7 +16,7 @@ internal data class VideoSupport(
 }
 
 /**
- * What this device can decode in hardware or software. PinnaceHost v0.1.5 only encodes HEVC, so a
+ * What this device can decode in hardware or software. PinnaceHost v0.1.6 only encodes HEVC, so a
  * device without any HEVC decoder cannot start a session with it even though the protocol also names
  * H.264.
  */

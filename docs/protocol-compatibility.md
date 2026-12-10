@@ -9,8 +9,8 @@ host: no authenticated session has been established from this app yet.
 | Item | Value |
 | --- | --- |
 | Repository | https://github.com/hiouttime/PinnaceHost |
-| Tag | `v0.1.5` (stable, published 2026-12-06) |
-| Commit | `c8f41be784d338c547e313b4865409e49b37b8b5` |
+| Tag | `v0.1.6` (stable) |
+| Commit | `2b45092a3b08e36fb8e9072d8078b1b122248155` |
 | Protocol | Pinnace protocol v1 (`Protocol/v1.md`), no version negotiation |
 | License | Apache-2.0; no `NOTICE` file in the repository at this commit |
 | Vendored crates | `Core/vendor/nix` (MIT), `Core/vendor/webrtc-ice` (MIT / Apache-2.0) |
@@ -36,9 +36,12 @@ What the client app owns:
 - `beginSession` options (display size, codecs, bitrate, audio) and media lifecycle.
 - Media packet handling: video header parsing, NAL-unit validation, keyframe recovery,
   `report` frames; audio packets; blob/preview handling.
-- Preview, bitrate, unlock and close-control messages (M8): `FetchPreview`/`Blob.Preview`,
-  `SetMaxBitrate`, `Unlock`/`ScreenLocked`/`ScreenUnlocked`/`UnlockFailed`, and `CloseButton`
-  driving the two-step close control. See section 3b.
+- Preview, bitrate, unlock, auth prompt, deliberate leave and close-control messages (M8 / v0.1.6):
+  `FetchPreview`/`Blob.Preview`, `SetMaxBitrate`,
+  `Unlock(password, target)`/`ScreenLocked`/`ScreenUnlocked`/`UnlockFailed`,
+  `AuthPrompt` (Touch ID, Safari AutoFill and Passwords lock prompts answered with `UnlockTarget.PROMPT`),
+  `Leave` (deliberate exit without holding the stage for 60 s), and `CloseButton` driving the
+  two-step close control. See section 3b.
 - Display preference, role and codec capability flags (M10): `SetFitsContent` /
   `SessionOptions.fitsContent`, `SessionRole.OBSERVE`, `fullChroma`/`hdr` from the decoder's
   reported capabilities, and the `HostFeature.TEXT_INPUT` gate. See section 3c.
@@ -55,7 +58,7 @@ What the client deliberately does not use in the MVP: `Listener`, `IceAgent`, `T
 `Tailnet` code is compiled unconditionally into the shared library because upstream exposes no
 Cargo feature gate; the MVP never starts or configures it and does not request VPN permissions.
 
-## 3. FFI audit (pinnace-ffi v0.1.5)
+## 3. FFI audit (pinnace-ffi v0.1.6)
 
 ### Client path
 
@@ -122,7 +125,8 @@ invent content when the host sends none. All of this is **Not tested** against a
 | --- | --- |
 | `ControlRequest.FetchPreview` / `Blob.Preview(jpeg)` | Sent in `admitted` just before `beginSession`. The JPEG is decoded for the starting overlay and the device cards, and kept only in memory by `PreviewCache`; an empty capture never replaces a picture and nothing is written to disk. |
 | `ControlRequest.SetMaxBitrate(bitrate)` | Session-only. More → Stream quality and the per-host maximum bitrate both offer 3/5/10/20/50/100 Mbit/s and clamp to 0.5–100 Mbit/s; the value also seeds `SessionOptions.maxBitrate`. In automatic performance mode a metered network re-sends 5 Mbit/s when the network changes. |
-| `HostInfo.locked`, `HostFeature.UNLOCK`, `ControlRequest.Unlock(password)`, `ControlResponse.ScreenLocked` / `ScreenUnlocked` / `UnlockFailed` | A locked Mac covers the session with an unlock overlay. A Mac login password saved at admission with explicit opt-in (AES-GCM under a non-exportable Android Keystore key) is released only after the platform `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; otherwise the person types it. A saved password the host rejects is deleted instead of being offered again. |
+| `HostInfo.locked`, `HostFeature.UNLOCK`, `ControlRequest.Unlock(password, target)`, `ControlResponse.ScreenLocked` / `ScreenUnlocked` / `UnlockFailed` / `AuthPrompt` | A locked Mac covers the session with an unlock overlay (`UnlockTarget.SCREEN`), and Mac authentication prompts (Touch ID / password dialogs, Safari AutoFill, Passwords lock page) open an authorization dialog (`UnlockTarget.PROMPT`). A Mac login password saved at admission with explicit opt-in (AES-GCM under a non-exportable Android Keystore key) is released only after the platform `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; otherwise the person types it. A saved password rejected as `WRONG_PASSWORD` is deleted instead of being offered again; `PROMPT_GONE` dismisses the prompt without touching the saved credential. |
+| `ControlRequest.Leave` | Sent before closing on a deliberate disconnect so a previously locked Mac restores windows and re-locks immediately instead of holding the stage for 60 s. |
 | `ControlResponse.CloseButton(rect)` / `ControlRequest.CloseWindow(id?)` | The host sends the active window's normalized traffic-light cluster only to the controlling session. The client blocks that area, and tapping it opens a 56 dp client-drawn close button; a second tap sends `CloseWindow` (nil id = the active window on the display), a tap elsewhere or a 4 s timeout dismisses it. The cluster itself is never sent as pointer input; the host already keeps every window button clear of pointer moves and clicks. |
 
 The biometric step is an app-level gate, not a Keystore auth-bound cipher: on current Android
@@ -189,15 +193,11 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
 
 ## 6. Upstream defects and deviations
 
-1. **Stale FFI test.** `Core/ffi/tests/bindings.rs` at v0.1.5 imports `pinnace_ffi::connect`,
-   which no longer exists (the API moved to `PathGroup`). Consequently `cargo test --workspace`
-   fails to compile that target. `cargo test` at `Core/` passes because it tests only the root
-   package; `cargo test -p pinnace-ffi --test vectors` passes (8 tests). The upstream file is not
-   modified; this is recorded for an upstream issue/patch.
-2. **No feature gating for Tailnet/ICE.** `pinnace-core` compiles the Tailnet, STUN, TURN and
+1. **No feature gating for Tailnet/ICE.** `pinnace-core` compiles the Tailnet, STUN, TURN and
    WebRTC-ICE modules into the Android library unconditionally. The MVP does not call them and
    requests no VPN permission. Residual binary size and dependency surface are documented.
-3. **NDK documentation drift.** The whitepaper lists NDK r30; it exists and is now pinned. AGP
+   (Note: the stale `Core/ffi/tests/bindings.rs` test from v0.1.5 was fixed upstream in v0.1.6.)
+2. **NDK documentation drift.** The whitepaper lists NDK r30; it exists and is now pinned. AGP
    9.4.1's default NDK is 28.2.13676358, which is irrelevant because Gradle does not drive the
    Rust build.
 

@@ -1245,7 +1245,7 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_pinnace_ffi_checksum_func_set_log_sink() and 0xFFFF) != 35667) {
+    if ((lib.uniffi_pinnace_ffi_checksum_func_set_log_sink() and 0xFFFF) != 54672) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_pinnace_ffi_checksum_func_tailnet_generate_machine_key() and 0xFFFF) != 29141) {
@@ -5554,6 +5554,913 @@ public object FfiConverterTypeActivePath: FfiConverterRustBuffer<ActivePath> {
 
 
 /**
+ * One choice of a `choice` field.
+ */
+data class AgentChoice (
+    var `label`: kotlin.String
+    , 
+    /**
+     * What the answer carries when this choice is picked.
+     */
+    var `value`: kotlin.String
+    , 
+    var `detail`: kotlin.String? = null 
+    , 
+    /**
+     * A preview of the choice, shown while it is picked: the provider's own text, such as a code snippet.
+     */
+    var `preview`: kotlin.String? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentChoice: FfiConverterRustBuffer<AgentChoice> {
+    override fun read(buf: ByteBuffer): AgentChoice {
+        return AgentChoice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentChoice) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`) +
+            FfiConverterOptionalString.allocationSize(value.`preview`)
+    )
+
+    override fun write(value: AgentChoice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+            FfiConverterOptionalString.write(value.`preview`, buf)
+    }
+}
+
+
+
+/**
+ * The thread's goal, shown only; the phone doesn't set one.
+ */
+data class AgentGoal (
+    var `objective`: kotlin.String
+    , 
+    /**
+     * The provider's word for the goal's state, shown as it is.
+     */
+    var `status`: kotlin.String
+    , 
+    var `tokensUsed`: kotlin.Long
+    , 
+    var `tokenBudget`: kotlin.Long? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentGoal: FfiConverterRustBuffer<AgentGoal> {
+    override fun read(buf: ByteBuffer): AgentGoal {
+        return AgentGoal(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentGoal) = (
+            FfiConverterString.allocationSize(value.`objective`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterLong.allocationSize(value.`tokensUsed`) +
+            FfiConverterOptionalLong.allocationSize(value.`tokenBudget`)
+    )
+
+    override fun write(value: AgentGoal, buf: ByteBuffer) {
+            FfiConverterString.write(value.`objective`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterLong.write(value.`tokensUsed`, buf)
+            FfiConverterOptionalLong.write(value.`tokenBudget`, buf)
+    }
+}
+
+
+
+/**
+ * One entry of a thread: a message, a command, an edit, a tool call, a plan, a notice. A later item with the same `id`
+ * replaces the earlier one in place.
+ */
+data class AgentItem (
+    /**
+     * The provider's own identifier for the entry.
+     */
+    var `id`: kotlin.String
+    , 
+    var `kind`: ItemKind
+    , 
+    var `state`: ItemState
+    , 
+    /**
+     * The main text: a command, a tool's name, the words of a message, a plan, or a notice.
+     */
+    var `text`: kotlin.String
+    , 
+    var `detail`: kotlin.String? = null 
+    , 
+    /**
+     * Command output, a diff, or a tool's result, which can be long; the host cuts it at 64 KiB.
+     */
+    var `output`: kotlin.String? = null 
+    , 
+    /**
+     * The files an edit changes, by name.
+     */
+    var `files`: List<kotlin.String>
+    , 
+    /**
+     * Image paths, to fetch with `fetchItemImage`.
+     */
+    var `images`: List<kotlin.String>
+    , 
+    var `exitCode`: kotlin.Int? = null 
+    , 
+    /**
+     * The steps of a `todo` item.
+     */
+    var `todos`: List<AgentTodo>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentItem: FfiConverterRustBuffer<AgentItem> {
+    override fun read(buf: ByteBuffer): AgentItem {
+        return AgentItem(
+            FfiConverterString.read(buf),
+            FfiConverterTypeItemKind.read(buf),
+            FfiConverterTypeItemState.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterSequenceTypeAgentTodo.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeItemKind.allocationSize(value.`kind`) +
+            FfiConverterTypeItemState.allocationSize(value.`state`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`) +
+            FfiConverterOptionalString.allocationSize(value.`output`) +
+            FfiConverterSequenceString.allocationSize(value.`files`) +
+            FfiConverterSequenceString.allocationSize(value.`images`) +
+            FfiConverterOptionalInt.allocationSize(value.`exitCode`) +
+            FfiConverterSequenceTypeAgentTodo.allocationSize(value.`todos`)
+    )
+
+    override fun write(value: AgentItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeItemKind.write(value.`kind`, buf)
+            FfiConverterTypeItemState.write(value.`state`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+            FfiConverterOptionalString.write(value.`output`, buf)
+            FfiConverterSequenceString.write(value.`files`, buf)
+            FfiConverterSequenceString.write(value.`images`, buf)
+            FfiConverterOptionalInt.write(value.`exitCode`, buf)
+            FfiConverterSequenceTypeAgentTodo.write(value.`todos`, buf)
+    }
+}
+
+
+
+/**
+ * A model a provider offers, with the reasoning efforts and service tiers it supports.
+ */
+data class AgentModel (
+    /**
+     * The value `settings.model` takes.
+     */
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `detail`: kotlin.String? = null 
+    , 
+    var `isDefault`: kotlin.Boolean
+    , 
+    /**
+     * The reasoning efforts the model supports; empty hides the effort choice.
+     */
+    var `efforts`: List<kotlin.String>
+    , 
+    var `defaultEffort`: kotlin.String? = null 
+    , 
+    /**
+     * The service tiers the model supports; empty hides the speed choice.
+     */
+    var `tiers`: List<AgentTier>
+    , 
+    var `defaultTier`: kotlin.String? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentModel: FfiConverterRustBuffer<AgentModel> {
+    override fun read(buf: ByteBuffer): AgentModel {
+        return AgentModel(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeAgentTier.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentModel) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`) +
+            FfiConverterBoolean.allocationSize(value.`isDefault`) +
+            FfiConverterSequenceString.allocationSize(value.`efforts`) +
+            FfiConverterOptionalString.allocationSize(value.`defaultEffort`) +
+            FfiConverterSequenceTypeAgentTier.allocationSize(value.`tiers`) +
+            FfiConverterOptionalString.allocationSize(value.`defaultTier`)
+    )
+
+    override fun write(value: AgentModel, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+            FfiConverterBoolean.write(value.`isDefault`, buf)
+            FfiConverterSequenceString.write(value.`efforts`, buf)
+            FfiConverterOptionalString.write(value.`defaultEffort`, buf)
+            FfiConverterSequenceTypeAgentTier.write(value.`tiers`, buf)
+            FfiConverterOptionalString.write(value.`defaultTier`, buf)
+    }
+}
+
+
+
+/**
+ * One field of a question or a form. Choice, text, number and bool share it; the fields that don't apply stay empty.
+ */
+data class AgentQuestion (
+    var `kind`: FieldKind
+    , 
+    var `header`: kotlin.String
+    , 
+    var `text`: kotlin.String
+    , 
+    /**
+     * The choices of a `choice` field.
+     */
+    var `options`: List<AgentChoice>
+    , 
+    /**
+     * A `choice` the person may pick several of.
+     */
+    var `multiple`: kotlin.Boolean
+    , 
+    /**
+     * A `choice` that also takes a typed answer, given as one more answer.
+     */
+    var `other`: kotlin.Boolean
+    , 
+    /**
+     * A `text` field whose input is hidden.
+     */
+    var `secret`: kotlin.Boolean
+    , 
+    /**
+     * The person must answer before submitting.
+     */
+    var `required`: kotlin.Boolean
+    , 
+    /**
+     * The value the field starts with: `"true"` or `"false"` for a bool.
+     */
+    var `preset`: kotlin.String? = null 
+    , 
+    /**
+     * A `number` field's range.
+     */
+    var `min`: kotlin.Double? = null 
+    , 
+    var `max`: kotlin.Double? = null 
+    , 
+    /**
+     * Other limits the phone shows and checks before submitting, such as a length or a format.
+     */
+    var `detail`: kotlin.String? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentQuestion: FfiConverterRustBuffer<AgentQuestion> {
+    override fun read(buf: ByteBuffer): AgentQuestion {
+        return AgentQuestion(
+            FfiConverterTypeFieldKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeAgentChoice.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentQuestion) = (
+            FfiConverterTypeFieldKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`header`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterSequenceTypeAgentChoice.allocationSize(value.`options`) +
+            FfiConverterBoolean.allocationSize(value.`multiple`) +
+            FfiConverterBoolean.allocationSize(value.`other`) +
+            FfiConverterBoolean.allocationSize(value.`secret`) +
+            FfiConverterBoolean.allocationSize(value.`required`) +
+            FfiConverterOptionalString.allocationSize(value.`preset`) +
+            FfiConverterOptionalDouble.allocationSize(value.`min`) +
+            FfiConverterOptionalDouble.allocationSize(value.`max`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: AgentQuestion, buf: ByteBuffer) {
+            FfiConverterTypeFieldKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`header`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterSequenceTypeAgentChoice.write(value.`options`, buf)
+            FfiConverterBoolean.write(value.`multiple`, buf)
+            FfiConverterBoolean.write(value.`other`, buf)
+            FfiConverterBoolean.write(value.`secret`, buf)
+            FfiConverterBoolean.write(value.`required`, buf)
+            FfiConverterOptionalString.write(value.`preset`, buf)
+            FfiConverterOptionalDouble.write(value.`min`, buf)
+            FfiConverterOptionalDouble.write(value.`max`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+    }
+}
+
+
+
+/**
+ * Something the phone must answer before the thread goes on: an approval, a question, a form or a link.
+ */
+data class AgentRequest (
+    /**
+     * Made by the host, unique; the phone sends it back to answer and nothing else identifies the request.
+     */
+    var `id`: kotlin.String
+    , 
+    var `kind`: RequestKind
+    , 
+    var `itemId`: kotlin.String? = null 
+    , 
+    /**
+     * One line: the command, the file's purpose, the tool's name, the plan's title, a form's heading, or a link's text.
+     */
+    var `text`: kotlin.String
+    , 
+    var `detail`: kotlin.String? = null 
+    , 
+    /**
+     * The files, the paths and hosts it reaches, or a link's address.
+     */
+    var `targets`: List<kotlin.String>
+    , 
+    /**
+     * The rule an `allowAlways` saves, shown to the person before they choose it.
+     */
+    var `rule`: kotlin.String? = null 
+    , 
+    /**
+     * The buttons, never empty. Their labels follow from the kind and the decision.
+     */
+    var `decisions`: List<Decision>
+    , 
+    /**
+     * The fields of a question or a form, in order.
+     */
+    var `questions`: List<AgentQuestion>
+    , 
+    /**
+     * Unix epoch milliseconds when the provider resolves the request on its own; the request goes away then.
+     */
+    var `deadline`: kotlin.Long? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentRequest: FfiConverterRustBuffer<AgentRequest> {
+    override fun read(buf: ByteBuffer): AgentRequest {
+        return AgentRequest(
+            FfiConverterString.read(buf),
+            FfiConverterTypeRequestKind.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeDecision.read(buf),
+            FfiConverterSequenceTypeAgentQuestion.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentRequest) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeRequestKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`itemId`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`) +
+            FfiConverterSequenceString.allocationSize(value.`targets`) +
+            FfiConverterOptionalString.allocationSize(value.`rule`) +
+            FfiConverterSequenceTypeDecision.allocationSize(value.`decisions`) +
+            FfiConverterSequenceTypeAgentQuestion.allocationSize(value.`questions`) +
+            FfiConverterOptionalLong.allocationSize(value.`deadline`)
+    )
+
+    override fun write(value: AgentRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeRequestKind.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`itemId`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+            FfiConverterSequenceString.write(value.`targets`, buf)
+            FfiConverterOptionalString.write(value.`rule`, buf)
+            FfiConverterSequenceTypeDecision.write(value.`decisions`, buf)
+            FfiConverterSequenceTypeAgentQuestion.write(value.`questions`, buf)
+            FfiConverterOptionalLong.write(value.`deadline`, buf)
+    }
+}
+
+
+
+/**
+ * What a code review covers.
+ */
+data class AgentReviewTarget (
+    var `kind`: ReviewKind
+    , 
+    /**
+     * A branch name, a commit's sha, or the custom instructions; nil for `uncommitted`.
+     */
+    var `text`: kotlin.String? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentReviewTarget: FfiConverterRustBuffer<AgentReviewTarget> {
+    override fun read(buf: ByteBuffer): AgentReviewTarget {
+        return AgentReviewTarget(
+            FfiConverterTypeReviewKind.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentReviewTarget) = (
+            FfiConverterTypeReviewKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: AgentReviewTarget, buf: ByteBuffer) {
+            FfiConverterTypeReviewKind.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`text`, buf)
+    }
+}
+
+
+
+/**
+ * How a thread runs: the thread's current settings in `AgentThread`, and the client's choice in `sendPrompt`.
+ */
+data class AgentSettings (
+    /**
+     * The model's id, as `AgentModel.id` gives it.
+     */
+    var `model`: kotlin.String? = null 
+    , 
+    /**
+     * The reasoning effort, one of the model's `efforts`; nil when the model has none.
+     */
+    var `effort`: kotlin.String? = null 
+    , 
+    /**
+     * The service tier's id, one of the model's `tiers`; nil for the standard tier.
+     */
+    var `tier`: kotlin.String? = null 
+    , 
+    /**
+     * The approval policy. Only Codex threads have one.
+     */
+    var `approval`: Approval? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentSettings: FfiConverterRustBuffer<AgentSettings> {
+    override fun read(buf: ByteBuffer): AgentSettings {
+        return AgentSettings(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeApproval.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentSettings) = (
+            FfiConverterOptionalString.allocationSize(value.`model`) +
+            FfiConverterOptionalString.allocationSize(value.`effort`) +
+            FfiConverterOptionalString.allocationSize(value.`tier`) +
+            FfiConverterOptionalTypeApproval.allocationSize(value.`approval`)
+    )
+
+    override fun write(value: AgentSettings, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`model`, buf)
+            FfiConverterOptionalString.write(value.`effort`, buf)
+            FfiConverterOptionalString.write(value.`tier`, buf)
+            FfiConverterOptionalTypeApproval.write(value.`approval`, buf)
+    }
+}
+
+
+
+/**
+ * What a thread is doing now, and what it waits for.
+ */
+data class AgentStatus (
+    var `state`: ThreadState
+    , 
+    /**
+     * The item in progress, without its output. A running thread with no current item is thinking or between steps.
+     */
+    var `current`: AgentItem? = null 
+    , 
+    /**
+     * The error when the thread `failed`; the provider's reason when it waits on something without requests.
+     */
+    var `text`: kotlin.String? = null 
+    , 
+    /**
+     * What the phone answers. Only while the thread is `waiting`.
+     */
+    var `requests`: List<AgentRequest>
+    , 
+    var `usage`: AgentUsage? = null 
+    , 
+    var `goal`: AgentGoal? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentStatus: FfiConverterRustBuffer<AgentStatus> {
+    override fun read(buf: ByteBuffer): AgentStatus {
+        return AgentStatus(
+            FfiConverterTypeThreadState.read(buf),
+            FfiConverterOptionalTypeAgentItem.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeAgentRequest.read(buf),
+            FfiConverterOptionalTypeAgentUsage.read(buf),
+            FfiConverterOptionalTypeAgentGoal.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentStatus) = (
+            FfiConverterTypeThreadState.allocationSize(value.`state`) +
+            FfiConverterOptionalTypeAgentItem.allocationSize(value.`current`) +
+            FfiConverterOptionalString.allocationSize(value.`text`) +
+            FfiConverterSequenceTypeAgentRequest.allocationSize(value.`requests`) +
+            FfiConverterOptionalTypeAgentUsage.allocationSize(value.`usage`) +
+            FfiConverterOptionalTypeAgentGoal.allocationSize(value.`goal`)
+    )
+
+    override fun write(value: AgentStatus, buf: ByteBuffer) {
+            FfiConverterTypeThreadState.write(value.`state`, buf)
+            FfiConverterOptionalTypeAgentItem.write(value.`current`, buf)
+            FfiConverterOptionalString.write(value.`text`, buf)
+            FfiConverterSequenceTypeAgentRequest.write(value.`requests`, buf)
+            FfiConverterOptionalTypeAgentUsage.write(value.`usage`, buf)
+            FfiConverterOptionalTypeAgentGoal.write(value.`goal`, buf)
+    }
+}
+
+
+
+/**
+ * A thread of an agent provider, as the client lists and shows it (`Host/Protocol/v1.md`, section 5.3).
+ */
+data class AgentThread (
+    /**
+     * The provider, such as `"codex"` or `"claude"`.
+     */
+    var `provider`: kotlin.String
+    , 
+    /**
+     * The provider's own thread identifier.
+     */
+    var `id`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `cwd`: kotlin.String? = null 
+    , 
+    /**
+     * Unix epoch seconds of the most recent update.
+     */
+    var `updatedAt`: kotlin.Long
+    , 
+    /**
+     * Bundle path of the desktop app that shows the thread, keyed like `LauncherApp.path` so its icon applies directly.
+     */
+    var `appPath`: kotlin.String? = null 
+    , 
+    /**
+     * The phone can't send input to the thread: a terminal or the TUI has it, or the provider is read-only for now.
+     */
+    var `readOnly`: kotlin.Boolean
+    , 
+    var `settings`: AgentSettings
+    , 
+    var `status`: AgentStatus
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentThread: FfiConverterRustBuffer<AgentThread> {
+    override fun read(buf: ByteBuffer): AgentThread {
+        return AgentThread(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeAgentSettings.read(buf),
+            FfiConverterTypeAgentStatus.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentThread) = (
+            FfiConverterString.allocationSize(value.`provider`) +
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`cwd`) +
+            FfiConverterLong.allocationSize(value.`updatedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`appPath`) +
+            FfiConverterBoolean.allocationSize(value.`readOnly`) +
+            FfiConverterTypeAgentSettings.allocationSize(value.`settings`) +
+            FfiConverterTypeAgentStatus.allocationSize(value.`status`)
+    )
+
+    override fun write(value: AgentThread, buf: ByteBuffer) {
+            FfiConverterString.write(value.`provider`, buf)
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`cwd`, buf)
+            FfiConverterLong.write(value.`updatedAt`, buf)
+            FfiConverterOptionalString.write(value.`appPath`, buf)
+            FfiConverterBoolean.write(value.`readOnly`, buf)
+            FfiConverterTypeAgentSettings.write(value.`settings`, buf)
+            FfiConverterTypeAgentStatus.write(value.`status`, buf)
+    }
+}
+
+
+
+/**
+ * A service tier, such as a faster one.
+ */
+data class AgentTier (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `detail`: kotlin.String? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentTier: FfiConverterRustBuffer<AgentTier> {
+    override fun read(buf: ByteBuffer): AgentTier {
+        return AgentTier(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentTier) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: AgentTier, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+    }
+}
+
+
+
+/**
+ * One step of a plan.
+ */
+data class AgentTodo (
+    var `text`: kotlin.String
+    , 
+    /**
+     * `pending`, `running` or `done`.
+     */
+    var `state`: ItemState
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentTodo: FfiConverterRustBuffer<AgentTodo> {
+    override fun read(buf: ByteBuffer): AgentTodo {
+        return AgentTodo(
+            FfiConverterString.read(buf),
+            FfiConverterTypeItemState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentTodo) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterTypeItemState.allocationSize(value.`state`)
+    )
+
+    override fun write(value: AgentTodo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterTypeItemState.write(value.`state`, buf)
+    }
+}
+
+
+
+/**
+ * The context window in use: the last turn's tokens, against the model's window when it is known.
+ */
+data class AgentUsage (
+    var `used`: kotlin.Long
+    , 
+    var `window`: kotlin.Long? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentUsage: FfiConverterRustBuffer<AgentUsage> {
+    override fun read(buf: ByteBuffer): AgentUsage {
+        return AgentUsage(
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentUsage) = (
+            FfiConverterLong.allocationSize(value.`used`) +
+            FfiConverterOptionalLong.allocationSize(value.`window`)
+    )
+
+    override fun write(value: AgentUsage, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`used`, buf)
+            FfiConverterOptionalLong.write(value.`window`, buf)
+    }
+}
+
+
+
+/**
  * What `ControlResponse.captureWanted` asks of the client's camera: the size its apps see, which the host fits the
  * pictures into whatever their shape.
  */
@@ -5819,9 +6726,9 @@ data class HostInfo (
     var `locked`: MacUser?
     , 
     /**
-     * Installed structured surface providers on this host (such as `["codex"]`), or nil when none is installed.
+     * Installed agent providers on this host (such as `["codex"]`), or nil when none is installed.
      */
-    var `surfaceProviders`: List<kotlin.String>? = null 
+    var `agentProviders`: List<kotlin.String>? = null 
     
 ){
     
@@ -5853,7 +6760,7 @@ public object FfiConverterTypeHostInfo: FfiConverterRustBuffer<HostInfo> {
             FfiConverterSequenceTypeHostFeature.allocationSize(value.`features`) +
             FfiConverterOptionalString.allocationSize(value.`controller`) +
             FfiConverterOptionalTypeMacUser.allocationSize(value.`locked`) +
-            FfiConverterOptionalSequenceString.allocationSize(value.`surfaceProviders`)
+            FfiConverterOptionalSequenceString.allocationSize(value.`agentProviders`)
     )
 
     override fun write(value: HostInfo, buf: ByteBuffer) {
@@ -5862,7 +6769,7 @@ public object FfiConverterTypeHostInfo: FfiConverterRustBuffer<HostInfo> {
             FfiConverterSequenceTypeHostFeature.write(value.`features`, buf)
             FfiConverterOptionalString.write(value.`controller`, buf)
             FfiConverterOptionalTypeMacUser.write(value.`locked`, buf)
-            FfiConverterOptionalSequenceString.write(value.`surfaceProviders`, buf)
+            FfiConverterOptionalSequenceString.write(value.`agentProviders`, buf)
     }
 }
 
@@ -6606,125 +7513,6 @@ public object FfiConverterTypeStreamQuality: FfiConverterRustBuffer<StreamQualit
 
 
 
-/**
- * One structured turn item inside a thread. A later block with the same `id` replaces the earlier one in place.
- */
-data class SurfaceBlock (
-    var `id`: kotlin.String
-    , 
-    var `body`: SurfaceBlockBody
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSurfaceBlock: FfiConverterRustBuffer<SurfaceBlock> {
-    override fun read(buf: ByteBuffer): SurfaceBlock {
-        return SurfaceBlock(
-            FfiConverterString.read(buf),
-            FfiConverterTypeSurfaceBlockBody.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: SurfaceBlock) = (
-            FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterTypeSurfaceBlockBody.allocationSize(value.`body`)
-    )
-
-    override fun write(value: SurfaceBlock, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterTypeSurfaceBlockBody.write(value.`body`, buf)
-    }
-}
-
-
-
-/**
- * Summary of one structured thread (an AI agent conversation or a block-capable terminal tab).
- */
-data class SurfaceThread (
-    /**
-     * Plugin identifier, such as `"codex"`, `"claude"`, `"warp"`, or `"terminal"`.
-     */
-    var `provider`: kotlin.String
-    , 
-    /**
-     * Provider-scoped thread identifier.
-     */
-    var `id`: kotlin.String
-    , 
-    var `title`: kotlin.String
-    , 
-    var `cwd`: kotlin.String? = null 
-    , 
-    /**
-     * Unix epoch seconds of the most recent update.
-     */
-    var `updatedAt`: kotlin.Long
-    , 
-    var `status`: SurfaceStatus
-    , 
-    /**
-     * Bundle path of the owning desktop app, keyed like `LauncherApp.path` so `appIcon` blobs apply directly.
-     */
-    var `appPath`: kotlin.String? = null 
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSurfaceThread: FfiConverterRustBuffer<SurfaceThread> {
-    override fun read(buf: ByteBuffer): SurfaceThread {
-        return SurfaceThread(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterLong.read(buf),
-            FfiConverterTypeSurfaceStatus.read(buf),
-            FfiConverterOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: SurfaceThread) = (
-            FfiConverterString.allocationSize(value.`provider`) +
-            FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterOptionalString.allocationSize(value.`cwd`) +
-            FfiConverterLong.allocationSize(value.`updatedAt`) +
-            FfiConverterTypeSurfaceStatus.allocationSize(value.`status`) +
-            FfiConverterOptionalString.allocationSize(value.`appPath`)
-    )
-
-    override fun write(value: SurfaceThread, buf: ByteBuffer) {
-            FfiConverterString.write(value.`provider`, buf)
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`title`, buf)
-            FfiConverterOptionalString.write(value.`cwd`, buf)
-            FfiConverterLong.write(value.`updatedAt`, buf)
-            FfiConverterTypeSurfaceStatus.write(value.`status`, buf)
-            FfiConverterOptionalString.write(value.`appPath`, buf)
-    }
-}
-
-
-
 data class TailnetPeer (
     var `ip`: kotlin.String
     , 
@@ -7120,6 +7908,44 @@ public object FfiConverterTypeWireRect: FfiConverterRustBuffer<WireRect> {
 
 
 
+/**
+ * When the provider asks before it runs a command or changes a file.
+ */
+
+enum class Approval {
+    
+    UNTRUSTED,
+    ON_REQUEST,
+    NEVER;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeApproval: FfiConverterRustBuffer<Approval> {
+    override fun read(buf: ByteBuffer) = try {
+        Approval.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Approval) = 4UL
+
+    override fun write(value: Approval, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 enum class AudioCodec {
     
@@ -7164,15 +7990,24 @@ enum class AuthenticationFailure {
      */
     DENIED,
     /**
-     * The host isn't taking pairings or passwords for now, after too many wrong ones, the last of which may be the one
-     * just given, or the window's codes ran out (`Pairing.CodeSchedule.maxFailures`); the window is closed then.
+     * The window's codes ran out (`Pairing.CodeSchedule.maxFailures`), and it closed: someone has to open it again at
+     * the Mac.
      */
-    TOO_MANY_ATTEMPTS,
+    CODES_USED_UP,
     /**
      * The host doesn't know the client and its pairing window is closed: someone has to open it at the Mac first. Sent
      * instead of `pairingRequired`, before anything else; nothing was shown at the Mac and no password checked.
      */
-    PAIRING_CLOSED;
+    PAIRING_CLOSED,
+    /**
+     * Too many wrong login passwords in a row, the last of which may be the one just given: the host checks none
+     * until it is relaunched. Also the answer to `requestCode` then, as the password after the code wouldn't be checked.
+     */
+    PASSWORD_LOCKED,
+    /**
+     * Another device's password was still being checked: nothing was checked, and the client may try again soon.
+     */
+    PASSWORD_BUSY;
 
     
 
@@ -7259,6 +8094,20 @@ sealed class Blob {
         companion object
     }
     
+    /**
+     * An image of an agent thread's item, as the file holds it (PNG or JPEG), keyed by the path `fetchItemImage` asked
+     * for.
+     */
+    data class AgentImage(
+        val `path`: kotlin.String, 
+        val `data`: kotlin.ByteArray) : Blob()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -7287,6 +8136,10 @@ public object FfiConverterTypeBlob : FfiConverterRustBuffer<Blob>{
                 FfiConverterByteArray.read(buf),
                 )
             4 -> Blob.TouchBarPreview(
+                FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            5 -> Blob.AgentImage(
                 FfiConverterString.read(buf),
                 FfiConverterByteArray.read(buf),
                 )
@@ -7326,6 +8179,14 @@ public object FfiConverterTypeBlob : FfiConverterRustBuffer<Blob>{
                 + FfiConverterByteArray.allocationSize(value.`jpeg`)
             )
         }
+        is Blob.AgentImage -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`path`)
+                + FfiConverterByteArray.allocationSize(value.`data`)
+            )
+        }
     }
 
     override fun write(value: Blob, buf: ByteBuffer) {
@@ -7351,6 +8212,12 @@ public object FfiConverterTypeBlob : FfiConverterRustBuffer<Blob>{
                 buf.putInt(4)
                 FfiConverterString.write(value.`title`, buf)
                 FfiConverterByteArray.write(value.`jpeg`, buf)
+                Unit
+            }
+            is Blob.AgentImage -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`path`, buf)
+                FfiConverterByteArray.write(value.`data`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -7800,11 +8667,13 @@ sealed class ControlRequest {
     }
     
     /**
-     * Unlocks the host's screen with its login password, typed into the lock screen once the host checked it. Answered
-     * with `screenUnlocked`, or `unlockFailed`.
+     * Types the Mac's login password into the lock screen or into the Mac's authentication prompt (the one that offers
+     * the password in place of Touch ID), once the host has checked it. Answered with `screenUnlocked` for the screen,
+     * with the prompt going away (`authPrompt` without text) for the prompt, or with `unlockFailed`.
      */
     data class Unlock(
-        val `password`: kotlin.String) : ControlRequest()
+        val `password`: kotlin.String, 
+        val `target`: app.pinnace.core.ffi.UnlockTarget) : ControlRequest()
         
     {
         
@@ -7879,9 +8748,9 @@ sealed class ControlRequest {
     }
     
     /**
-     * Lists recent structured threads across plugins, or for `provider` alone, answered with `surfaceThreads`.
+     * Lists the threads of `provider`, or of every provider when it is nil, answered with `threads`.
      */
-    data class FetchSurfaceThreads(
+    data class FetchThreads(
         val `provider`: kotlin.String?) : ControlRequest()
         
     {
@@ -7891,24 +8760,9 @@ sealed class ControlRequest {
     }
     
     /**
-     * Streams structured blocks and status changes of thread `id` from byte offset `cursor`, answered with
-     * `surfaceUpdate`.
+     * Starts pushing thread `id` as `threadUpdate`s; the first has `reset` and every item of the thread.
      */
-    data class WatchSurfaceThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `cursor`: kotlin.ULong) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Stops streaming updates for thread `id`.
-     */
-    data class UnwatchSurfaceThread(
+    data class WatchThread(
         val `provider`: kotlin.String, 
         val `id`: kotlin.String) : ControlRequest()
         
@@ -7919,19 +8773,196 @@ sealed class ControlRequest {
     }
     
     /**
-     * Performs a discrete action on thread `id` (or creates a thread when `id` is nil); only the operating session's
-     * is heard.
+     * Stops pushing thread `id`.
      */
-    data class PerformSurfaceAction(
+    data class UnwatchThread(
         val `provider`: kotlin.String, 
-        val `id`: kotlin.String?, 
-        val `action`: app.pinnace.core.ffi.SurfaceAction) : ControlRequest()
+        val `id`: kotlin.String) : ControlRequest()
         
     {
         
 
         companion object
     }
+    
+    /**
+     * Creates a thread in `cwd` with no message, answered with `threadStarted`. The client sends its first prompt with
+     * `sendPrompt` once the thread exists, so a draft that is never sent leaves no thread behind.
+     */
+    data class StartThread(
+        val `provider`: kotlin.String, 
+        val `cwd`: kotlin.String?) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Sends one prompt to thread `id`, with the settings the client chose. They stay for the thread from this turn on.
+     * While a turn runs, the text is steered into it and the settings wait for the next turn.
+     */
+    data class SendPrompt(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `text`: kotlin.String, 
+        val `images`: List<kotlin.ByteArray>, 
+        val `settings`: app.pinnace.core.ffi.AgentSettings) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Answers the request `request` of thread `id` with `decision`. `text` is the reason for a denial, which goes to the
+     * model as a steer. `answers` has one list per question, in the order the request gave them.
+     */
+    data class AnswerRequest(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `request`: kotlin.String, 
+        val `decision`: app.pinnace.core.ffi.Decision, 
+        val `text`: kotlin.String?, 
+        val `answers`: List<List<kotlin.String>>) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Interrupts the turn that runs in thread `id`.
+     */
+    data class InterruptThread(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Renames thread `id`.
+     */
+    data class RenameThread(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `title`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Lists the models of `provider`, with their reasoning efforts and service tiers, answered with `models`.
+     */
+    data class FetchModels(
+        val `provider`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Forks thread `id` into a new one, answered with `threadStarted`.
+     */
+    data class ForkThread(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Reverts thread `id` to before the user item `before_item`, answered with `threadUpdate` and `reset`.
+     */
+    data class RevertThread(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `beforeItem`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Compacts the context of thread `id`; its progress arrives as a compaction item.
+     */
+    data class CompactThread(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Starts a code review of thread `id`, answered with `threadStarted`.
+     */
+    data class StartReview(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `target`: app.pinnace.core.ffi.AgentReviewTarget) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Asks for the image at `path` of an item of thread `id`, answered with an `agentImage` blob. Only paths that appear
+     * in the thread's items are read.
+     */
+    data class FetchItemImage(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `path`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Writes `text` to the command item `item` of thread `id` that waits for input.
+     */
+    data class SendTerminalInput(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String, 
+        val `item`: kotlin.String, 
+        val `text`: kotlin.String) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Ends the session on purpose, as leaving it in the app does: the host locks the Mac at once. A dropped connection
+     * leaves the Mac unlocked for a while, in case the client comes back. Heard from `admitted` on.
+     */
+    object Leave : ControlRequest()
+    
     
 
     
@@ -8013,6 +9044,7 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 )
             24 -> ControlRequest.Unlock(
                 FfiConverterString.read(buf),
+                FfiConverterTypeUnlockTarget.read(buf),
                 )
             25 -> ControlRequest.SetAudio(
                 FfiConverterBoolean.read(buf),
@@ -8032,23 +9064,78 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 FfiConverterSequenceTypeInteger.read(buf),
                 FfiConverterDouble.read(buf),
                 )
-            30 -> ControlRequest.FetchSurfaceThreads(
+            30 -> ControlRequest.FetchThreads(
                 FfiConverterOptionalString.read(buf),
                 )
-            31 -> ControlRequest.WatchSurfaceThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterULong.read(buf),
-                )
-            32 -> ControlRequest.UnwatchSurfaceThread(
+            31 -> ControlRequest.WatchThread(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            33 -> ControlRequest.PerformSurfaceAction(
+            32 -> ControlRequest.UnwatchThread(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            33 -> ControlRequest.StartThread(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
-                FfiConverterTypeSurfaceAction.read(buf),
                 )
+            34 -> ControlRequest.SendPrompt(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterSequenceByteArray.read(buf),
+                FfiConverterTypeAgentSettings.read(buf),
+                )
+            35 -> ControlRequest.AnswerRequest(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterTypeDecision.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceSequenceString.read(buf),
+                )
+            36 -> ControlRequest.InterruptThread(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            37 -> ControlRequest.RenameThread(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            38 -> ControlRequest.FetchModels(
+                FfiConverterString.read(buf),
+                )
+            39 -> ControlRequest.ForkThread(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            40 -> ControlRequest.RevertThread(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            41 -> ControlRequest.CompactThread(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            42 -> ControlRequest.StartReview(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterTypeAgentReviewTarget.read(buf),
+                )
+            43 -> ControlRequest.FetchItemImage(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            44 -> ControlRequest.SendTerminalInput(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            45 -> ControlRequest.Leave
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -8220,6 +9307,7 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`password`)
+                + FfiConverterTypeUnlockTarget.allocationSize(value.`target`)
             )
         }
         is ControlRequest.SetAudio -> {
@@ -8260,23 +9348,14 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 + FfiConverterDouble.allocationSize(value.`value`)
             )
         }
-        is ControlRequest.FetchSurfaceThreads -> {
+        is ControlRequest.FetchThreads -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
                 + FfiConverterOptionalString.allocationSize(value.`provider`)
             )
         }
-        is ControlRequest.WatchSurfaceThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterULong.allocationSize(value.`cursor`)
-            )
-        }
-        is ControlRequest.UnwatchSurfaceThread -> {
+        is ControlRequest.WatchThread -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
@@ -8284,13 +9363,126 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 + FfiConverterString.allocationSize(value.`id`)
             )
         }
-        is ControlRequest.PerformSurfaceAction -> {
+        is ControlRequest.UnwatchThread -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterOptionalString.allocationSize(value.`id`)
-                + FfiConverterTypeSurfaceAction.allocationSize(value.`action`)
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+        }
+        is ControlRequest.StartThread -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterOptionalString.allocationSize(value.`cwd`)
+            )
+        }
+        is ControlRequest.SendPrompt -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterSequenceByteArray.allocationSize(value.`images`)
+                + FfiConverterTypeAgentSettings.allocationSize(value.`settings`)
+            )
+        }
+        is ControlRequest.AnswerRequest -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`request`)
+                + FfiConverterTypeDecision.allocationSize(value.`decision`)
+                + FfiConverterOptionalString.allocationSize(value.`text`)
+                + FfiConverterSequenceSequenceString.allocationSize(value.`answers`)
+            )
+        }
+        is ControlRequest.InterruptThread -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+        }
+        is ControlRequest.RenameThread -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`title`)
+            )
+        }
+        is ControlRequest.FetchModels -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+            )
+        }
+        is ControlRequest.ForkThread -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+        }
+        is ControlRequest.RevertThread -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`beforeItem`)
+            )
+        }
+        is ControlRequest.CompactThread -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+        }
+        is ControlRequest.StartReview -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterTypeAgentReviewTarget.allocationSize(value.`target`)
+            )
+        }
+        is ControlRequest.FetchItemImage -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`path`)
+            )
+        }
+        is ControlRequest.SendTerminalInput -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`item`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is ControlRequest.Leave -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
             )
         }
     }
@@ -8415,6 +9607,7 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             is ControlRequest.Unlock -> {
                 buf.putInt(24)
                 FfiConverterString.write(value.`password`, buf)
+                FfiConverterTypeUnlockTarget.write(value.`target`, buf)
                 Unit
             }
             is ControlRequest.SetAudio -> {
@@ -8445,29 +9638,109 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 FfiConverterDouble.write(value.`value`, buf)
                 Unit
             }
-            is ControlRequest.FetchSurfaceThreads -> {
+            is ControlRequest.FetchThreads -> {
                 buf.putInt(30)
                 FfiConverterOptionalString.write(value.`provider`, buf)
                 Unit
             }
-            is ControlRequest.WatchSurfaceThread -> {
+            is ControlRequest.WatchThread -> {
                 buf.putInt(31)
                 FfiConverterString.write(value.`provider`, buf)
                 FfiConverterString.write(value.`id`, buf)
-                FfiConverterULong.write(value.`cursor`, buf)
                 Unit
             }
-            is ControlRequest.UnwatchSurfaceThread -> {
+            is ControlRequest.UnwatchThread -> {
                 buf.putInt(32)
                 FfiConverterString.write(value.`provider`, buf)
                 FfiConverterString.write(value.`id`, buf)
                 Unit
             }
-            is ControlRequest.PerformSurfaceAction -> {
+            is ControlRequest.StartThread -> {
                 buf.putInt(33)
                 FfiConverterString.write(value.`provider`, buf)
-                FfiConverterOptionalString.write(value.`id`, buf)
-                FfiConverterTypeSurfaceAction.write(value.`action`, buf)
+                FfiConverterOptionalString.write(value.`cwd`, buf)
+                Unit
+            }
+            is ControlRequest.SendPrompt -> {
+                buf.putInt(34)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterSequenceByteArray.write(value.`images`, buf)
+                FfiConverterTypeAgentSettings.write(value.`settings`, buf)
+                Unit
+            }
+            is ControlRequest.AnswerRequest -> {
+                buf.putInt(35)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`request`, buf)
+                FfiConverterTypeDecision.write(value.`decision`, buf)
+                FfiConverterOptionalString.write(value.`text`, buf)
+                FfiConverterSequenceSequenceString.write(value.`answers`, buf)
+                Unit
+            }
+            is ControlRequest.InterruptThread -> {
+                buf.putInt(36)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                Unit
+            }
+            is ControlRequest.RenameThread -> {
+                buf.putInt(37)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`title`, buf)
+                Unit
+            }
+            is ControlRequest.FetchModels -> {
+                buf.putInt(38)
+                FfiConverterString.write(value.`provider`, buf)
+                Unit
+            }
+            is ControlRequest.ForkThread -> {
+                buf.putInt(39)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                Unit
+            }
+            is ControlRequest.RevertThread -> {
+                buf.putInt(40)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`beforeItem`, buf)
+                Unit
+            }
+            is ControlRequest.CompactThread -> {
+                buf.putInt(41)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                Unit
+            }
+            is ControlRequest.StartReview -> {
+                buf.putInt(42)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterTypeAgentReviewTarget.write(value.`target`, buf)
+                Unit
+            }
+            is ControlRequest.FetchItemImage -> {
+                buf.putInt(43)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`path`, buf)
+                Unit
+            }
+            is ControlRequest.SendTerminalInput -> {
+                buf.putInt(44)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`item`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is ControlRequest.Leave -> {
+                buf.putInt(45)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -8823,7 +10096,7 @@ sealed class ControlResponse {
     
     
     /**
-     * `unlock` didn't unlock the screen.
+     * `unlock` didn't type its password, so the screen or the prompt is as it was.
      */
     data class UnlockFailed(
         val `reason`: app.pinnace.core.ffi.UnlockFailure) : ControlResponse()
@@ -8880,11 +10153,10 @@ sealed class ControlResponse {
     }
     
     /**
-     * Recent structured threads across active plugins, answering `fetchSurfaceThreads` and pushed when thread statuses
-     * change.
+     * The threads, answering `fetchThreads` and pushed when they change.
      */
-    data class SurfaceThreads(
-        val `threads`: List<app.pinnace.core.ffi.SurfaceThread>) : ControlResponse()
+    data class Threads(
+        val `threads`: List<app.pinnace.core.ffi.AgentThread>) : ControlResponse()
         
     {
         
@@ -8893,15 +10165,13 @@ sealed class ControlResponse {
     }
     
     /**
-     * Incremental or initial structured blocks and status for thread `id`.
+     * A thread's current state with the items that changed. Every item replaces the one with its id, or is added;
+     * `reset` empties the thread's items first.
      */
-    data class SurfaceUpdate(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `cursor`: kotlin.ULong, 
+    data class ThreadUpdate(
+        val `thread`: app.pinnace.core.ffi.AgentThread, 
         val `reset`: kotlin.Boolean, 
-        val `blocks`: List<app.pinnace.core.ffi.SurfaceBlock>, 
-        val `status`: app.pinnace.core.ffi.SurfaceStatus) : ControlResponse()
+        val `items`: List<app.pinnace.core.ffi.AgentItem>) : ControlResponse()
         
     {
         
@@ -8910,10 +10180,50 @@ sealed class ControlResponse {
     }
     
     /**
-     * A `performSurfaceAction` or `watchSurfaceThread` request could not be completed.
+     * A new thread exists (created, forked or reviewed), for the client to open.
      */
-    data class SurfaceActionFailed(
+    data class ThreadStarted(
+        val `thread`: app.pinnace.core.ffi.AgentThread) : ControlResponse()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The models of `provider`, answering `fetchModels`.
+     */
+    data class Models(
+        val `provider`: kotlin.String, 
+        val `models`: List<app.pinnace.core.ffi.AgentModel>) : ControlResponse()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * A request on the thread `id` of `provider` could not be done, or the provider's own request when `id` is nil.
+     */
+    data class ThreadError(
+        val `provider`: kotlin.String, 
+        val `id`: kotlin.String?, 
         val `failure`: app.pinnace.core.ffi.Failure) : ControlResponse()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The Mac's authentication prompt the phone can answer, as the text it shows, or nothing once it is gone. Sent to the
+     * operating phone as it changes, and when it takes control.
+     */
+    data class AuthPrompt(
+        val `text`: kotlin.String?) : ControlResponse()
         
     {
         
@@ -9035,19 +10345,28 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
             35 -> ControlResponse.CloseButton(
                 FfiConverterOptionalTypeWireRect.read(buf),
                 )
-            36 -> ControlResponse.SurfaceThreads(
-                FfiConverterSequenceTypeSurfaceThread.read(buf),
+            36 -> ControlResponse.Threads(
+                FfiConverterSequenceTypeAgentThread.read(buf),
                 )
-            37 -> ControlResponse.SurfaceUpdate(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterULong.read(buf),
+            37 -> ControlResponse.ThreadUpdate(
+                FfiConverterTypeAgentThread.read(buf),
                 FfiConverterBoolean.read(buf),
-                FfiConverterSequenceTypeSurfaceBlock.read(buf),
-                FfiConverterTypeSurfaceStatus.read(buf),
+                FfiConverterSequenceTypeAgentItem.read(buf),
                 )
-            38 -> ControlResponse.SurfaceActionFailed(
+            38 -> ControlResponse.ThreadStarted(
+                FfiConverterTypeAgentThread.read(buf),
+                )
+            39 -> ControlResponse.Models(
+                FfiConverterString.read(buf),
+                FfiConverterSequenceTypeAgentModel.read(buf),
+                )
+            40 -> ControlResponse.ThreadError(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
                 FfiConverterTypeFailure.read(buf),
+                )
+            41 -> ControlResponse.AuthPrompt(
+                FfiConverterOptionalString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -9300,30 +10619,51 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
                 + FfiConverterOptionalTypeWireRect.allocationSize(value.`rect`)
             )
         }
-        is ControlResponse.SurfaceThreads -> {
+        is ControlResponse.Threads -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-                + FfiConverterSequenceTypeSurfaceThread.allocationSize(value.`threads`)
+                + FfiConverterSequenceTypeAgentThread.allocationSize(value.`threads`)
             )
         }
-        is ControlResponse.SurfaceUpdate -> {
+        is ControlResponse.ThreadUpdate -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAgentThread.allocationSize(value.`thread`)
+                + FfiConverterBoolean.allocationSize(value.`reset`)
+                + FfiConverterSequenceTypeAgentItem.allocationSize(value.`items`)
+            )
+        }
+        is ControlResponse.ThreadStarted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAgentThread.allocationSize(value.`thread`)
+            )
+        }
+        is ControlResponse.Models -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterULong.allocationSize(value.`cursor`)
-                + FfiConverterBoolean.allocationSize(value.`reset`)
-                + FfiConverterSequenceTypeSurfaceBlock.allocationSize(value.`blocks`)
-                + FfiConverterTypeSurfaceStatus.allocationSize(value.`status`)
+                + FfiConverterSequenceTypeAgentModel.allocationSize(value.`models`)
             )
         }
-        is ControlResponse.SurfaceActionFailed -> {
+        is ControlResponse.ThreadError -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+                + FfiConverterOptionalString.allocationSize(value.`id`)
                 + FfiConverterTypeFailure.allocationSize(value.`failure`)
+            )
+        }
+        is ControlResponse.AuthPrompt -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`text`)
             )
         }
     }
@@ -9506,24 +10846,39 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
                 FfiConverterOptionalTypeWireRect.write(value.`rect`, buf)
                 Unit
             }
-            is ControlResponse.SurfaceThreads -> {
+            is ControlResponse.Threads -> {
                 buf.putInt(36)
-                FfiConverterSequenceTypeSurfaceThread.write(value.`threads`, buf)
+                FfiConverterSequenceTypeAgentThread.write(value.`threads`, buf)
                 Unit
             }
-            is ControlResponse.SurfaceUpdate -> {
+            is ControlResponse.ThreadUpdate -> {
                 buf.putInt(37)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterULong.write(value.`cursor`, buf)
+                FfiConverterTypeAgentThread.write(value.`thread`, buf)
                 FfiConverterBoolean.write(value.`reset`, buf)
-                FfiConverterSequenceTypeSurfaceBlock.write(value.`blocks`, buf)
-                FfiConverterTypeSurfaceStatus.write(value.`status`, buf)
+                FfiConverterSequenceTypeAgentItem.write(value.`items`, buf)
                 Unit
             }
-            is ControlResponse.SurfaceActionFailed -> {
+            is ControlResponse.ThreadStarted -> {
                 buf.putInt(38)
+                FfiConverterTypeAgentThread.write(value.`thread`, buf)
+                Unit
+            }
+            is ControlResponse.Models -> {
+                buf.putInt(39)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterSequenceTypeAgentModel.write(value.`models`, buf)
+                Unit
+            }
+            is ControlResponse.ThreadError -> {
+                buf.putInt(40)
+                FfiConverterString.write(value.`provider`, buf)
+                FfiConverterOptionalString.write(value.`id`, buf)
                 FfiConverterTypeFailure.write(value.`failure`, buf)
+                Unit
+            }
+            is ControlResponse.AuthPrompt -> {
+                buf.putInt(41)
+                FfiConverterOptionalString.write(value.`text`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -9623,6 +10978,46 @@ public object FfiConverterTypeController : FfiConverterRustBuffer<Controller>{
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * An answer to a request, and the label of its button. The same value means both.
+ */
+
+enum class Decision {
+    
+    ALLOW,
+    ALLOW_SESSION,
+    ALLOW_ALWAYS,
+    DENY,
+    CANCEL;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDecision: FfiConverterRustBuffer<Decision> {
+    override fun read(buf: ByteBuffer) = try {
+        Decision.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Decision) = 4UL
+
+    override fun write(value: Decision, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -9789,7 +11184,7 @@ sealed class Failure {
     }
     
     /**
-     * No surface plugin answers to `provider`.
+     * No agent provider answers to `provider`.
      */
     data class UnknownProvider(
         val `provider`: kotlin.String) : Failure()
@@ -9801,13 +11196,13 @@ sealed class Failure {
     }
     
     /**
-     * The surface thread isn't on the Mac any more.
+     * The thread isn't on the Mac any more.
      */
     object ThreadNotFound : Failure()
     
     
     /**
-     * The app a surface plugin needs, by its name, isn't installed on the Mac.
+     * The app an agent provider needs, by its name, isn't installed on the Mac.
      */
     data class AppNotInstalled(
         val `app`: kotlin.String) : Failure()
@@ -9829,6 +11224,18 @@ sealed class Failure {
 
         companion object
     }
+    
+    /**
+     * The thread can't take input from the phone: a terminal or the TUI has it, or its provider is read-only here.
+     */
+    object ReadOnly : Failure()
+    
+    
+    /**
+     * The request is no longer waiting: it was answered on the Mac, timed out, or the turn ended.
+     */
+    object RequestGone : Failure()
+    
     
 
     
@@ -9875,6 +11282,8 @@ public object FfiConverterTypeFailure : FfiConverterRustBuffer<Failure>{
             21 -> Failure.Other(
                 FfiConverterString.read(buf),
                 )
+            22 -> Failure.ReadOnly
+            23 -> Failure.RequestGone
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -10010,6 +11419,18 @@ public object FfiConverterTypeFailure : FfiConverterRustBuffer<Failure>{
                 + FfiConverterString.allocationSize(value.`detail`)
             )
         }
+        is Failure.ReadOnly -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is Failure.RequestGone -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
     }
 
     override fun write(value: Failure, buf: ByteBuffer) {
@@ -10102,7 +11523,51 @@ public object FfiConverterTypeFailure : FfiConverterRustBuffer<Failure>{
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
+            is Failure.ReadOnly -> {
+                buf.putInt(22)
+                Unit
+            }
+            is Failure.RequestGone -> {
+                buf.putInt(23)
+                Unit
+            }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class FieldKind {
+    
+    CHOICE,
+    TEXT,
+    NUMBER,
+    BOOL;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFieldKind: FfiConverterRustBuffer<FieldKind> {
+    override fun read(buf: ByteBuffer) = try {
+        FieldKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FieldKind) = 4UL
+
+    override fun write(value: FieldKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -10124,9 +11589,9 @@ enum class HostFeature {
      */
     CAMERA,
     /**
-     * Structured agent and terminal threads (`fetchSurfaceThreads`, `watchSurfaceThread`, `performSurfaceAction`).
+     * Agent threads (`fetchThreads`, `watchThread`, `sendPrompt` and the rest).
      */
-    SURFACES;
+    AGENTS;
 
     
 
@@ -10365,6 +11830,91 @@ public object FfiConverterTypeInputEvent : FfiConverterRustBuffer<InputEvent>{
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class ItemKind {
+    
+    USER,
+    ASSISTANT,
+    REASONING,
+    PLAN,
+    TODO,
+    COMMAND,
+    EDIT,
+    TOOL,
+    /**
+     * A review mode, a hook, a model change, a warning, an automatic review, or a retry after an error.
+     */
+    NOTICE,
+    COMPACTION;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
+    override fun read(buf: ByteBuffer) = try {
+        ItemKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ItemKind) = 4UL
+
+    override fun write(value: ItemKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ItemState {
+    
+    /**
+     * Waiting for an answer.
+     */
+    PENDING,
+    RUNNING,
+    DONE,
+    FAILED,
+    DENIED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemState: FfiConverterRustBuffer<ItemState> {
+    override fun read(buf: ByteBuffer) = try {
+        ItemState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ItemState) = 4UL
+
+    override fun write(value: ItemState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -10709,6 +12259,90 @@ public object FfiConverterTypePinnaceError : FfiConverterRustBuffer<PinnaceExcep
 
 
 
+
+enum class RequestKind {
+    
+    COMMAND,
+    EDIT,
+    TOOL,
+    /**
+     * A permission, a directory or a network access.
+     */
+    ACCESS,
+    QUESTION,
+    /**
+     * Confirming a plan.
+     */
+    PLAN,
+    /**
+     * A form or a link from an MCP server.
+     */
+    MCP;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRequestKind: FfiConverterRustBuffer<RequestKind> {
+    override fun read(buf: ByteBuffer) = try {
+        RequestKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RequestKind) = 4UL
+
+    override fun write(value: RequestKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReviewKind {
+    
+    UNCOMMITTED,
+    BRANCH,
+    COMMIT,
+    CUSTOM;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReviewKind: FfiConverterRustBuffer<ReviewKind> {
+    override fun read(buf: ByteBuffer) = try {
+        ReviewKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReviewKind) = 4UL
+
+    override fun write(value: ReviewKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 /**
  * Where a scroll falls in a trackpad-style gesture. Apps scroll smoothly and rubber-band only with phased events.
  */
@@ -10791,640 +12425,6 @@ public object FfiConverterTypeSessionRole: FfiConverterRustBuffer<SessionRole> {
 
     override fun write(value: SessionRole, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-/**
- * Discrete client → host action on a structured surface.
- */
-sealed class SurfaceAction {
-    
-    data class Send(
-        val `text`: kotlin.String) : SurfaceAction()
-        
-    {
-        
-
-        companion object
-    }
-    
-    data class Create(
-        val `cwd`: kotlin.String?, 
-        val `text`: kotlin.String) : SurfaceAction()
-        
-    {
-        
-
-        companion object
-    }
-    
-    data class Approve(
-        val `approvalId`: kotlin.String, 
-        val `allow`: kotlin.Boolean) : SurfaceAction()
-        
-    {
-        
-
-        companion object
-    }
-    
-    object Interrupt : SurfaceAction()
-    
-    
-
-    
-
-    
-    
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSurfaceAction : FfiConverterRustBuffer<SurfaceAction>{
-    override fun read(buf: ByteBuffer): SurfaceAction {
-        return when(buf.getInt()) {
-            1 -> SurfaceAction.Send(
-                FfiConverterString.read(buf),
-                )
-            2 -> SurfaceAction.Create(
-                FfiConverterOptionalString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            3 -> SurfaceAction.Approve(
-                FfiConverterString.read(buf),
-                FfiConverterBoolean.read(buf),
-                )
-            4 -> SurfaceAction.Interrupt
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: SurfaceAction): ULong = when(value) {
-        is SurfaceAction.Send -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
-        is SurfaceAction.Create -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterOptionalString.allocationSize(value.`cwd`)
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
-        is SurfaceAction.Approve -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`approvalId`)
-                + FfiConverterBoolean.allocationSize(value.`allow`)
-            )
-        }
-        is SurfaceAction.Interrupt -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-    }
-
-    override fun write(value: SurfaceAction, buf: ByteBuffer) {
-        when(value) {
-            is SurfaceAction.Send -> {
-                buf.putInt(1)
-                FfiConverterString.write(value.`text`, buf)
-                Unit
-            }
-            is SurfaceAction.Create -> {
-                buf.putInt(2)
-                FfiConverterOptionalString.write(value.`cwd`, buf)
-                FfiConverterString.write(value.`text`, buf)
-                Unit
-            }
-            is SurfaceAction.Approve -> {
-                buf.putInt(3)
-                FfiConverterString.write(value.`approvalId`, buf)
-                FfiConverterBoolean.write(value.`allow`, buf)
-                Unit
-            }
-            is SurfaceAction.Interrupt -> {
-                buf.putInt(4)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-/**
- * What a running surface thread is doing, for its status line. The client words it.
- */
-sealed class SurfaceActivity {
-    
-    /**
-     * The agent is working on a prompt and has said nothing yet.
-     */
-    object Thinking : SurfaceActivity()
-    
-    
-    /**
-     * A tool returned and the agent goes on.
-     */
-    object Continuing : SurfaceActivity()
-    
-    
-    /**
-     * The first line of the agent's reasoning, in its own words.
-     */
-    data class Reasoning(
-        val `text`: kotlin.String) : SurfaceActivity()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * The agent runs `command`, the first line of a command or a tool's name.
-     */
-    data class Running(
-        val `command`: kotlin.String) : SurfaceActivity()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * The agent changes these files, by name.
-     */
-    data class Editing(
-        val `files`: List<kotlin.String>) : SurfaceActivity()
-        
-    {
-        
-
-        companion object
-    }
-    
-
-    
-
-    
-    
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSurfaceActivity : FfiConverterRustBuffer<SurfaceActivity>{
-    override fun read(buf: ByteBuffer): SurfaceActivity {
-        return when(buf.getInt()) {
-            1 -> SurfaceActivity.Thinking
-            2 -> SurfaceActivity.Continuing
-            3 -> SurfaceActivity.Reasoning(
-                FfiConverterString.read(buf),
-                )
-            4 -> SurfaceActivity.Running(
-                FfiConverterString.read(buf),
-                )
-            5 -> SurfaceActivity.Editing(
-                FfiConverterSequenceString.read(buf),
-                )
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: SurfaceActivity): ULong = when(value) {
-        is SurfaceActivity.Thinking -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is SurfaceActivity.Continuing -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is SurfaceActivity.Reasoning -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
-        is SurfaceActivity.Running -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`command`)
-            )
-        }
-        is SurfaceActivity.Editing -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterSequenceString.allocationSize(value.`files`)
-            )
-        }
-    }
-
-    override fun write(value: SurfaceActivity, buf: ByteBuffer) {
-        when(value) {
-            is SurfaceActivity.Thinking -> {
-                buf.putInt(1)
-                Unit
-            }
-            is SurfaceActivity.Continuing -> {
-                buf.putInt(2)
-                Unit
-            }
-            is SurfaceActivity.Reasoning -> {
-                buf.putInt(3)
-                FfiConverterString.write(value.`text`, buf)
-                Unit
-            }
-            is SurfaceActivity.Running -> {
-                buf.putInt(4)
-                FfiConverterString.write(value.`command`, buf)
-                Unit
-            }
-            is SurfaceActivity.Editing -> {
-                buf.putInt(5)
-                FfiConverterSequenceString.write(value.`files`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-/**
- * Content variants shared across coding agents and block-based terminals.
- */
-sealed class SurfaceBlockBody {
-    
-    /**
-     * User prompt or submitted shell command line.
-     */
-    data class Input(
-        val `text`: kotlin.String) : SurfaceBlockBody()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Assistant prose / Markdown reply.
-     */
-    data class Markdown(
-        val `text`: kotlin.String) : SurfaceBlockBody()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Collapsible reasoning summary.
-     */
-    data class Thought(
-        val `text`: kotlin.String) : SurfaceBlockBody()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Tool execution or terminal command block.
-     */
-    data class Command(
-        val `command`: kotlin.String, 
-        val `cwd`: kotlin.String?, 
-        val `output`: kotlin.String, 
-        val `exitCode`: kotlin.Int?, 
-        val `isRunning`: kotlin.Boolean) : SurfaceBlockBody()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * A change to files, by their names, and its unified diff text. The client words the summary.
-     */
-    data class Patch(
-        val `files`: List<kotlin.String>, 
-        val `diff`: kotlin.String) : SurfaceBlockBody()
-        
-    {
-        
-
-        companion object
-    }
-    
-
-    
-
-    
-    
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSurfaceBlockBody : FfiConverterRustBuffer<SurfaceBlockBody>{
-    override fun read(buf: ByteBuffer): SurfaceBlockBody {
-        return when(buf.getInt()) {
-            1 -> SurfaceBlockBody.Input(
-                FfiConverterString.read(buf),
-                )
-            2 -> SurfaceBlockBody.Markdown(
-                FfiConverterString.read(buf),
-                )
-            3 -> SurfaceBlockBody.Thought(
-                FfiConverterString.read(buf),
-                )
-            4 -> SurfaceBlockBody.Command(
-                FfiConverterString.read(buf),
-                FfiConverterOptionalString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterOptionalInt.read(buf),
-                FfiConverterBoolean.read(buf),
-                )
-            5 -> SurfaceBlockBody.Patch(
-                FfiConverterSequenceString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: SurfaceBlockBody): ULong = when(value) {
-        is SurfaceBlockBody.Input -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
-        is SurfaceBlockBody.Markdown -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
-        is SurfaceBlockBody.Thought -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
-        is SurfaceBlockBody.Command -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`command`)
-                + FfiConverterOptionalString.allocationSize(value.`cwd`)
-                + FfiConverterString.allocationSize(value.`output`)
-                + FfiConverterOptionalInt.allocationSize(value.`exitCode`)
-                + FfiConverterBoolean.allocationSize(value.`isRunning`)
-            )
-        }
-        is SurfaceBlockBody.Patch -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterSequenceString.allocationSize(value.`files`)
-                + FfiConverterString.allocationSize(value.`diff`)
-            )
-        }
-    }
-
-    override fun write(value: SurfaceBlockBody, buf: ByteBuffer) {
-        when(value) {
-            is SurfaceBlockBody.Input -> {
-                buf.putInt(1)
-                FfiConverterString.write(value.`text`, buf)
-                Unit
-            }
-            is SurfaceBlockBody.Markdown -> {
-                buf.putInt(2)
-                FfiConverterString.write(value.`text`, buf)
-                Unit
-            }
-            is SurfaceBlockBody.Thought -> {
-                buf.putInt(3)
-                FfiConverterString.write(value.`text`, buf)
-                Unit
-            }
-            is SurfaceBlockBody.Command -> {
-                buf.putInt(4)
-                FfiConverterString.write(value.`command`, buf)
-                FfiConverterOptionalString.write(value.`cwd`, buf)
-                FfiConverterString.write(value.`output`, buf)
-                FfiConverterOptionalInt.write(value.`exitCode`, buf)
-                FfiConverterBoolean.write(value.`isRunning`, buf)
-                Unit
-            }
-            is SurfaceBlockBody.Patch -> {
-                buf.putInt(5)
-                FfiConverterSequenceString.write(value.`files`, buf)
-                FfiConverterString.write(value.`diff`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-}
-
-
-
-
-
-/**
- * Lifecycle state of an agent or terminal thread (`Host/Protocol/v1.md`, section 5.3).
- */
-sealed class SurfaceStatus {
-    
-    object Idle : SurfaceStatus()
-    
-    
-    data class Running(
-        val `activity`: app.pinnace.core.ffi.SurfaceActivity?) : SurfaceStatus()
-        
-    {
-        
-
-        companion object
-    }
-    
-    data class AwaitingApproval(
-        val `id`: kotlin.String, 
-        val `command`: kotlin.String, 
-        val `reason`: kotlin.String?) : SurfaceStatus()
-        
-    {
-        
-
-        companion object
-    }
-    
-    data class Completed(
-        val `detail`: kotlin.String?) : SurfaceStatus()
-        
-    {
-        
-
-        companion object
-    }
-    
-    data class Failed(
-        val `message`: kotlin.String) : SurfaceStatus()
-        
-    {
-        
-
-        companion object
-    }
-    
-
-    
-
-    
-    
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSurfaceStatus : FfiConverterRustBuffer<SurfaceStatus>{
-    override fun read(buf: ByteBuffer): SurfaceStatus {
-        return when(buf.getInt()) {
-            1 -> SurfaceStatus.Idle
-            2 -> SurfaceStatus.Running(
-                FfiConverterOptionalTypeSurfaceActivity.read(buf),
-                )
-            3 -> SurfaceStatus.AwaitingApproval(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterOptionalString.read(buf),
-                )
-            4 -> SurfaceStatus.Completed(
-                FfiConverterOptionalString.read(buf),
-                )
-            5 -> SurfaceStatus.Failed(
-                FfiConverterString.read(buf),
-                )
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: SurfaceStatus): ULong = when(value) {
-        is SurfaceStatus.Idle -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is SurfaceStatus.Running -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterOptionalTypeSurfaceActivity.allocationSize(value.`activity`)
-            )
-        }
-        is SurfaceStatus.AwaitingApproval -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`command`)
-                + FfiConverterOptionalString.allocationSize(value.`reason`)
-            )
-        }
-        is SurfaceStatus.Completed -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterOptionalString.allocationSize(value.`detail`)
-            )
-        }
-        is SurfaceStatus.Failed -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`message`)
-            )
-        }
-    }
-
-    override fun write(value: SurfaceStatus, buf: ByteBuffer) {
-        when(value) {
-            is SurfaceStatus.Idle -> {
-                buf.putInt(1)
-                Unit
-            }
-            is SurfaceStatus.Running -> {
-                buf.putInt(2)
-                FfiConverterOptionalTypeSurfaceActivity.write(value.`activity`, buf)
-                Unit
-            }
-            is SurfaceStatus.AwaitingApproval -> {
-                buf.putInt(3)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`command`, buf)
-                FfiConverterOptionalString.write(value.`reason`, buf)
-                Unit
-            }
-            is SurfaceStatus.Completed -> {
-                buf.putInt(4)
-                FfiConverterOptionalString.write(value.`detail`, buf)
-                Unit
-            }
-            is SurfaceStatus.Failed -> {
-                buf.putInt(5)
-                FfiConverterString.write(value.`message`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -11613,6 +12613,58 @@ public object FfiConverterTypeTailnetProblem : FfiConverterRustBuffer<TailnetPro
 
 
 /**
+ * Whether a thread has a turn running, or what the last turn ended with.
+ */
+
+enum class ThreadState {
+    
+    /**
+     * No turn is running, and the last one didn't fail.
+     */
+    IDLE,
+    RUNNING,
+    /**
+     * Waiting for an answer: `requests` isn't empty, or the provider waits on something the phone can't answer.
+     */
+    WAITING,
+    /**
+     * The last turn finished.
+     */
+    DONE,
+    /**
+     * The last turn failed; `text` says why.
+     */
+    FAILED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeThreadState: FfiConverterRustBuffer<ThreadState> {
+    override fun read(buf: ByteBuffer) = try {
+        ThreadState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ThreadState) = 4UL
+
+    override fun write(value: ThreadState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * One logical item or group on the frontmost app's Touch Bar, ordered left to right (`Host/Protocol/v1.md`, section
  * 5.3).
  */
@@ -11737,7 +12789,7 @@ public object FfiConverterTypeTouchBarItem : FfiConverterRustBuffer<TouchBarItem
 
 
 /**
- * Why `ControlRequest.unlock` left the Mac locked.
+ * Why `ControlRequest.unlock` didn't type its password: the screen stays locked, or the prompt stays up.
  */
 
 enum class UnlockFailure {
@@ -11749,7 +12801,11 @@ enum class UnlockFailure {
     /**
      * Too many wrong passwords from this phone: this one wasn't checked, and the phone has to wait before the next.
      */
-    TOO_MANY_ATTEMPTS;
+    TOO_MANY_ATTEMPTS,
+    /**
+     * The target is the prompt, which is gone or shows no password field to type into; nothing was typed.
+     */
+    PROMPT_GONE;
 
     
 
@@ -11771,6 +12827,49 @@ public object FfiConverterTypeUnlockFailure: FfiConverterRustBuffer<UnlockFailur
     override fun allocationSize(value: UnlockFailure) = 4UL
 
     override fun write(value: UnlockFailure, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * What `ControlRequest.unlock` types its password into.
+ */
+
+enum class UnlockTarget {
+    
+    /**
+     * The Mac's lock screen.
+     */
+    SCREEN,
+    /**
+     * The Mac's authentication prompt, the one that offers the password in place of Touch ID.
+     */
+    PROMPT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUnlockTarget: FfiConverterRustBuffer<UnlockTarget> {
+    override fun read(buf: ByteBuffer) = try {
+        UnlockTarget.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: UnlockTarget) = 4UL
+
+    override fun write(value: UnlockTarget, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -11922,6 +13021,70 @@ public object FfiConverterOptionalInt: FfiConverterRustBuffer<kotlin.Int?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
+    override fun read(buf: ByteBuffer): kotlin.Long? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterLong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Long?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterLong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Long?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalDouble: FfiConverterRustBuffer<kotlin.Double?> {
+    override fun read(buf: ByteBuffer): kotlin.Double? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterDouble.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Double?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterDouble.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Double?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterDouble.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -12008,6 +13171,102 @@ public object FfiConverterOptionalTypeActivePath: FfiConverterRustBuffer<ActiveP
         } else {
             buf.put(1)
             FfiConverterTypeActivePath.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAgentGoal: FfiConverterRustBuffer<AgentGoal?> {
+    override fun read(buf: ByteBuffer): AgentGoal? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAgentGoal.read(buf)
+    }
+
+    override fun allocationSize(value: AgentGoal?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAgentGoal.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AgentGoal?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAgentGoal.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAgentItem: FfiConverterRustBuffer<AgentItem?> {
+    override fun read(buf: ByteBuffer): AgentItem? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAgentItem.read(buf)
+    }
+
+    override fun allocationSize(value: AgentItem?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAgentItem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AgentItem?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAgentItem.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAgentUsage: FfiConverterRustBuffer<AgentUsage?> {
+    override fun read(buf: ByteBuffer): AgentUsage? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAgentUsage.read(buf)
+    }
+
+    override fun allocationSize(value: AgentUsage?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAgentUsage.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AgentUsage?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAgentUsage.write(value, buf)
         }
     }
 }
@@ -12242,6 +13501,38 @@ public object FfiConverterOptionalTypeWireRect: FfiConverterRustBuffer<WireRect?
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeApproval: FfiConverterRustBuffer<Approval?> {
+    override fun read(buf: ByteBuffer): Approval? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeApproval.read(buf)
+    }
+
+    override fun allocationSize(value: Approval?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeApproval.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Approval?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeApproval.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeBlob: FfiConverterRustBuffer<Blob?> {
     override fun read(buf: ByteBuffer): Blob? {
         if (buf.get().toInt() == 0) {
@@ -12424,38 +13715,6 @@ public object FfiConverterOptionalTypePathKind: FfiConverterRustBuffer<PathKind?
         } else {
             buf.put(1)
             FfiConverterTypePathKind.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterOptionalTypeSurfaceActivity: FfiConverterRustBuffer<SurfaceActivity?> {
-    override fun read(buf: ByteBuffer): SurfaceActivity? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeSurfaceActivity.read(buf)
-    }
-
-    override fun allocationSize(value: SurfaceActivity?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeSurfaceActivity.allocationSize(value)
-        }
-    }
-
-    override fun write(value: SurfaceActivity?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeSurfaceActivity.write(value, buf)
         }
     }
 }
@@ -12654,6 +13913,258 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 /**
  * @suppress
  */
+public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.ByteArray>> {
+    override fun read(buf: ByteBuffer): List<kotlin.ByteArray> {
+        val len = buf.getInt()
+        return List<kotlin.ByteArray>(len) {
+            FfiConverterByteArray.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.ByteArray>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterByteArray.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.ByteArray>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterByteArray.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentChoice: FfiConverterRustBuffer<List<AgentChoice>> {
+    override fun read(buf: ByteBuffer): List<AgentChoice> {
+        val len = buf.getInt()
+        return List<AgentChoice>(len) {
+            FfiConverterTypeAgentChoice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentChoice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentChoice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentChoice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentChoice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentItem: FfiConverterRustBuffer<List<AgentItem>> {
+    override fun read(buf: ByteBuffer): List<AgentItem> {
+        val len = buf.getInt()
+        return List<AgentItem>(len) {
+            FfiConverterTypeAgentItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentModel: FfiConverterRustBuffer<List<AgentModel>> {
+    override fun read(buf: ByteBuffer): List<AgentModel> {
+        val len = buf.getInt()
+        return List<AgentModel>(len) {
+            FfiConverterTypeAgentModel.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentModel>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentModel.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentModel>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentModel.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentQuestion: FfiConverterRustBuffer<List<AgentQuestion>> {
+    override fun read(buf: ByteBuffer): List<AgentQuestion> {
+        val len = buf.getInt()
+        return List<AgentQuestion>(len) {
+            FfiConverterTypeAgentQuestion.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentQuestion>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentQuestion.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentQuestion>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentQuestion.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentRequest: FfiConverterRustBuffer<List<AgentRequest>> {
+    override fun read(buf: ByteBuffer): List<AgentRequest> {
+        val len = buf.getInt()
+        return List<AgentRequest>(len) {
+            FfiConverterTypeAgentRequest.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentRequest>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentRequest.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentRequest>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentRequest.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentThread: FfiConverterRustBuffer<List<AgentThread>> {
+    override fun read(buf: ByteBuffer): List<AgentThread> {
+        val len = buf.getInt()
+        return List<AgentThread>(len) {
+            FfiConverterTypeAgentThread.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentThread>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentThread.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentThread>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentThread.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentTier: FfiConverterRustBuffer<List<AgentTier>> {
+    override fun read(buf: ByteBuffer): List<AgentTier> {
+        val len = buf.getInt()
+        return List<AgentTier>(len) {
+            FfiConverterTypeAgentTier.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentTier>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentTier.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentTier>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentTier.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentTodo: FfiConverterRustBuffer<List<AgentTodo>> {
+    override fun read(buf: ByteBuffer): List<AgentTodo> {
+        val len = buf.getInt()
+        return List<AgentTodo>(len) {
+            FfiConverterTypeAgentTodo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentTodo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentTodo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentTodo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentTodo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDockApp: FfiConverterRustBuffer<List<DockApp>> {
     override fun read(buf: ByteBuffer): List<DockApp> {
         val len = buf.getInt()
@@ -12822,62 +14333,6 @@ public object FfiConverterSequenceTypeSavedAddress: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeSurfaceBlock: FfiConverterRustBuffer<List<SurfaceBlock>> {
-    override fun read(buf: ByteBuffer): List<SurfaceBlock> {
-        val len = buf.getInt()
-        return List<SurfaceBlock>(len) {
-            FfiConverterTypeSurfaceBlock.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<SurfaceBlock>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeSurfaceBlock.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<SurfaceBlock>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeSurfaceBlock.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterSequenceTypeSurfaceThread: FfiConverterRustBuffer<List<SurfaceThread>> {
-    override fun read(buf: ByteBuffer): List<SurfaceThread> {
-        val len = buf.getInt()
-        return List<SurfaceThread>(len) {
-            FfiConverterTypeSurfaceThread.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<SurfaceThread>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeSurfaceThread.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<SurfaceThread>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeSurfaceThread.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
 public object FfiConverterSequenceTypeTailnetPeer: FfiConverterRustBuffer<List<TailnetPeer>> {
     override fun read(buf: ByteBuffer): List<TailnetPeer> {
         val len = buf.getInt()
@@ -12952,6 +14407,34 @@ public object FfiConverterSequenceTypeAudioCodec: FfiConverterRustBuffer<List<Au
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeAudioCodec.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDecision: FfiConverterRustBuffer<List<Decision>> {
+    override fun read(buf: ByteBuffer): List<Decision> {
+        val len = buf.getInt()
+        return List<Decision>(len) {
+            FfiConverterTypeDecision.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Decision>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDecision.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Decision>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDecision.write(it, buf)
         }
     }
 }
@@ -13046,6 +14529,34 @@ public object FfiConverterSequenceTypeVideoCodec: FfiConverterRustBuffer<List<Vi
 /**
  * @suppress
  */
+public object FfiConverterSequenceSequenceString: FfiConverterRustBuffer<List<List<kotlin.String>>> {
+    override fun read(buf: ByteBuffer): List<List<kotlin.String>> {
+        val len = buf.getInt()
+        return List<List<kotlin.String>>(len) {
+            FfiConverterSequenceString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<List<kotlin.String>>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterSequenceString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<List<kotlin.String>>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterSequenceString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeInteger: FfiConverterRustBuffer<List<Integer>> {
     override fun read(buf: ByteBuffer): List<Integer> {
         val len = buf.getInt()
@@ -13086,7 +14597,7 @@ public typealias FfiConverterTypeInteger = FfiConverterLong
 
 
         /**
-         * Sends the ICE and TURN libraries' log records to `sink`, from now on. Only the first call takes effect.
+         * Sends the core's log records to `sink` from now on, with the runtime's health. Only the first call takes effect.
          */ fun `setLogSink`(`sink`: LogSink)
         = 
     uniffiRustCall() { _status ->

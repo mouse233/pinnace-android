@@ -168,6 +168,7 @@ import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.SessionRole
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.UnlockFailure
+import app.pinnace.core.ffi.UnlockTarget
 import app.pinnace.core.ffi.VideoCodec
 import java.util.Locale
 import kotlin.math.hypot
@@ -304,6 +305,7 @@ fun RemoteScreen(
     val closeButton by session.closeButton.collectAsState()
     val lockedUser by session.lockedUser.collectAsState()
     val unlockFailure by session.unlockFailure.collectAsState()
+    val authPrompt by session.authPrompt.collectAsState()
     val maxBitrate by session.maxBitrate.collectAsState()
     val fitsContent by session.fitsContent.collectAsState()
 
@@ -341,6 +343,7 @@ fun RemoteScreen(
     var unlockBusy by remember { mutableStateOf(false) }
     var unlockMessage by remember { mutableStateOf<String?>(null) }
     var unlockUsedSaved by remember { mutableStateOf(false) }
+    var dismissedAuthPrompt by remember { mutableStateOf<String?>(null) }
     var hasSavedPassword by remember { mutableStateOf(false) }
     var biometricAvailable by remember { mutableStateOf(false) }
     val biometric = remember(context) { BiometricGate(context) }
@@ -368,20 +371,23 @@ fun RemoteScreen(
         draft = ""
     }
 
-    fun submitUnlock(password: String) {
+    fun submitUnlock(password: String, target: UnlockTarget = UnlockTarget.SCREEN) {
         if (password.isEmpty()) return
         unlockUsedSaved = false
         unlockBusy = true
         unlockMessage = null
-        session.unlock(password)
+        session.unlock(password, target)
     }
 
-    fun startBiometricUnlock() {
-        val user = lockedUser ?: return
+    fun startBiometricUnlock(
+        title: String,
+        subtitle: String,
+        target: UnlockTarget,
+    ) {
         unlockMessage = null
         biometric.authenticate(
-            title = resources.getString(R.string.unlock_title),
-            subtitle = resources.getString(R.string.unlock_body, user.name, hostName),
+            title = title,
+            subtitle = subtitle,
             onSuccess = {
                 scope.launch {
                     unlockBusy = true
@@ -392,7 +398,7 @@ fun RemoteScreen(
                         unlockMessage = resources.getString(R.string.unlock_saved_unreadable)
                     } else {
                         unlockUsedSaved = true
-                        session.unlock(saved)
+                        session.unlock(saved, target)
                     }
                 }
             },
@@ -511,14 +517,32 @@ fun RemoteScreen(
         statsVisible = false
         unlockBusy = false
         unlockMessage = null
+    }
+
+    LaunchedEffect(authPrompt) {
+        if (authPrompt == null) {
+            dismissedAuthPrompt = null
+            if (lockedUser == null) {
+                unlockBusy = false
+                unlockMessage = null
+            }
+        } else if (authPrompt != dismissedAuthPrompt) {
+            dismissedAuthPrompt = null
+            unlockBusy = false
+            unlockMessage = null
+        }
+    }
+
+    LaunchedEffect(lockedUser != null || authPrompt != null) {
+        if (lockedUser == null && authPrompt == null) return@LaunchedEffect
         hasSavedPassword = withContext(Dispatchers.IO) { credentials.has(connected.profileId) }
         biometricAvailable = biometric.isAvailable
     }
 
-    LaunchedEffect(unlockFailure, lockedUser) {
-        if (unlockFailure != null || lockedUser == null) unlockBusy = false
+    LaunchedEffect(unlockFailure, lockedUser, authPrompt) {
+        if (unlockFailure != null || (lockedUser == null && authPrompt == null)) unlockBusy = false
         when {
-            lockedUser == null -> unlockUsedSaved = false
+            lockedUser == null && authPrompt == null -> unlockUsedSaved = false
             unlockFailure == UnlockFailure.WRONG_PASSWORD && unlockUsedSaved -> {
                 // The Mac changed its login password; stop offering the stale saved one.
                 unlockUsedSaved = false
@@ -1336,7 +1360,9 @@ fun RemoteScreen(
 
         // The host said the Mac's screen is locked; nothing else is usable until it is unlocked.
         if (streaming != null) {
-            lockedUser?.let { user ->
+            val activePrompt = authPrompt
+            val user = lockedUser
+            if (user != null) {
                 UnlockOverlay(
                     user = user,
                     hostName = hostName,
@@ -1346,8 +1372,36 @@ fun RemoteScreen(
                     failure = unlockFailure,
                     busy = unlockBusy,
                     message = unlockMessage,
-                    onBiometric = ::startBiometricUnlock,
-                    onSubmitPassword = ::submitUnlock,
+                    onBiometric = {
+                        startBiometricUnlock(
+                            title = resources.getString(R.string.unlock_title),
+                            subtitle = resources.getString(R.string.unlock_body, user.name, hostName),
+                            target = UnlockTarget.SCREEN,
+                        )
+                    },
+                    onSubmitPassword = { submitUnlock(it, UnlockTarget.SCREEN) },
+                )
+            } else if (!inPip && isController && activePrompt != null && activePrompt != dismissedAuthPrompt) {
+                AuthPromptDialog(
+                    promptText = activePrompt,
+                    unlockSupported = HostFeature.UNLOCK in connected.host.features,
+                    savedPassword = hasSavedPassword,
+                    biometricAvailable = biometricAvailable,
+                    failure = unlockFailure,
+                    busy = unlockBusy,
+                    message = unlockMessage,
+                    onBiometric = {
+                        startBiometricUnlock(
+                            title = resources.getString(R.string.auth_prompt_title),
+                            subtitle = activePrompt.ifBlank { hostName },
+                            target = UnlockTarget.PROMPT,
+                        )
+                    },
+                    onSubmitPassword = { submitUnlock(it, UnlockTarget.PROMPT) },
+                    onDismiss = {
+                        dismissedAuthPrompt = activePrompt
+                        session.clearUnlockFailure()
+                    },
                 )
             }
         }

@@ -131,6 +131,7 @@ jobs:
           }
           cat ice-label.log
           cargo test -p pinnace-ffi --test vectors
+          cargo test -p pinnace-ffi --test bindings
 
       - name: Cross-compile the Rust core
         if: steps.native_cache.outputs.cache-hit != 'true'
