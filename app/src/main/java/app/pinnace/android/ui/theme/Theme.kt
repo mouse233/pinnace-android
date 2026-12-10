@@ -6,7 +6,9 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -31,13 +33,19 @@ fun PinnaceTheme(
 }
 
 /**
+ * True while the remote controls are painted with the OLED skin. Surfaces that would otherwise
+ * pick up a tonal tint or an accent container read this to stay black and neutral.
+ */
+internal val LocalRemoteBlackSkin = staticCompositionLocalOf { false }
+
+/**
  * Scopes the remote controls (the bottom bar and the launcher) to a pure black surface when
- * [alwaysBlack] is set. Accents and errors are fixed so the skin looks the same over a light and a
- * dark app theme; matching the appearance simply keeps the app's own scheme.
+ * [oled] is set. Accents and errors are fixed so the skin looks the same over a light and a dark
+ * app theme; matching the appearance simply keeps the app's own scheme.
  */
 @Composable
-fun PinnaceRemoteTheme(alwaysBlack: Boolean, content: @Composable () -> Unit) {
-    if (!alwaysBlack) {
+fun PinnaceRemoteTheme(oled: Boolean, content: @Composable () -> Unit) {
+    if (!oled) {
         content()
         return
     }
@@ -82,11 +90,13 @@ fun PinnaceRemoteTheme(alwaysBlack: Boolean, content: @Composable () -> Unit) {
             surfaceContainerLowest = Color.Black,
         )
     }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes,
-        motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    CompositionLocalProvider(LocalRemoteBlackSkin provides true) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = MaterialTheme.typography,
+            shapes = MaterialTheme.shapes,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
 }
