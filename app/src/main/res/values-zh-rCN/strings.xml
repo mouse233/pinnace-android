@@ -235,6 +235,10 @@
 
     <string name="settings_appearance">外观</string>
     <string name="theme_system">跟随系统</string>
+    <string name="settings_remote_skin">遥控栏与启动器</string>
+    <string name="remote_skin_body">跟随当前外观，或始终把远程菜单栏与启动器绘制为纯黑。</string>
+    <string name="remote_skin_match">与外观一致</string>
+    <string name="remote_skin_black">总是黑色</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="settings_display">远程桌面</string>

@@ -193,6 +193,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     probe = container.probe,
                                     onLeave = { navigator.goBack() },
                                     desktopSize = settings.desktopSize,
+                                    remoteSkin = settings.remoteSkin,
                                     pip = pip,
                                     reconnect = reconnect,
                                 )

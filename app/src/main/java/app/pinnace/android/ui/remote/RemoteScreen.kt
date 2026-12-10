@@ -83,6 +83,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -139,6 +140,7 @@ import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.PreviewCache
+import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.WireGuardRepository
 import app.pinnace.android.security.BiometricGate
 import app.pinnace.android.session.ActiveWindow
@@ -156,6 +158,7 @@ import app.pinnace.android.session.TouchBarSliderInfo
 import app.pinnace.android.session.streamLimits
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.sessionFailureText
+import app.pinnace.android.ui.theme.PinnaceRemoteTheme
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.CgRect
 import app.pinnace.core.ffi.Controller
@@ -197,6 +200,12 @@ private val BITRATE_OPTIONS = listOf(
 private enum class MoreAnchor { Bar, Header }
 
 /**
+ * The iOS Dock tray tint sampled from the reference screenshot (#DAE5E6) at 14% over black. It
+ * keeps the tray reading as a separate, slightly cool surface against the pure black launcher.
+ */
+private val BLACK_SKIN_DOCK_TRAY = Color(0x24DAE5E6)
+
+/**
  * The remote screen. After a session is ready it shows the host's launcher (windows, Dock, apps);
  * selecting a window shows that window on the display with a bottom bar carrying its title,
  * Actions and More. A host without the launcher feature goes straight to the display.
@@ -217,6 +226,8 @@ fun RemoteScreen(
     onLeave: () -> Unit,
     /** How large a logical desktop this session asks the host for. */
     desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
+    /** How the remote bar and the launcher are painted. */
+    remoteSkin: RemoteSkin = RemoteSkin.MatchAppearance,
     pip: PipController? = null,
     /** Rebuilds the connection after a transport failure; nil disables reconnection. */
     reconnect: (suspend () -> ConnectedHost)? = null,
@@ -1119,43 +1130,58 @@ fun RemoteScreen(
             // One surface for both: at rest it is the bar above, and it grows into the host's
             // launcher without a second sheet appearing behind it.
             if (!inPip && (!keyboardOpen || mode == RemoteMode.LAUNCHER)) {
-                LauncherDrawer(
-                    open = mode == RemoteMode.LAUNCHER,
-                    isController = isController,
-                    snapshot = launcher,
-                    icons = emptyMap(),
-                    thumbnails = emptyMap(),
-                    iconLookup = iconBlobs,
-                    thumbnailLookup = thumbnailBlobs,
-                    problem = launcherProblem,
-                    isBusy = launching != null,
-                    dockMenu = dockMenu,
-                    onOpenApp = session::openApp,
-                    onShowWindow = session::showWindow,
-                    onCloseWindow = session::closeWindow,
-                    onFetchDockMenu = session::fetchDockMenu,
-                    onPressDockMenuItem = session::pressDockMenuItem,
-                    onDismissDockMenu = session::dismissDockMenu,
-                    onRetry = {
-                        if (launcher == null) session.fetchLauncher() else session.showLauncher()
-                    },
-                    onMore = {
-                        moreAnchor = MoreAnchor.Header
-                        moreOpen = true
-                    },
-                    onDismiss = { session.hideLauncher() },
-                    launcherEnabled = launcherSupported && !launchInProgress,
-                    onOpen = {
-                        closeKeyboard()
-                        session.showLauncher()
-                    },
-                    barHeight = barSurfaceHeight,
-                    moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
-                    moreMenu = moreMenu,
-                    onProgressChange = { launcherFraction = it },
-                    onTopChange = { launcherTop.floatValue = it },
-                    bar = barContent,
-                )
+                val alwaysBlack = remoteSkin == RemoteSkin.AlwaysBlack
+                PinnaceRemoteTheme(alwaysBlack = alwaysBlack) {
+                    CompositionLocalProvider(
+                        LocalLauncherDockColor provides if (alwaysBlack) {
+                            BLACK_SKIN_DOCK_TRAY
+                        } else {
+                            null
+                        },
+                    ) {
+                        LauncherDrawer(
+                            open = mode == RemoteMode.LAUNCHER,
+                            isController = isController,
+                            snapshot = launcher,
+                            icons = emptyMap(),
+                            thumbnails = emptyMap(),
+                            iconLookup = iconBlobs,
+                            thumbnailLookup = thumbnailBlobs,
+                            problem = launcherProblem,
+                            isBusy = launching != null,
+                            dockMenu = dockMenu,
+                            onOpenApp = session::openApp,
+                            onShowWindow = session::showWindow,
+                            onCloseWindow = session::closeWindow,
+                            onFetchDockMenu = session::fetchDockMenu,
+                            onPressDockMenuItem = session::pressDockMenuItem,
+                            onDismissDockMenu = session::dismissDockMenu,
+                            onRetry = {
+                                if (launcher == null) {
+                                    session.fetchLauncher()
+                                } else {
+                                    session.showLauncher()
+                                }
+                            },
+                            onMore = {
+                                moreAnchor = MoreAnchor.Header
+                                moreOpen = true
+                            },
+                            onDismiss = { session.hideLauncher() },
+                            launcherEnabled = launcherSupported && !launchInProgress,
+                            onOpen = {
+                                closeKeyboard()
+                                session.showLauncher()
+                            },
+                            barHeight = barSurfaceHeight,
+                            moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
+                            moreMenu = moreMenu,
+                            onProgressChange = { launcherFraction = it },
+                            onTopChange = { launcherTop.floatValue = it },
+                            bar = barContent,
+                        )
+                    }
+                }
             }
 
             if (!inPip) audioUnavailable?.let { detail ->

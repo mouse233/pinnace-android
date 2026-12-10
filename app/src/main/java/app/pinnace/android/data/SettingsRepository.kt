@@ -13,6 +13,7 @@ class SettingsRepository(private val context: Context) {
 
     private val themeKey = stringPreferencesKey("theme_mode")
     private val desktopSizeKey = stringPreferencesKey("desktop_size")
+    private val remoteSkinKey = stringPreferencesKey("remote_skin")
 
     val settings: Flow<AppSettings> =
         context.settingsDataStore.data.map { preferences ->
@@ -22,7 +23,10 @@ class SettingsRepository(private val context: Context) {
             val desktopSize = preferences[desktopSizeKey]
                 ?.let { stored -> DesktopSizeMode.entries.firstOrNull { it.name == stored } }
                 ?: DesktopSizeMode.Native
-            AppSettings(themeMode = mode, desktopSize = desktopSize)
+            val remoteSkin = preferences[remoteSkinKey]
+                ?.let { stored -> RemoteSkin.entries.firstOrNull { it.name == stored } }
+                ?: RemoteSkin.MatchAppearance
+            AppSettings(themeMode = mode, desktopSize = desktopSize, remoteSkin = remoteSkin)
         }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -31,5 +35,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDesktopSize(size: DesktopSizeMode) {
         context.settingsDataStore.edit { preferences -> preferences[desktopSizeKey] = size.name }
+    }
+
+    suspend fun setRemoteSkin(skin: RemoteSkin) {
+        context.settingsDataStore.edit { preferences -> preferences[remoteSkinKey] = skin.name }
     }
 }

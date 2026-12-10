@@ -250,6 +250,12 @@ private data class AvatarDefaults(
 private val LocalAvatarDefaults = staticCompositionLocalOf<AvatarDefaults?> { null }
 
 /**
+ * The Dock tray's fill for a skin that wants its own tray (the always-black remote skin takes the
+ * iOS tray tint from the reference screenshot). Null keeps the app theme's container colour.
+ */
+internal val LocalLauncherDockColor = staticCompositionLocalOf<Color?> { null }
+
+/**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
  * can open. The drawer lays this one layout out once at its open size; the lower detent clips it
  * below the Dock. [stageFraction] is 0 for the compact content and 1 for the expanded one. It is
@@ -1101,12 +1107,18 @@ private fun DockRow(
     onLongClick: (String) -> Unit,
 ) {
     // One step further from the sheet's surface, plus a hairline, so the Dock reads as its own
-    // tray instead of blending into the launcher behind it.
+    // tray instead of blending into the launcher behind it. A skin may supply its own tray tint,
+    // which then stands alone without the hairline.
+    val skinTray = LocalLauncherDockColor.current
     Surface(
         modifier = Modifier.fillMaxWidth().height(DOCK_ROW_HEIGHT),
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = skinTray ?: MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = if (skinTray == null) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
