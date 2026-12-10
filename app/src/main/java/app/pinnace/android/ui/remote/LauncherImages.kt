@@ -3,6 +3,7 @@ package app.pinnace.android.ui.remote
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 
 /**
@@ -17,6 +18,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 @Composable
 internal fun rememberBlobImage(bytes: ByteArray?, targetPx: Int = 0): ImageBitmap? {
     val cache = LocalBlobImages.current
+    // A cached decode is available synchronously, so a tile that scrolls back in has its picture
+    // in its first frame instead of a placeholder followed by a second composition. The branch is
+    // stable for a given blob and size, so a hit does not pay for a coroutine at all.
+    val cached = remember(cache, bytes, targetPx) { cache.cached(bytes, targetPx) }
+    if (cached != null) return cached
     val image by produceState<ImageBitmap?>(
         initialValue = null,
         cache,
