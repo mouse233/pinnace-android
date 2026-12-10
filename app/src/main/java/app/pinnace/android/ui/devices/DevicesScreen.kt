@@ -496,7 +496,9 @@ private fun GridHostCard(
                 ) {
                     Text(
                         text = profile.deviceName,
-                        style = MaterialTheme.typography.titleMedium,
+                        // Smaller than a section title, but still at least the size of the
+                        // online-status line beside it, so long Mac names fit.
+                        style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -540,7 +542,9 @@ private fun ListHostCard(
             ) {
                 Text(
                     text = profile.deviceName,
-                    style = MaterialTheme.typography.titleMedium,
+                    // Same size as the grid card's name: above the status line's body text,
+                    // below a section title.
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
