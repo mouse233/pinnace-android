@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 )
 
@@ -25,17 +24,28 @@ const (
 	maxUDPSessions = 64
 	// udpIdleTimeout bounds sessions that stopped carrying datagrams. QUIC's
 	// own idle timeout is shorter; this only prevents stale state.
-	udpIdleTimeout  = 5 * time.Minute
-	udpWriteTimeout = 5 * time.Second
-	reapInterval    = 30 * time.Second
-	datagramSize    = 64 * 1024
+	udpIdleTimeout    = 5 * time.Minute
+	udpWriteTimeout   = 5 * time.Second
+	udpDeadlinePeriod = int64(time.Second)
+	coarseClockTick   = time.Second
+	reapTicks         = 30
+	datagramSize      = 64 * 1024
+	tcpCopyBufSize    = 64 * 1024
+	loopbackUDPBuf    = 1 << 20
 )
+
+var tcpCopyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, tcpCopyBufSize)
+		return &buf
+	},
+}
 
 // Forwarder exposes one fixed target inside a tunnel on a dynamically chosen
 // loopback port. TCP and UDP share the port when the system allows it, so the
 // Rust core can add one address and choose its carrier as usual.
 type Forwarder struct {
-	stack  *netstack.Net
+	stack  *tunnelNet
 	target netip.AddrPort
 	port   int
 
@@ -45,18 +55,20 @@ type Forwarder struct {
 
 	tcpListener *net.TCPListener
 	udpConn     *net.UDPConn
+	nowNano     atomic.Int64
 
 	mu       sync.Mutex
 	tcpConns map[net.Conn]struct{}
-	sessions map[string]*udpSession
+	sessions map[netip.AddrPort]*udpSession
 	closed   bool
 }
 
 type udpSession struct {
-	client     *net.UDPAddr
-	conn       *gonet.UDPConn
-	lastActive atomic.Int64
-	closed     atomic.Bool
+	client       netip.AddrPort
+	conn         *gonet.UDPConn
+	lastActive   atomic.Int64
+	lastDeadline atomic.Int64
+	closed       atomic.Bool
 }
 
 // Forward binds a loopback TCP and UDP port for the fixed target. The target
@@ -105,6 +117,8 @@ func (tunnel *Tunnel) Forward(targetHost string, targetPort int) (*Forwarder, er
 	if tcpListener == nil || udpConn == nil {
 		return nil, errors.New("could not reserve one loopback port for TCP and UDP")
 	}
+	_ = udpConn.SetReadBuffer(loopbackUDPBuf)
+	_ = udpConn.SetWriteBuffer(loopbackUDPBuf)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	forwarder := &Forwarder{
@@ -116,8 +130,9 @@ func (tunnel *Tunnel) Forward(targetHost string, targetPort int) (*Forwarder, er
 		tcpListener: tcpListener,
 		udpConn:     udpConn,
 		tcpConns:    make(map[net.Conn]struct{}),
-		sessions:    make(map[string]*udpSession),
+		sessions:    make(map[netip.AddrPort]*udpSession),
 	}
+	forwarder.nowNano.Store(time.Now().UnixNano())
 	forwarder.wg.Add(3)
 	go forwarder.acceptLoop()
 	go forwarder.datagramLoop()
@@ -153,7 +168,7 @@ func (forwarder *Forwarder) Close() {
 	for _, session := range forwarder.sessions {
 		sessions = append(sessions, session)
 	}
-	forwarder.sessions = map[string]*udpSession{}
+	forwarder.sessions = map[netip.AddrPort]*udpSession{}
 	forwarder.tcpConns = map[net.Conn]struct{}{}
 	forwarder.mu.Unlock()
 
@@ -211,10 +226,7 @@ func (forwarder *Forwarder) handleTCP(local *net.TCPConn) {
 	}()
 
 	dialCtx, cancel := context.WithTimeout(forwarder.ctx, tcpDialTimeout)
-	remote, err := forwarder.stack.DialContextTCP(dialCtx, &net.TCPAddr{
-		IP:   net.IP(forwarder.target.Addr().AsSlice()),
-		Port: int(forwarder.target.Port()),
-	})
+	remote, err := forwarder.stack.DialContextTCPAddrPort(dialCtx, forwarder.target)
 	cancel()
 	if err != nil {
 		return
@@ -250,7 +262,9 @@ func (forwarder *Forwarder) handleTCP(local *net.TCPConn) {
 // copyHalf copies one direction and forwards the half-close, so a TLS/TCP
 // connection ends the way its peer ended it instead of waiting for a timeout.
 func copyHalf(dst, src net.Conn) {
-	_, _ = io.Copy(dst, src)
+	bufPtr := tcpCopyBufPool.Get().(*[]byte)
+	_, _ = io.CopyBuffer(dst, src, *bufPtr)
+	tcpCopyBufPool.Put(bufPtr)
 	if half, ok := dst.(interface{ CloseWrite() error }); ok {
 		_ = half.CloseWrite()
 	} else {
@@ -265,7 +279,7 @@ func (forwarder *Forwarder) datagramLoop() {
 	defer forwarder.wg.Done()
 	buffer := make([]byte, datagramSize)
 	for {
-		size, client, err := forwarder.udpConn.ReadFromUDP(buffer)
+		size, client, err := forwarder.udpConn.ReadFromUDPAddrPort(buffer)
 		if err != nil {
 			if forwarder.ctx.Err() != nil {
 				return
@@ -279,53 +293,63 @@ func (forwarder *Forwarder) datagramLoop() {
 		if size == 0 {
 			continue
 		}
+		client = netip.AddrPortFrom(client.Addr().Unmap(), client.Port())
 		session := forwarder.sessionFor(client)
 		if session == nil {
 			continue
 		}
+		now := forwarder.nowNano.Load()
+		session.lastActive.Store(now)
+		forwarder.refreshWriteDeadline(session, now)
 		// The datagram loop is single-threaded and gVisor's Write consumes the
 		// slice before returning, so the read buffer can be reused directly.
-		session.lastActive.Store(time.Now().UnixNano())
-		// A wedged session must not block every other client on the single
-		// datagram loop; losing one UDP datagram is the protocol's own failure mode.
-		_ = session.conn.SetWriteDeadline(time.Now().Add(udpWriteTimeout))
 		if _, err := session.conn.Write(buffer[:size]); err != nil {
 			// A session can die after the stack reports the peer gone. Replace it
 			// once so the next datagram (for example a QUIC retry) is not lost.
-			forwarder.dropSession(client.String(), session)
+			forwarder.dropSession(client, session)
 			session = forwarder.sessionFor(client)
 			if session == nil {
 				continue
 			}
-			session.lastActive.Store(time.Now().UnixNano())
-			_ = session.conn.SetWriteDeadline(time.Now().Add(udpWriteTimeout))
+			now = forwarder.nowNano.Load()
+			session.lastActive.Store(now)
+			forwarder.refreshWriteDeadline(session, now)
 			_, _ = session.conn.Write(buffer[:size])
 		}
 	}
 }
 
-func (forwarder *Forwarder) sessionFor(client *net.UDPAddr) *udpSession {
-	key := client.String()
+func (forwarder *Forwarder) refreshWriteDeadline(session *udpSession, now int64) {
+	last := session.lastDeadline.Load()
+	if now-last < udpDeadlinePeriod {
+		return
+	}
+	if session.lastDeadline.CompareAndSwap(last, now) {
+		// A wedged session must not block every other client on the single
+		// datagram loop; refreshing at most once per second keeps timer overhead
+		// off the per-packet hot path while still bounding stalled writes.
+		_ = session.conn.SetWriteDeadline(time.Unix(0, now).Add(udpWriteTimeout))
+	}
+}
+
+func (forwarder *Forwarder) sessionFor(client netip.AddrPort) *udpSession {
 	forwarder.mu.Lock()
 	if forwarder.closed {
 		forwarder.mu.Unlock()
 		return nil
 	}
-	if existing, ok := forwarder.sessions[key]; ok {
+	if existing, ok := forwarder.sessions[client]; ok {
 		forwarder.mu.Unlock()
 		return existing
 	}
 	forwarder.mu.Unlock()
 
-	conn, err := forwarder.stack.DialUDP(nil, &net.UDPAddr{
-		IP:   net.IP(forwarder.target.Addr().AsSlice()),
-		Port: int(forwarder.target.Port()),
-	})
+	conn, err := forwarder.stack.DialUDPAddrPort(netip.AddrPort{}, forwarder.target)
 	if err != nil {
 		return nil
 	}
 	session := &udpSession{client: client, conn: conn}
-	session.lastActive.Store(time.Now().UnixNano())
+	session.lastActive.Store(forwarder.nowNano.Load())
 
 	forwarder.mu.Lock()
 	if forwarder.closed {
@@ -336,19 +360,19 @@ func (forwarder *Forwarder) sessionFor(client *net.UDPAddr) *udpSession {
 	if len(forwarder.sessions) >= maxUDPSessions {
 		forwarder.evictOldestLocked()
 	}
-	if existing, ok := forwarder.sessions[key]; ok {
+	if existing, ok := forwarder.sessions[client]; ok {
 		forwarder.mu.Unlock()
 		_ = conn.Close()
 		return existing
 	}
-	forwarder.sessions[key] = session
+	forwarder.sessions[client] = session
 	forwarder.wg.Add(1)
 	forwarder.mu.Unlock()
-	go forwarder.readDatagrams(key, session)
+	go forwarder.readDatagrams(client, session)
 	return session
 }
 
-func (forwarder *Forwarder) readDatagrams(key string, session *udpSession) {
+func (forwarder *Forwarder) readDatagrams(key netip.AddrPort, session *udpSession) {
 	defer forwarder.wg.Done()
 	buffer := make([]byte, datagramSize)
 	for {
@@ -360,15 +384,15 @@ func (forwarder *Forwarder) readDatagrams(key string, session *udpSession) {
 		if size == 0 {
 			continue
 		}
-		session.lastActive.Store(time.Now().UnixNano())
-		if _, err := forwarder.udpConn.WriteToUDP(buffer[:size], session.client); err != nil {
+		session.lastActive.Store(forwarder.nowNano.Load())
+		if _, err := forwarder.udpConn.WriteToUDPAddrPort(buffer[:size], session.client); err != nil {
 			forwarder.dropSession(key, session)
 			return
 		}
 	}
 }
 
-func (forwarder *Forwarder) dropSession(key string, session *udpSession) {
+func (forwarder *Forwarder) dropSession(key netip.AddrPort, session *udpSession) {
 	forwarder.mu.Lock()
 	if current, ok := forwarder.sessions[key]; ok && current == session {
 		delete(forwarder.sessions, key)
@@ -384,16 +408,18 @@ func closeSession(session *udpSession) {
 }
 
 func (forwarder *Forwarder) evictOldestLocked() {
-	var oldestKey string
+	var oldestKey netip.AddrPort
 	var oldest int64
+	hasOldest := false
 	for key, session := range forwarder.sessions {
 		active := session.lastActive.Load()
-		if oldestKey == "" || active < oldest {
+		if !hasOldest || active < oldest {
 			oldestKey = key
 			oldest = active
+			hasOldest = true
 		}
 	}
-	if oldestKey != "" {
+	if hasOldest {
 		session := forwarder.sessions[oldestKey]
 		delete(forwarder.sessions, oldestKey)
 		closeSession(session)
@@ -402,27 +428,31 @@ func (forwarder *Forwarder) evictOldestLocked() {
 
 func (forwarder *Forwarder) reapLoop() {
 	defer forwarder.wg.Done()
-	ticker := time.NewTicker(reapInterval)
+	ticker := time.NewTicker(coarseClockTick)
 	defer ticker.Stop()
+	ticks := 0
 	for {
 		select {
 		case <-forwarder.ctx.Done():
 			return
 		case now := <-ticker.C:
+			forwarder.nowNano.Store(now.UnixNano())
+			ticks++
+			if ticks < reapTicks {
+				continue
+			}
+			ticks = 0
 			cutoff := now.Add(-udpIdleTimeout).UnixNano()
 			var expired []*udpSession
-			var expiredKeys []string
 			forwarder.mu.Lock()
 			for key, session := range forwarder.sessions {
 				if session.lastActive.Load() < cutoff {
 					expired = append(expired, session)
-					expiredKeys = append(expiredKeys, key)
 					delete(forwarder.sessions, key)
 				}
 			}
 			forwarder.mu.Unlock()
-			for index, session := range expired {
-				_ = expiredKeys[index]
+			for _, session := range expired {
 				closeSession(session)
 			}
 		}
