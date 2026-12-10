@@ -63,6 +63,7 @@ import app.pinnace.android.session.DockMenuInfo
 import app.pinnace.android.session.LauncherProblem
 import app.pinnace.android.session.LauncherSnapshot
 import app.pinnace.android.session.LauncherWindowInfo
+import app.pinnace.android.ui.theme.LocalRemoteBlackSkin
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -334,9 +335,17 @@ internal fun LauncherDrawer(
         val handleHeight = BAR_HANDLE_HEIGHT + (DRAG_HANDLE_HEIGHT - BAR_HANDLE_HEIGHT) * fade
         val horizontalInset = BAR_SIDE_INSET * (1f - fade)
         val surfaceColor = MaterialTheme.colorScheme.surface
-        val drawerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(
-            LocalAbsoluteTonalElevation.current + 3.dp,
-        )
+        val oled = LocalRemoteBlackSkin.current
+        // Material 3 tints an elevated surface with the primary colour. Under the OLED skin that
+        // turns black into a dark blue, so the sheet stays at zero tonal elevation and any
+        // elevation-coloured panel uses the plain surface instead.
+        val drawerColor = if (oled) {
+            surfaceColor
+        } else {
+            MaterialTheme.colorScheme.surfaceColorAtElevation(
+                LocalAbsoluteTonalElevation.current + 3.dp,
+            )
+        }
 
         val showLauncher = open || heightPx > closedPx + 1f
 
@@ -377,7 +386,7 @@ internal fun LauncherDrawer(
             shape = shape,
             color = if (selecting) Color.Transparent else surfaceColor,
             contentColor = contentColorFor(surfaceColor),
-            tonalElevation = 3.dp,
+            tonalElevation = if (oled) 0.dp else 3.dp,
             shadowElevation = 8.dp + 8.dp * fade,
         ) {
             Column(

@@ -17,6 +17,7 @@
     <string name="nearby_permission_body">Pinnace 需要本地网络权限才能发现在同一 Wi-Fi 上的 Mac。</string>
     <string name="nearby_permission_action">允许</string>
     <string name="add_manually">手动添加</string>
+    <string name="add_manually_body">输入主机地址和连接信息。</string>
     <string name="add_first_device">添加你的 Mac</string>
     <string name="devices_empty_title">还没有设备</string>
     <string name="devices_empty_body">在 Mac 上运行 PinnaceHost，然后添加它的 IP 地址。连接是直连的，不涉及账号或发现服务。</string>
@@ -143,7 +144,6 @@
     <string name="watching_nobody">当前没有设备在操作此 Mac。</string>
     <string name="reconnecting">连接已断开，正在重新连接…（第 %1$d/%2$d 次）</string>
     <string name="remote_disconnect">断开连接</string>
-    <string name="disconnect_body">远程会话将结束。你可以从设备列表重新连接。</string>
     <string name="remote_keyboard">键盘</string>
     <string name="take_control">接管控制</string>
     <string name="operating">正在操作</string>
@@ -241,9 +241,9 @@
     <string name="settings_appearance">外观</string>
     <string name="theme_system">跟随系统</string>
     <string name="settings_remote_skin">遥控栏与启动器</string>
-    <string name="remote_skin_body">跟随当前外观，或始终把远程菜单栏与启动器绘制为纯黑。</string>
+    <string name="remote_skin_body">跟随当前外观，或为远程菜单栏与启动器使用纯黑的 OLED 底色。</string>
     <string name="remote_skin_match">与外观一致</string>
-    <string name="remote_skin_black">总是黑色</string>
+    <string name="remote_skin_oled">OLED</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="settings_display">远程桌面</string>

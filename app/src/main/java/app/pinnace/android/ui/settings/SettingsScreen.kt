@@ -595,5 +595,5 @@ private fun desktopSizeLabel(size: DesktopSizeMode): Int = when (size) {
 
 private fun remoteSkinLabel(skin: RemoteSkin): Int = when (skin) {
     RemoteSkin.MatchAppearance -> R.string.remote_skin_match
-    RemoteSkin.AlwaysBlack -> R.string.remote_skin_black
+    RemoteSkin.Oled -> R.string.remote_skin_oled
 }

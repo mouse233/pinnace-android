@@ -24,7 +24,11 @@ class SettingsRepository(private val context: Context) {
                 ?.let { stored -> DesktopSizeMode.entries.firstOrNull { it.name == stored } }
                 ?: DesktopSizeMode.Native
             val remoteSkin = preferences[remoteSkinKey]
-                ?.let { stored -> RemoteSkin.entries.firstOrNull { it.name == stored } }
+                ?.let { stored ->
+                    RemoteSkin.entries.firstOrNull { it.name == stored }
+                        // The first release called this option AlwaysBlack; keep that choice.
+                        ?: if (stored == "AlwaysBlack") RemoteSkin.Oled else null
+                }
                 ?: RemoteSkin.MatchAppearance
             AppSettings(themeMode = mode, desktopSize = desktopSize, remoteSkin = remoteSkin)
         }

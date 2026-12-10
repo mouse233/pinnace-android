@@ -128,16 +128,16 @@ enum class DesktopSizeMode {
 }
 
 /**
- * How the remote bar and the launcher are painted. [AlwaysBlack] ignores the app theme so the
- * controls never tint the Mac's picture with a dynamic colour.
+ * How the remote bar and the launcher are painted. [Oled] ignores the app theme so the controls
+ * never tint the Mac's picture with a dynamic colour.
  */
 @Serializable
 enum class RemoteSkin {
     /** Follow the app's current Material theme. */
     MatchAppearance,
 
-    /** A pure black surface with fixed light-on-black accents. */
-    AlwaysBlack,
+    /** A pure black OLED surface with fixed light-on-black accents. */
+    Oled,
 }
 
 @Serializable
