@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.horizontalScroll
@@ -57,17 +58,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.zIndex
 import app.pinnace.android.R
 import app.pinnace.android.session.DockMenuInfo
 import app.pinnace.android.session.LauncherAppInfo
@@ -90,6 +96,8 @@ import app.pinnace.android.session.LauncherWindowInfo
 import app.pinnace.android.session.MenuItemInfo
 import app.pinnace.android.session.filtered
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private const val DefaultWindowAspect = 1.6f
 private const val MinWindowAspect = 0.5f
@@ -97,10 +105,11 @@ private const val MaxWindowAspect = 2.2f
 
 /**
  * The height of one window card. It is derived from the drawer's width so the cards keep a
- * readable size from a small phone to a tablet: roughly 28% of the width, never under 112 dp.
- * The cards sit beside their captions, so this stays the picture's own height.
+ * readable size from a small phone to a tablet: roughly 22% of the width, never under 88 dp.
+ * The cards sit beside their captions, so this stays the picture's own height. Both stages share
+ * it, so the two-row strip does not consume the better part of the expanded launcher.
  */
-internal fun launcherCardHeight(width: Dp): Dp = (width * 0.28f).coerceIn(112.dp, 176.dp)
+internal fun launcherCardHeight(width: Dp): Dp = (width * 0.22f).coerceIn(88.dp, 144.dp)
 
 /**
  * The width of a window card whose height is [cardHeight]. The host gives each window its own
@@ -160,6 +169,9 @@ internal val DOCK_ROW_HEIGHT = 60.dp
 private val GRID_VERTICAL_PADDING = 8.dp
 private val GRID_ITEM_GAP = 10.dp
 
+/** How many app icons past the last visible tile are decoded before the finger reaches them. */
+private const val PREFETCH_AHEAD = 48
+
 /** The air between the window strip and the Dock's tray. */
 private val DOCK_TOP_GAP = 8.dp
 
@@ -202,6 +214,11 @@ internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
  * frozen for the whole drag and animated only after the finger is released, so the window rows and
  * the app library change in one short crossfade while the Dock travels between its two places.
  * The search text and the list it filters survive every gesture.
+ *
+ * [stageFraction] is a lambda, not a Float, on purpose: the release animation changes it every
+ * frame, and reading it while composing would recompose this whole grid (and every visible app
+ * tile) at 60 Hz. It is read only in the draw and layout phases; composition depends on the
+ * discrete [warmExpanded]/stage booleans instead.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -216,8 +233,8 @@ internal fun LauncherContent(
     thumbnails: Map<Long, ByteArray>,
     problem: LauncherProblem?,
     isBusy: Boolean,
-    stageFraction: Float,
-    warmExpanded: Boolean = stageFraction >= 1f,
+    stageFraction: () -> Float,
+    warmExpanded: Boolean,
     scrollEnabled: Boolean,
     onOpenApp: (LauncherAppInfo) -> Unit,
     onShowWindow: (LauncherWindowInfo) -> Unit,
@@ -236,6 +253,9 @@ internal fun LauncherContent(
         return
     }
     val filtered = remember(snapshot, query) { snapshot.filtered(query) }
+    // A derived boolean only invalidates this scope when it actually flips, not every frame of
+    // the release animation.
+    val expanded by remember(stageFraction) { derivedStateOf { stageFraction() >= 1f } }
     LauncherBody(
         filtered = filtered,
         query = query,
@@ -247,7 +267,8 @@ internal fun LauncherContent(
         thumbnails = thumbnails,
         problem = problem,
         enabled = isController && !isBusy,
-        stageFraction = stageFraction.coerceIn(0f, 1f),
+        stageFraction = stageFraction,
+        expanded = expanded,
         warmExpanded = warmExpanded,
         scrollEnabled = scrollEnabled,
         onOpenApp = onOpenApp,
@@ -277,7 +298,8 @@ private fun LauncherBody(
     thumbnails: Map<Long, ByteArray>,
     problem: LauncherProblem?,
     enabled: Boolean,
-    stageFraction: Float,
+    stageFraction: () -> Float,
+    expanded: Boolean,
     warmExpanded: Boolean,
     scrollEnabled: Boolean,
     onOpenApp: (LauncherAppInfo) -> Unit,
@@ -292,9 +314,42 @@ private fun LauncherBody(
     moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val expanded = stageFraction >= 1f
+    val gridState = rememberLazyGridState()
+    // Decode a couple of screens of icons ahead of the viewport. A fling otherwise starts a decode
+    // for every icon the frame brings in; the placeholder flicker and the main-thread churn are
+    // what makes a long app list stutter. Loads share the cache's in-flight map, so prefetching a
+    // range the tiles then compose from costs nothing extra.
+    val blobCache = LocalBlobImages.current
+    val iconTargetPx = with(LocalDensity.current) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
+    // Grid item index of the first app: header, "Windows", the window section, the Dock's three
+    // items if present, and the "All apps" header.
+    val appStartIndex = 4 + if (filtered.dock.isNotEmpty()) 3 else 0
+    val apps = filtered.apps
+    var prefetchedTo by remember(apps, iconTargetPx) { mutableIntStateOf(0) }
+    LaunchedEffect(gridState, apps, icons, expanded, appStartIndex, iconTargetPx) {
+        if (!expanded) return@LaunchedEffect
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .distinctUntilChanged()
+            .collect { last ->
+                if (last < appStartIndex) return@collect
+                val visibleApp = last - appStartIndex
+                val to = (visibleApp + PREFETCH_AHEAD).coerceAtMost(apps.size)
+                if (to <= prefetchedTo) return@collect
+                // Stop at the first icon that has not arrived yet instead of marking its slot
+                // done: when the icon blobs finish streaming in, the effect restarts and picks
+                // the range up from there.
+                var next = maxOf(prefetchedTo, visibleApp)
+                while (next < to) {
+                    val blob = icons[apps[next].path] ?: break
+                    launch { blobCache.load(blob, iconTargetPx) }
+                    next++
+                }
+                prefetchedTo = next
+            }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(80.dp),
+        state = gridState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
         verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
@@ -311,11 +366,20 @@ private fun LauncherBody(
                 Column(
                     modifier = Modifier
                         .clipToBounds()
-                        .collapseVertically(stageFraction)
-                        .alpha(stageFraction)
+                        // The animated values are read in the layout and draw phases, never while
+                        // composing the header (and its search field).
+                        .then(
+                            if (expanded) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .collapseVertically { stageFraction() }
+                                    .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                            },
+                        )
                         // Fully transparent content is not part of the screen for accessibility
                         // until the stage has actually arrived.
-                        .then(if (stageFraction < 1f) Modifier.clearAndSetSemantics {} else Modifier),
+                        .then(if (expanded) Modifier else Modifier.clearAndSetSemantics {}),
                     verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
                 ) {
                     LauncherHeader(
@@ -412,12 +476,20 @@ private fun LauncherBody(
         // on the compact detent: its items sit below the Dock, outside the compact surface, and
         // stay fully transparent. Its icons therefore decode while the user is still at level 1
         // instead of in the frame that swaps stages.
-        val hideExpanded = stageFraction < 1f
+        val hideExpanded = !expanded
+        // While the stage is not fully expanded, the fade lives in a layer whose alpha is read in
+        // the draw phase. Once it is expanded, no wrapper is left behind: steady-state scrolling
+        // must not pay for a layer or a state read per tile.
+        fun Modifier.stageFade(): Modifier = if (expanded) {
+            this
+        } else {
+            graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+        }
         if (warmExpanded && (filtered.apps.isNotEmpty() || query.isBlank())) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(
                     modifier = Modifier
-                        .alpha(stageFraction)
+                        .stageFade()
                         .testTag("launcher-all-apps")
                         .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
                 ) {
@@ -430,7 +502,7 @@ private fun LauncherBody(
             gridItems(filtered.apps, key = { it.path }) { app ->
                 Box(
                     modifier = Modifier
-                        .alpha(stageFraction)
+                        .stageFade()
                         .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
                 ) {
                     AppTile(
@@ -448,7 +520,7 @@ private fun LauncherBody(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(
                     modifier = Modifier
-                        .alpha(stageFraction)
+                        .stageFade()
                         .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
                 ) {
                     EmptyHint(stringResource(R.string.launcher_no_matches))
@@ -468,7 +540,7 @@ private fun LauncherBody(
 private fun WindowSection(
     windows: List<LauncherWindowInfo>,
     cardHeight: Dp,
-    stageFraction: Float,
+    stageFraction: () -> Float,
     warmExpanded: Boolean,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
@@ -482,10 +554,14 @@ private fun WindowSection(
     val expandedRows = remember(windows) { windowRows(windows, rows = 2) }
     val compactHeight = windowStripHeight(compactRows, cardHeight)
     val expandedHeight = windowStripHeight(expandedRows, cardHeight)
+    // Composition only depends on which strip is in front; the fraction itself is consumed by the
+    // height (layout) and the alphas (draw), so the release animation does not recompose the
+    // strip's cards every frame.
+    val compactInFront by remember(stageFraction) { derivedStateOf { stageFraction() < 0.5f } }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(lerp(compactHeight, expandedHeight, stageFraction))
+            .fractionalHeight(compactHeight, expandedHeight, stageFraction)
             .clipToBounds(),
     ) {
         if (warmExpanded) {
@@ -494,16 +570,23 @@ private fun WindowSection(
                 cardHeight = cardHeight,
                 icons = icons,
                 thumbnails = thumbnails,
-                enabled = enabled && stageFraction < 0.5f,
+                enabled = enabled,
+                // Only the visible stage may take the finger: the hidden strip is still composed
+                // (so the release only fades), and an invisible sibling would otherwise win the
+                // hit test for horizontal drags and taps over the one below it.
+                active = compactInFront,
                 tagPrefix = "compact-window",
                 scrollState = compactScroll,
                 modifier = Modifier
-                    .alpha(1f - stageFraction)
+                    .graphicsLayer { alpha = (1f - stageFraction()).coerceIn(0f, 1f) }
+                    // The visible stage must be above the hidden one for hit testing too: the
+                    // hidden strip is still composed and would otherwise take the finger.
+                    .zIndex(if (compactInFront) 1f else 0f)
                     .then(
-                        if (stageFraction >= 0.5f) {
-                            Modifier.clearAndSetSemantics {}
-                        } else {
+                        if (compactInFront) {
                             Modifier
+                        } else {
+                            Modifier.clearAndSetSemantics {}
                         },
                     ),
                 onShowWindow = onShowWindow,
@@ -514,13 +597,15 @@ private fun WindowSection(
                 cardHeight = cardHeight,
                 icons = icons,
                 thumbnails = thumbnails,
-                enabled = enabled && stageFraction >= 0.5f,
+                enabled = enabled,
+                active = !compactInFront,
                 tagPrefix = "window",
                 scrollState = expandedScroll,
                 modifier = Modifier
-                    .alpha(stageFraction)
+                    .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                    .zIndex(if (compactInFront) 0f else 1f)
                     .then(
-                        if (stageFraction < 0.5f) {
+                        if (compactInFront) {
                             Modifier.clearAndSetSemantics {}
                         } else {
                             Modifier
@@ -546,11 +631,30 @@ private fun windowStripHeight(
 /**
  * Collapses a measured child to [progress] of its height. The child is always measured at its full
  * size, so the content inside keeps its layout while the height shrinks; pair it with
- * `clipToBounds()` and an alpha to hide the outgoing stage.
+ * `clipToBounds()` and an alpha to hide the outgoing stage. [progress] is read in the layout
+ * phase, so a state-backed lambda animates without recomposing the child.
  */
-private fun Modifier.collapseVertically(progress: Float): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minHeight = 0))
-    val height = (placeable.height * progress.coerceIn(0f, 1f)).roundToInt()
+private fun Modifier.collapseVertically(progress: () -> Float): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+        val height = (placeable.height * progress().coerceIn(0f, 1f)).roundToInt()
+        layout(constraints.maxWidth, height) {
+            placeable.place(0, 0)
+        }
+    }
+
+/**
+ * Lays the child out at a height that travels from [compact] to [expanded] as [progress] goes from
+ * 0 to 1. Reading the progress in the layout phase keeps the release animation out of composition;
+ * only the affected grid item is remeasured.
+ */
+private fun Modifier.fractionalHeight(
+    compact: Dp,
+    expanded: Dp,
+    progress: () -> Float,
+): Modifier = layout { measurable, constraints ->
+    val height = lerp(compact, expanded, progress().coerceIn(0f, 1f)).roundToPx()
+    val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
     layout(constraints.maxWidth, height) {
         placeable.place(0, 0)
     }
@@ -659,6 +763,7 @@ private fun WindowStrip(
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
     enabled: Boolean,
+    active: Boolean,
     tagPrefix: String,
     scrollState: ScrollState,
     onShowWindow: (LauncherWindowInfo) -> Unit,
@@ -675,7 +780,9 @@ private fun WindowStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(stripHeight)
-            .horizontalScroll(scrollState),
+            // The stage that is faded out keeps its cards composed but takes no gestures, so a
+            // horizontal swipe at level 1 scrolls the one-row strip the user can see.
+            .then(if (active) Modifier.horizontalScroll(scrollState) else Modifier),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(WINDOW_ROW_GAP)) {
             rowsOfWindows.forEach { row ->
@@ -688,6 +795,7 @@ private fun WindowStrip(
                             thumbnail = thumbnails[window.id],
                             icon = window.appPath?.let { icons[it] },
                             enabled = enabled,
+                            active = active,
                             tagPrefix = tagPrefix,
                             onClick = { onShowWindow(window) },
                             onLongClick = { onWindowLongPress(window) },
@@ -743,6 +851,7 @@ private fun WindowCard(
     thumbnail: ByteArray?,
     icon: ByteArray?,
     enabled: Boolean,
+    active: Boolean,
     tagPrefix: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -750,11 +859,19 @@ private fun WindowCard(
 ) {
     // The card is the window's picture alone, at the window's own shape, so it fills without the
     // side bars a header and title used to force. The name and title sit underneath instead.
+    // A card on the hidden stage installs no pointer handler at all: a disabled clickable is
+    // still hit-testable and would swallow taps and horizontal drags meant for the visible strip.
     Column(
-        modifier = modifier.combinedClickable(
-            enabled = enabled,
-            onClick = onClick,
-            onLongClick = onLongClick,
+        modifier = modifier.then(
+            if (active) {
+                Modifier.combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+            } else {
+                Modifier
+            },
         ),
     ) {
         // App icon and name, then the preview, then the window title. Every row has the same

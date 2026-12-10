@@ -29,6 +29,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -177,9 +178,10 @@ internal fun LauncherDrawer(
         // changes when the sheet is released, matching the iOS client: the sheet can travel all
         // the way to the other detent while still showing this stage's content. The fraction is
         // animated after release, so the rows, the app library and the Dock change once per level
-        // change instead of following the drag.
+        // change instead of following the drag. It is kept as a state object and handed down as a
+        // lambda, so the animation invalidates draw/layout instead of recomposing the launcher.
         var stage by remember { mutableStateOf(LauncherStage.Compact) }
-        var stageFraction by remember { mutableFloatStateOf(0f) }
+        val stageFraction = remember { mutableFloatStateOf(0f) }
         var stageJob by remember { mutableStateOf<Job?>(null) }
         val stageSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
@@ -196,16 +198,16 @@ internal fun LauncherDrawer(
 
         fun switchStage(target: LauncherStage, animate: Boolean = true) {
             val goal = target.fraction
-            if (stage == target && stageFraction == goal) return
+            if (stage == target && stageFraction.floatValue == goal) return
             stage = target
             stageJob?.cancel()
             if (!animate) {
-                stageFraction = goal
+                stageFraction.floatValue = goal
                 return
             }
             stageJob = scope.launch {
-                animate(stageFraction, goal, animationSpec = stageSpec) { value, _ ->
-                    stageFraction = value
+                animate(stageFraction.floatValue, goal, animationSpec = stageSpec) { value, _ ->
+                    stageFraction.floatValue = value
                 }
             }
         }
@@ -301,6 +303,11 @@ internal fun LauncherDrawer(
                 warmExpanded = false
             }
         }
+        // The only composition-time dependency on the fraction: the grid may scroll only once the
+        // expanded stage has fully arrived. deriving it keeps the per-frame animation from
+        // recomposing the launcher.
+        val expanded by remember { derivedStateOf { stageFraction.floatValue >= 1f } }
+        val fraction = remember { { stageFraction.floatValue } }
         // The one progress value every part of the transition reads: the bar's opacity, the
         // launcher's opacity, the handle, the surface insets and the picture behind. It is the
         // drag itself, not a second animation that has to catch up.
@@ -462,9 +469,9 @@ internal fun LauncherDrawer(
                                 thumbnails = thumbnails,
                                 problem = problem,
                                 isBusy = isBusy,
-                                stageFraction = stageFraction,
+                                stageFraction = fraction,
                                 warmExpanded = warmExpanded,
-                                scrollEnabled = stageFraction >= 1f,
+                                scrollEnabled = expanded,
                                 onOpenApp = { app -> onOpenApp(app.path, app.name) },
                                 onShowWindow = onShowWindow,
                                 onWindowLongPress = { windowActions = it },
