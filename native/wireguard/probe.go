@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 const (
@@ -35,7 +33,7 @@ type tcpProbeResult struct {
 // the app's WireGuardTunnelManager route lease keeps the tunnel alive.
 type TCPProbe struct {
 	mu     sync.Mutex
-	stack  *netstack.Net
+	stack  *tunnelNet
 	target netip.AddrPort
 	ctx    context.Context
 	cancel context.CancelFunc

@@ -11,7 +11,6 @@ import (
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 type peerStatus struct {
@@ -38,7 +37,7 @@ type Tunnel struct {
 	mu     sync.Mutex
 	config *parsedConfig
 	device *device.Device
-	net    *netstack.Net
+	net    *tunnelNet
 	tun    tun.Device
 	closed bool
 }
@@ -67,7 +66,7 @@ func startTunnel(config *parsedConfig) (*Tunnel, error) {
 	if mtu == 0 {
 		mtu = DefaultMTU
 	}
-	tunDevice, stack, err := netstack.CreateNetTUN(interfaceAddresses(config), dnsServers(config), mtu)
+	tunDevice, stack, err := createNetTUN(interfaceAddresses(config), dnsServers(config), mtu)
 	if err != nil {
 		return nil, fmt.Errorf("create userspace network stack: %w", err)
 	}
@@ -231,7 +230,7 @@ func parseStatus(dump string) (*tunnelStatus, error) {
 	return status, nil
 }
 
-func (tunnel *Tunnel) stack() (*netstack.Net, *parsedConfig, error) {
+func (tunnel *Tunnel) stack() (*tunnelNet, *parsedConfig, error) {
 	tunnel.mu.Lock()
 	defer tunnel.mu.Unlock()
 	if tunnel.closed || tunnel.net == nil || tunnel.device == nil {
