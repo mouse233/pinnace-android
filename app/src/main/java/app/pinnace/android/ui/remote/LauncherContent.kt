@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.zIndex
 import app.pinnace.android.R
 import app.pinnace.android.session.DockMenuInfo
 import app.pinnace.android.session.LauncherAppInfo
@@ -97,10 +98,11 @@ private const val MaxWindowAspect = 2.2f
 
 /**
  * The height of one window card. It is derived from the drawer's width so the cards keep a
- * readable size from a small phone to a tablet: roughly 28% of the width, never under 112 dp.
- * The cards sit beside their captions, so this stays the picture's own height.
+ * readable size from a small phone to a tablet: roughly 22% of the width, never under 88 dp.
+ * The cards sit beside their captions, so this stays the picture's own height. Both stages share
+ * it, so the two-row strip does not consume the better part of the expanded launcher.
  */
-internal fun launcherCardHeight(width: Dp): Dp = (width * 0.28f).coerceIn(112.dp, 176.dp)
+internal fun launcherCardHeight(width: Dp): Dp = (width * 0.22f).coerceIn(88.dp, 144.dp)
 
 /**
  * The width of a window card whose height is [cardHeight]. The host gives each window its own
@@ -494,11 +496,18 @@ private fun WindowSection(
                 cardHeight = cardHeight,
                 icons = icons,
                 thumbnails = thumbnails,
-                enabled = enabled && stageFraction < 0.5f,
+                enabled = enabled,
+                // Only the visible stage may take the finger: the hidden strip is still composed
+                // (so the release only fades), and an invisible sibling would otherwise win the
+                // hit test for horizontal drags and taps over the one below it.
+                active = stageFraction < 0.5f,
                 tagPrefix = "compact-window",
                 scrollState = compactScroll,
                 modifier = Modifier
                     .alpha(1f - stageFraction)
+                    // The visible stage must be above the hidden one for hit testing too: the
+                    // hidden strip is still composed and would otherwise take the finger.
+                    .zIndex(if (stageFraction < 0.5f) 1f else 0f)
                     .then(
                         if (stageFraction >= 0.5f) {
                             Modifier.clearAndSetSemantics {}
@@ -514,11 +523,13 @@ private fun WindowSection(
                 cardHeight = cardHeight,
                 icons = icons,
                 thumbnails = thumbnails,
-                enabled = enabled && stageFraction >= 0.5f,
+                enabled = enabled,
+                active = stageFraction >= 0.5f,
                 tagPrefix = "window",
                 scrollState = expandedScroll,
                 modifier = Modifier
                     .alpha(stageFraction)
+                    .zIndex(if (stageFraction >= 0.5f) 1f else 0f)
                     .then(
                         if (stageFraction < 0.5f) {
                             Modifier.clearAndSetSemantics {}
@@ -659,6 +670,7 @@ private fun WindowStrip(
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
     enabled: Boolean,
+    active: Boolean,
     tagPrefix: String,
     scrollState: ScrollState,
     onShowWindow: (LauncherWindowInfo) -> Unit,
@@ -675,7 +687,9 @@ private fun WindowStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(stripHeight)
-            .horizontalScroll(scrollState),
+            // The stage that is faded out keeps its cards composed but takes no gestures, so a
+            // horizontal swipe at level 1 scrolls the one-row strip the user can see.
+            .then(if (active) Modifier.horizontalScroll(scrollState) else Modifier),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(WINDOW_ROW_GAP)) {
             rowsOfWindows.forEach { row ->
@@ -688,6 +702,7 @@ private fun WindowStrip(
                             thumbnail = thumbnails[window.id],
                             icon = window.appPath?.let { icons[it] },
                             enabled = enabled,
+                            active = active,
                             tagPrefix = tagPrefix,
                             onClick = { onShowWindow(window) },
                             onLongClick = { onWindowLongPress(window) },
@@ -743,6 +758,7 @@ private fun WindowCard(
     thumbnail: ByteArray?,
     icon: ByteArray?,
     enabled: Boolean,
+    active: Boolean,
     tagPrefix: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -750,11 +766,19 @@ private fun WindowCard(
 ) {
     // The card is the window's picture alone, at the window's own shape, so it fills without the
     // side bars a header and title used to force. The name and title sit underneath instead.
+    // A card on the hidden stage installs no pointer handler at all: a disabled clickable is
+    // still hit-testable and would swallow taps and horizontal drags meant for the visible strip.
     Column(
-        modifier = modifier.combinedClickable(
-            enabled = enabled,
-            onClick = onClick,
-            onLongClick = onLongClick,
+        modifier = modifier.then(
+            if (active) {
+                Modifier.combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+            } else {
+                Modifier
+            },
         ),
     ) {
         // App icon and name, then the preview, then the window title. Every row has the same

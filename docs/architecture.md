@@ -235,7 +235,7 @@ messages and blobs; no wire message, host change or permission bypass was added.
   arrives); the expanded stage is composed as soon as the compact detent is reached, so the
   release only fades content that is already decoded. Window cards keep each window's aspect
   ratio at a shared, readable row height
-  (148–220 dp), show the app icon and name above the thumbnail and the window title below, with
+  (88–144 dp), show the app icon and name above the thumbnail and the window title below, with
   an icon-only Dock that has running dots and badges. Window long-press offers open/close; Dock
   long-press asks the host for its Dock menu. Search matches localized names, English
   `fileName`, and window titles.

@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -471,6 +472,70 @@ class LauncherContentTest {
         compose.onNodeWithTag("window-1").assertExists()
         compose.onNodeWithText("All apps").assertIsDisplayed()
         compose.onNodeWithTag("compact-window-1").assertDoesNotExist()
+    }
+
+    @Test
+    fun theOneRowLevelTakesTapsAndSidewaysSwipes() {
+        var shown: LauncherWindowInfo? = null
+        compose.setContent {
+            PinnaceTheme {
+                LauncherDrawer(
+                    open = true,
+                    hostName = "Test Mac",
+                    isController = true,
+                    snapshot = LauncherSnapshot(
+                        windows = (1L..5L).map {
+                            window(id = it, title = "Window $it", aspect = 1.6f)
+                        },
+                        dock = listOf(
+                            LauncherDockInfo("/Applications/Terminal.app", "Terminal", true, null),
+                        ),
+                        apps = listOf(LauncherAppInfo("/Applications/Mail.app", "Mail", "mail")),
+                    ),
+                    icons = emptyMap(),
+                    thumbnails = emptyMap(),
+                    problem = null,
+                    isBusy = false,
+                    dockMenu = null,
+                    onOpenApp = { _, _ -> },
+                    onShowWindow = { shown = it },
+                    onCloseWindow = {},
+                    onFetchDockMenu = {},
+                    onPressDockMenuItem = { _, _ -> },
+                    onDismissDockMenu = {},
+                    onRetry = {},
+                    onTakeControl = {},
+                    onStats = {},
+                    onMore = {},
+                    onOpen = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // Drop to the one-row level: the expanded strip is still composed behind it, but must
+        // not take the pointer.
+        compose.onNodeWithTag("launcher-drawer").performTouchInput {
+            swipeDown(startY = height * 0.10f, endY = height * 0.50f)
+        }
+        val compactCard = compose.onNodeWithTag("compact-window-1")
+        compactCard.assertExists()
+        compactCard.assertIsDisplayed()
+
+        // A tap reaches the visible card.
+        compactCard.performClick()
+        assertEquals("the compact card received the tap", 1L, shown?.id)
+
+        // The one-row strip scrolls horizontally, so the first card moves left.
+        val before = compactCard.getUnclippedBoundsInRoot()
+        compactCard.performTouchInput {
+            swipeLeft(startX = right - 10f, endX = left + 10f)
+        }
+        val after = compactCard.getUnclippedBoundsInRoot()
+        assertTrue(
+            "the visible strip scrolled (left ${before.left.value} -> ${after.left.value})",
+            after.left.value < before.left.value - 20f,
+        )
     }
 
     @Test
