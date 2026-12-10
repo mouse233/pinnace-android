@@ -3,10 +3,12 @@ package app.pinnace.android.ui.remote
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +30,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
@@ -58,30 +60,52 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
@@ -207,6 +231,24 @@ internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
 internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
     DRAG_HANDLE_HEIGHT + launcherCompactContentHeight(cardHeight) + bottomInset
 
+private val WindowPreviewShape = RoundedCornerShape(16.dp)
+private const val AVATAR_CORNER_RATIO = 0.24f
+
+@Immutable
+private data class AvatarDefaults(
+    val targetPx: Int,
+    val bgColor: Color,
+    val textColor: Color,
+    val titleMedium: TextStyle,
+    val labelLarge: TextStyle,
+    val labelSmall: TextStyle,
+    val textMeasurer: TextMeasurer,
+    val cache: BlobImageCache,
+)
+
+/** Shared style, density, text layout cache and blob cache for all visible launcher avatars. */
+private val LocalAvatarDefaults = staticCompositionLocalOf<AvatarDefaults?> { null }
+
 /**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
  * can open. The drawer lays this one layout out once at its open size; the lower detent clips it
@@ -247,6 +289,8 @@ internal fun LauncherContent(
     moreExpanded: Boolean,
     moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    iconLookup: BlobLookup<String> = remember(icons) { BlobLookup { icons[it] } },
+    thumbnailLookup: BlobLookup<Long> = remember(thumbnails) { BlobLookup { thumbnails[it] } },
 ) {
     if (snapshot == null) {
         LauncherLoading(problem = problem, onRetry = onRetry, modifier = modifier)
@@ -263,8 +307,8 @@ internal fun LauncherContent(
         hostName = hostName,
         isController = isController,
         cardHeight = cardHeight,
-        icons = icons,
-        thumbnails = thumbnails,
+        iconLookup = iconLookup,
+        thumbnailLookup = thumbnailLookup,
         problem = problem,
         enabled = isController && !isBusy,
         stageFraction = stageFraction,
@@ -294,8 +338,8 @@ private fun LauncherBody(
     hostName: String,
     isController: Boolean,
     cardHeight: Dp,
-    icons: Map<String, ByteArray>,
-    thumbnails: Map<Long, ByteArray>,
+    iconLookup: BlobLookup<String>,
+    thumbnailLookup: BlobLookup<Long>,
     problem: LauncherProblem?,
     enabled: Boolean,
     stageFraction: () -> Float,
@@ -315,215 +359,258 @@ private fun LauncherBody(
     modifier: Modifier = Modifier,
 ) {
     val gridState = rememberLazyGridState()
-    // Decode a couple of screens of icons ahead of the viewport. A fling otherwise starts a decode
-    // for every icon the frame brings in; the placeholder flicker and the main-thread churn are
-    // what makes a long app list stutter. Loads share the cache's in-flight map, so prefetching a
-    // range the tiles then compose from costs nothing extra.
+    val textMeasurer = rememberTextMeasurer(cacheSize = 64)
+    val density = LocalDensity.current
+    val iconTargetPx = with(density) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
     val blobCache = LocalBlobImages.current
-    val iconTargetPx = with(LocalDensity.current) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
     // Grid item index of the first app: header, "Windows", the window section, the Dock's three
     // items if present, and the "All apps" header.
     val appStartIndex = 4 + if (filtered.dock.isNotEmpty()) 3 else 0
     val apps = filtered.apps
     var prefetchedTo by remember(apps, iconTargetPx) { mutableIntStateOf(0) }
-    LaunchedEffect(gridState, apps, icons, expanded, appStartIndex, iconTargetPx) {
+    // Decode a couple of screens of icons ahead of the viewport so a fast fling hits warm LruCache
+    // entries synchronously instead of flashing placeholders on first composition.
+    LaunchedEffect(gridState, apps, iconLookup, expanded, appStartIndex, iconTargetPx, blobCache) {
         if (!expanded) return@LaunchedEffect
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+        snapshotFlow {
+            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (last < appStartIndex) return@snapshotFlow emptyList<Pair<Int, ByteArray>>()
+            val visibleApp = last - appStartIndex
+            val to = (visibleApp + PREFETCH_AHEAD).coerceAtMost(apps.size)
+            if (to <= prefetchedTo) return@snapshotFlow emptyList()
+            var next = maxOf(prefetchedTo, visibleApp)
+            val pending = ArrayList<Pair<Int, ByteArray>>()
+            while (next < to) {
+                val blob = iconLookup[apps[next].path] ?: break
+                pending.add(next to blob)
+                next++
+            }
+            pending
+        }
             .distinctUntilChanged()
-            .collect { last ->
-                if (last < appStartIndex) return@collect
-                val visibleApp = last - appStartIndex
-                val to = (visibleApp + PREFETCH_AHEAD).coerceAtMost(apps.size)
-                if (to <= prefetchedTo) return@collect
-                // Stop at the first icon that has not arrived yet instead of marking its slot
-                // done: when the icon blobs finish streaming in, the effect restarts and picks
-                // the range up from there.
-                var next = maxOf(prefetchedTo, visibleApp)
-                while (next < to) {
-                    val blob = icons[apps[next].path] ?: break
-                    launch { blobCache.load(blob, iconTargetPx) }
-                    next++
+            .collect { pending ->
+                if (pending.isEmpty()) return@collect
+                for ((index, blob) in pending) {
+                    if (blobCache.getCached(blob, iconTargetPx) == null) {
+                        launch { blobCache.load(blob, iconTargetPx) }
+                    }
+                    prefetchedTo = index + 1
                 }
-                prefetchedTo = next
             }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(80.dp),
-        state = gridState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
-        verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        userScrollEnabled = scrollEnabled,
+    val avatarDefaults = remember(
+        iconTargetPx,
+        colorScheme.surfaceVariant,
+        colorScheme.onSurfaceVariant,
+        typography.titleMedium,
+        typography.labelLarge,
+        typography.labelSmall,
+        textMeasurer,
+        blobCache,
     ) {
-        // Host header, search and any banner: expanded-only. The item stays in the grid even at
-        // compact so the spacing after it never changes; its content is measured at full size and
-        // collapsed to zero height while the stage is compact. Once the sheet has warmed the
-        // expanded stage it is kept composed (and measured) while invisible, so the release does
-        // not pay for its first composition.
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            if (warmExpanded) {
-                Column(
-                    modifier = Modifier
-                        .clipToBounds()
-                        // The animated values are read in the layout and draw phases, never while
-                        // composing the header (and its search field).
-                        .then(
-                            if (expanded) {
-                                Modifier
-                            } else {
-                                Modifier
-                                    .collapseVertically { stageFraction() }
-                                    .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
-                            },
+        AvatarDefaults(
+            targetPx = iconTargetPx,
+            bgColor = colorScheme.surfaceVariant,
+            textColor = colorScheme.onSurfaceVariant,
+            titleMedium = typography.titleMedium,
+            labelLarge = typography.labelLarge,
+            labelSmall = typography.labelSmall,
+            textMeasurer = textMeasurer,
+            cache = blobCache,
+        )
+    }
+    val labelSmall = typography.labelSmall
+    val onSurface = colorScheme.onSurface
+    val appLabelStyle = remember(labelSmall, onSurface) {
+        labelSmall.copy(color = onSurface, textAlign = TextAlign.Center)
+    }
+    CompositionLocalProvider(LocalAvatarDefaults provides avatarDefaults) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(80.dp),
+            state = gridState,
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
+            verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            userScrollEnabled = scrollEnabled,
+        ) {
+            // Host header, search and any banner: expanded-only. The item stays in the grid even at
+            // compact so the spacing after it never changes; its content is measured at full size and
+            // collapsed to zero height while the stage is compact. Once the sheet has warmed the
+            // expanded stage it is kept composed (and measured) while invisible, so the release does
+            // not pay for its first composition.
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                if (warmExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .clipToBounds()
+                            .then(
+                                if (expanded) {
+                                    Modifier
+                                } else {
+                                    Modifier
+                                        .collapseVertically(stageFraction)
+                                        .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                                        .clearAndSetSemantics {}
+                                },
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
+                    ) {
+                        LauncherHeader(
+                            hostName = hostName,
+                            isController = isController,
+                            enabled = expanded,
+                            onTakeControl = onTakeControl,
+                            onStats = onStats,
+                            onMore = onMore,
+                            moreExpanded = moreExpanded,
+                            moreMenu = moreMenu,
                         )
-                        // Fully transparent content is not part of the screen for accessibility
-                        // until the stage has actually arrived.
-                        .then(if (expanded) Modifier else Modifier.clearAndSetSemantics {}),
-                    verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
-                ) {
-                    LauncherHeader(
-                        hostName = hostName,
-                        isController = isController,
-                        enabled = expanded,
-                        onTakeControl = onTakeControl,
-                        onStats = onStats,
-                        onMore = onMore,
-                        moreExpanded = moreExpanded,
-                        moreMenu = moreMenu,
-                    )
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = expanded,
-                        placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = if (query.isNotEmpty()) {
-                            {
-                                IconButton(
-                                    onClick = { onQueryChange("") },
-                                    enabled = expanded,
-                                ) {
-                                    Icon(
-                                        Icons.Default.Clear,
-                                        contentDescription = stringResource(R.string.clear_search),
-                                    )
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = expanded,
+                            placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = if (query.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { onQueryChange("") },
+                                        enabled = expanded,
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Clear,
+                                            contentDescription = stringResource(R.string.clear_search),
+                                        )
+                                    }
                                 }
-                            }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
-                    )
-                    problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
-                        ProblemBanner(problem = it, onRetry = onRetry)
-                    }
-                    filtered.notice?.let {
-                        NoticeCard(notice = it)
+                            } else {
+                                null
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(28.dp),
+                        )
+                        problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
+                            ProblemBanner(problem = it, onRetry = onRetry)
+                        }
+                        filtered.notice?.let {
+                            NoticeCard(notice = it)
+                        }
                     }
                 }
             }
-        }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            SectionHeader(
-                title = stringResource(R.string.launcher_windows),
-                count = filtered.windows.size,
-            )
-        }
-        if (filtered.windows.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyHint(stringResource(R.string.launcher_no_windows))
-            }
-        } else {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                WindowSection(
-                    windows = filtered.windows,
-                    cardHeight = cardHeight,
-                    stageFraction = stageFraction,
-                    warmExpanded = warmExpanded,
-                    icons = icons,
-                    thumbnails = thumbnails,
-                    enabled = enabled,
-                    onShowWindow = onShowWindow,
-                    onWindowLongPress = onWindowLongPress,
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                SectionHeader(
+                    title = stringResource(R.string.launcher_windows),
+                    count = filtered.windows.size,
                 )
             }
-        }
-
-        if (filtered.dock.isNotEmpty()) {
-            // A little air between the window cards and the Dock, on top of the grid's own gap.
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(Modifier.height(DOCK_TOP_GAP))
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionHeader(title = stringResource(R.string.launcher_dock))
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                DockRow(
-                    apps = filtered.dock,
-                    icons = icons,
-                    enabled = enabled,
-                    onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
-                    onLongClick = onAppLongPress,
-                )
-            }
-        }
-
-        // The library is composed as soon as the expanded stage is warmed, while the sheet is still
-        // on the compact detent: its items sit below the Dock, outside the compact surface, and
-        // stay fully transparent. Its icons therefore decode while the user is still at level 1
-        // instead of in the frame that swaps stages.
-        val hideExpanded = !expanded
-        // While the stage is not fully expanded, the fade lives in a layer whose alpha is read in
-        // the draw phase. Once it is expanded, no wrapper is left behind: steady-state scrolling
-        // must not pay for a layer or a state read per tile.
-        fun Modifier.stageFade(): Modifier = if (expanded) {
-            this
-        } else {
-            graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
-        }
-        if (warmExpanded && (filtered.apps.isNotEmpty() || query.isBlank())) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(
-                    modifier = Modifier
-                        .stageFade()
-                        .testTag("launcher-all-apps")
-                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
-                ) {
-                    SectionHeader(
-                        title = stringResource(R.string.launcher_all_apps),
-                        count = filtered.apps.size,
+            if (filtered.windows.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
+                    EmptyHint(stringResource(R.string.launcher_no_windows))
+                }
+            } else {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "windows") {
+                    WindowSection(
+                        windows = filtered.windows,
+                        cardHeight = cardHeight,
+                        expanded = expanded,
+                        stageFraction = stageFraction,
+                        warmExpanded = warmExpanded,
+                        iconLookup = iconLookup,
+                        thumbnailLookup = thumbnailLookup,
+                        enabled = enabled,
+                        onShowWindow = onShowWindow,
+                        onWindowLongPress = onWindowLongPress,
                     )
                 }
             }
-            gridItems(filtered.apps, key = { it.path }) { app ->
-                Box(
-                    modifier = Modifier
-                        .stageFade()
-                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
-                ) {
+
+            if (filtered.dock.isNotEmpty()) {
+                // A little air between the window cards and the Dock, on top of the grid's own gap.
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "spacer") {
+                    Spacer(Modifier.height(DOCK_TOP_GAP))
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                    SectionHeader(title = stringResource(R.string.launcher_dock))
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "dock") {
+                    DockRow(
+                        apps = filtered.dock,
+                        iconLookup = iconLookup,
+                        enabled = enabled,
+                        onClick = { onOpenApp(LauncherAppInfo(it.path, it.name, it.name)) },
+                        onLongClick = onAppLongPress,
+                    )
+                }
+            }
+
+            // The library is composed as soon as the expanded stage is warmed, while the sheet is still
+            // on the compact detent: its items sit below the Dock, outside the compact surface, and
+            // stay fully transparent. Its icons therefore decode while the user is still at level 1
+            // instead of in the frame that swaps stages.
+            if (warmExpanded && (filtered.apps.isNotEmpty() || query.isBlank())) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                if (!expanded) {
+                                    Modifier
+                                        .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                                        .clearAndSetSemantics {}
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .testTag("launcher-all-apps"),
+                    ) {
+                        SectionHeader(
+                            title = stringResource(R.string.launcher_all_apps),
+                            count = filtered.apps.size,
+                        )
+                    }
+                }
+                gridItems(
+                    filtered.apps,
+                    key = { it.path },
+                    contentType = { "app" },
+                ) { app ->
+                    val tileModifier = if (!expanded) {
+                        Modifier
+                            .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                            .clearAndSetSemantics {}
+                    } else {
+                        Modifier
+                    }
                     AppTile(
                         app = app,
-                        icon = icons[app.path],
+                        iconLookup = iconLookup,
                         enabled = enabled && expanded,
+                        labelStyle = appLabelStyle,
                         onClick = { onOpenApp(app) },
                         onLongClick = { onAppLongPress(app.path) },
+                        modifier = tileModifier,
                     )
                 }
             }
-        }
 
-        if (warmExpanded && filtered.isEmpty && query.isNotBlank()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(
-                    modifier = Modifier
-                        .stageFade()
-                        .then(if (hideExpanded) Modifier.clearAndSetSemantics {} else Modifier),
-                ) {
-                    EmptyHint(stringResource(R.string.launcher_no_matches))
+            if (warmExpanded && filtered.isEmpty && query.isNotBlank()) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
+                    Box(
+                        modifier = if (!expanded) {
+                            Modifier
+                                .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                                .clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        EmptyHint(stringResource(R.string.launcher_no_matches))
+                    }
                 }
             }
         }
@@ -534,22 +621,22 @@ private fun LauncherBody(
  * The window area. Both stages are laid out once at their own row count: the compact one in a
  * single row, the expanded one in two. Once the expanded stage is warm, the incoming strip has
  * already been composed and decoded, so the release only fades one over the other while the
- * container's height follows the fraction. The hidden strip is kept out of the semantics tree.
+ * container's height follows [stageFraction] in the layout phase without recomposing. The compact
+ * strip is omitted once settled at expanded.
  */
 @Composable
 private fun WindowSection(
     windows: List<LauncherWindowInfo>,
     cardHeight: Dp,
+    expanded: Boolean,
     stageFraction: () -> Float,
     warmExpanded: Boolean,
-    icons: Map<String, ByteArray>,
-    thumbnails: Map<Long, ByteArray>,
+    iconLookup: BlobLookup<String>,
+    thumbnailLookup: BlobLookup<Long>,
     enabled: Boolean,
     onShowWindow: (LauncherWindowInfo) -> Unit,
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
 ) {
-    val compactScroll = rememberScrollState()
-    val expandedScroll = rememberScrollState()
     val compactRows = remember(windows) { windowRows(windows, rows = 1) }
     val expandedRows = remember(windows) { windowRows(windows, rows = 2) }
     val compactHeight = windowStripHeight(compactRows, cardHeight)
@@ -565,44 +652,42 @@ private fun WindowSection(
             .clipToBounds(),
     ) {
         if (warmExpanded) {
-            WindowStrip(
-                rowsOfWindows = compactRows,
-                cardHeight = cardHeight,
-                icons = icons,
-                thumbnails = thumbnails,
-                enabled = enabled,
-                // Only the visible stage may take the finger: the hidden strip is still composed
-                // (so the release only fades), and an invisible sibling would otherwise win the
-                // hit test for horizontal drags and taps over the one below it.
-                active = compactInFront,
-                tagPrefix = "compact-window",
-                scrollState = compactScroll,
-                modifier = Modifier
-                    .graphicsLayer { alpha = (1f - stageFraction()).coerceIn(0f, 1f) }
-                    // The visible stage must be above the hidden one for hit testing too: the
-                    // hidden strip is still composed and would otherwise take the finger.
-                    .zIndex(if (compactInFront) 1f else 0f)
-                    .then(
-                        if (compactInFront) {
-                            Modifier
-                        } else {
-                            Modifier.clearAndSetSemantics {}
-                        },
-                    ),
-                onShowWindow = onShowWindow,
-                onWindowLongPress = onWindowLongPress,
-            )
+            if (!expanded) {
+                WindowStrip(
+                    rowsOfWindows = compactRows,
+                    cardHeight = cardHeight,
+                    iconLookup = iconLookup,
+                    thumbnailLookup = thumbnailLookup,
+                    enabled = enabled,
+                    // Only the visible stage may take the finger: the hidden strip is still
+                    // composed (so the release only fades), and an invisible sibling would
+                    // otherwise win the hit test for horizontal drags and taps over the one below it.
+                    active = compactInFront,
+                    tagPrefix = "compact-window",
+                    modifier = Modifier
+                        .graphicsLayer { alpha = (1f - stageFraction()).coerceIn(0f, 1f) }
+                        .zIndex(if (compactInFront) 1f else 0f)
+                        .then(if (compactInFront) Modifier else Modifier.clearAndSetSemantics {}),
+                    onShowWindow = onShowWindow,
+                    onWindowLongPress = onWindowLongPress,
+                )
+            }
             WindowStrip(
                 rowsOfWindows = expandedRows,
                 cardHeight = cardHeight,
-                icons = icons,
-                thumbnails = thumbnails,
+                iconLookup = iconLookup,
+                thumbnailLookup = thumbnailLookup,
                 enabled = enabled,
                 active = !compactInFront,
                 tagPrefix = "window",
-                scrollState = expandedScroll,
                 modifier = Modifier
-                    .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                    .then(
+                        if (!expanded) {
+                            Modifier.graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .zIndex(if (compactInFront) 0f else 1f)
                     .then(
                         if (compactInFront) {
@@ -760,12 +845,11 @@ private fun LauncherLoading(
 private fun WindowStrip(
     rowsOfWindows: List<List<LauncherWindowInfo>>,
     cardHeight: Dp,
-    icons: Map<String, ByteArray>,
-    thumbnails: Map<Long, ByteArray>,
+    iconLookup: BlobLookup<String>,
+    thumbnailLookup: BlobLookup<Long>,
     enabled: Boolean,
     active: Boolean,
     tagPrefix: String,
-    scrollState: ScrollState,
     onShowWindow: (LauncherWindowInfo) -> Unit,
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
     modifier: Modifier = Modifier,
@@ -776,24 +860,68 @@ private fun WindowStrip(
         }
     }
     val stripHeight = windowStripHeight(rowsOfWindows, cardHeight)
-    Box(
+    var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    val maxScrollPx = remember { mutableFloatStateOf(0f) }
+    val scrollableState = rememberScrollableState { delta ->
+        val previous = scrollOffsetPx
+        val next = (previous - delta).coerceIn(0f, maxScrollPx.floatValue)
+        scrollOffsetPx = next
+        previous - next
+    }
+    SubcomposeLayout(
         modifier = modifier
             .fillMaxWidth()
             .height(stripHeight)
+            .clipToBounds()
             // The stage that is faded out keeps its cards composed but takes no gestures, so a
             // horizontal swipe at level 1 scrolls the one-row strip the user can see.
-            .then(if (active) Modifier.horizontalScroll(scrollState) else Modifier),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(WINDOW_ROW_GAP)) {
-            rowsOfWindows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(WINDOW_COLUMN_GAP)) {
-                    row.forEach { window ->
-                        val size = sizes.getValue(window.id)
+            .then(
+                if (active) {
+                    Modifier.scrollable(
+                        state = scrollableState,
+                        orientation = Orientation.Horizontal,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+    ) { constraints ->
+        val gapPx = WINDOW_COLUMN_GAP.roundToPx()
+        val rowGapPx = WINDOW_ROW_GAP.roundToPx()
+        val rowHeightPx = (cardHeight + WINDOW_INFO_HEIGHT).roundToPx()
+        val prefetchPx = 120.dp.roundToPx()
+
+        var maxRowWidthPx = 0
+        for (row in rowsOfWindows) {
+            var widthPx = 0
+            for (i in row.indices) {
+                if (i > 0) widthPx += gapPx
+                widthPx += sizes.getValue(row[i].id).width.roundToPx()
+            }
+            if (widthPx > maxRowWidthPx) maxRowWidthPx = widthPx
+        }
+        val viewportWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else maxRowWidthPx
+        val maxScroll = (maxRowWidthPx - viewportWidth).coerceAtLeast(0).toFloat()
+        maxScrollPx.floatValue = maxScroll
+        val offset = scrollOffsetPx.coerceIn(0f, maxScroll).roundToInt()
+        val visibleStart = offset - prefetchPx
+        val visibleEnd = offset + viewportWidth + prefetchPx
+
+        val placements = ArrayList<Triple<Placeable, Int, Int>>()
+        for (rowIndex in rowsOfWindows.indices) {
+            val row = rowsOfWindows[rowIndex]
+            val y = rowIndex * (rowHeightPx + rowGapPx)
+            var x = 0
+            for (window in row) {
+                val size = sizes.getValue(window.id)
+                val wPx = size.width.roundToPx()
+                if (x + wPx >= visibleStart && x <= visibleEnd) {
+                    val measurables = subcompose(window.id) {
                         WindowCard(
                             window = window,
                             size = size,
-                            thumbnail = thumbnails[window.id],
-                            icon = window.appPath?.let { icons[it] },
+                            iconLookup = iconLookup,
+                            thumbnailLookup = thumbnailLookup,
                             enabled = enabled,
                             active = active,
                             tagPrefix = tagPrefix,
@@ -804,7 +932,17 @@ private fun WindowStrip(
                                 .testTag("$tagPrefix-${window.id}"),
                         )
                     }
+                    val cardConstraints = Constraints.fixed(wPx, rowHeightPx)
+                    for (m in measurables) {
+                        placements.add(Triple(m.measure(cardConstraints), x - offset, y))
+                    }
                 }
+                x += wPx + gapPx
+            }
+        }
+        layout(viewportWidth, stripHeight.roundToPx()) {
+            for (item in placements) {
+                item.first.placeRelative(item.second, item.third)
             }
         }
     }
@@ -848,8 +986,8 @@ private fun SectionHeader(
 private fun WindowCard(
     window: LauncherWindowInfo,
     size: LauncherCardSize,
-    thumbnail: ByteArray?,
-    icon: ByteArray?,
+    iconLookup: BlobLookup<String>,
+    thumbnailLookup: BlobLookup<Long>,
     enabled: Boolean,
     active: Boolean,
     tagPrefix: String,
@@ -884,7 +1022,13 @@ private fun WindowCard(
                 .testTag("$tagPrefix-app-${window.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppAvatar(icon = icon, name = window.appName, size = 18.dp)
+            KeyedAppAvatar(
+                key = window.appPath,
+                lookup = iconLookup,
+                name = window.appName,
+                size = 18.dp,
+                contentDescription = null,
+            )
             Spacer(Modifier.width(WINDOW_INFO_GAP))
             Text(
                 text = window.appName,
@@ -895,37 +1039,22 @@ private fun WindowCard(
             )
         }
         Spacer(Modifier.height(WINDOW_INFO_GAP))
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(size.height)
+                .clip(WindowPreviewShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
                 .testTag("$tagPrefix-preview-${window.id}"),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                // The picture fills the card, so its height is the size to decode to. Both strips
-                // ask for the same bucket and share one decode.
-                val targetPx = with(LocalDensity.current) { size.height.toPx() }.roundToInt()
-                val image = rememberBlobImage(thumbnail, targetPx)
-                if (image != null) {
-                    Image(
-                        bitmap = image,
-                        contentDescription = window.title,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    AppAvatar(icon = icon, name = window.appName, size = 28.dp)
-                }
-            }
+            val targetPx = with(LocalDensity.current) { size.height.toPx() }.roundToInt()
+            WindowPreview(
+                window = window,
+                targetPx = targetPx,
+                thumbnailLookup = thumbnailLookup,
+                iconLookup = iconLookup,
+            )
         }
         Spacer(Modifier.height(WINDOW_INFO_GAP))
         Box(
@@ -947,11 +1076,39 @@ private fun WindowCard(
     }
 }
 
+@Composable
+private fun WindowPreview(
+    window: LauncherWindowInfo,
+    targetPx: Int,
+    thumbnailLookup: BlobLookup<Long>,
+    iconLookup: BlobLookup<String>,
+) {
+    // Both strips ask for the same bucket and share one decode; reading the lookup here limits
+    // thumbnail arrival recompositions to this preview box alone.
+    val image = rememberBlobImage(thumbnailLookup[window.id], targetPx)
+    if (image != null) {
+        Image(
+            bitmap = image,
+            contentDescription = window.title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        KeyedAppAvatar(
+            key = window.appPath,
+            lookup = iconLookup,
+            name = window.appName,
+            size = 28.dp,
+            contentDescription = null,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DockRow(
     apps: List<LauncherDockInfo>,
-    icons: Map<String, ByteArray>,
+    iconLookup: BlobLookup<String>,
     enabled: Boolean,
     onClick: (LauncherDockInfo) -> Unit,
     onLongClick: (String) -> Unit,
@@ -980,7 +1137,13 @@ private fun DockRow(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AppAvatar(icon = icons[app.path], name = app.name, size = 44.dp)
+                    KeyedAppAvatar(
+                        key = app.path,
+                        lookup = iconLookup,
+                        name = app.name,
+                        size = 44.dp,
+                        contentDescription = app.name,
+                    )
                     if (app.isRunning) {
                         Box(
                             modifier = Modifier
@@ -1006,13 +1169,15 @@ private fun DockRow(
 @Composable
 private fun AppTile(
     app: LauncherAppInfo,
-    icon: ByteArray?,
+    iconLookup: BlobLookup<String>,
     enabled: Boolean,
+    labelStyle: TextStyle,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
                 enabled = enabled,
@@ -1021,53 +1186,140 @@ private fun AppTile(
             )
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        AppAvatar(icon = icon, name = app.name, size = 48.dp)
-        Spacer(Modifier.height(4.dp))
-        Text(
+        KeyedAppAvatar(
+            key = app.path,
+            lookup = iconLookup,
+            name = app.name,
+            size = 48.dp,
+            contentDescription = null,
+        )
+        BasicText(
             text = app.name,
-            style = MaterialTheme.typography.labelSmall,
+            style = labelStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
 @Composable
-internal fun AppAvatar(icon: ByteArray?, name: String, size: Dp) {
+private fun KeyedAppAvatar(
+    key: String?,
+    lookup: BlobLookup<String>,
+    name: String,
+    size: Dp,
+    contentDescription: String? = name,
+) {
+    AppAvatar(
+        icon = key?.let(lookup::get),
+        name = name,
+        size = size,
+        contentDescription = contentDescription,
+    )
+}
+
+@Composable
+internal fun AppAvatar(
+    icon: ByteArray?,
+    name: String,
+    size: Dp,
+    contentDescription: String? = name,
+) {
     // One bucket for every icon use, so the Dock, a window card and the app grid share a decode
     // instead of asking for 18/28/44/48 dp variants of the same picture.
-    val targetPx = with(LocalDensity.current) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
-    val image = rememberBlobImage(icon, targetPx)
-    val shape = RoundedCornerShape(size * 0.24f)
-    Box(
-        modifier = Modifier.size(size).clip(shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+    val defaults = LocalAvatarDefaults.current
+    val targetPx = defaults?.targetPx
+        ?: with(LocalDensity.current) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
+    val imageState = rememberBlobImageState(icon, targetPx)
+    AppAvatarCanvas(
+        imageState = imageState,
+        name = name,
+        size = size,
+        contentDescription = contentDescription,
+        defaults = defaults,
+    )
+}
+
+@Composable
+private fun AppAvatarCanvas(
+    imageState: State<ImageBitmap?>,
+    name: String,
+    size: Dp,
+    contentDescription: String?,
+    defaults: AvatarDefaults?,
+) {
+    // Always emit a single Spacer node whether the icon is decoded or still a placeholder. Reading
+    // imageState.value inside graphicsLayer and drawWithCache updates in the draw/render phase
+    // without replacing nodes, changing semantics, or breaking LazyVerticalGrid slot reuse.
+    val bgColor = defaults?.bgColor ?: MaterialTheme.colorScheme.surfaceVariant
+    val textColor = defaults?.textColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val textStyle = when {
+        size >= 36.dp -> defaults?.titleMedium ?: MaterialTheme.typography.titleMedium
+        size >= 24.dp -> defaults?.labelLarge ?: MaterialTheme.typography.labelLarge
+        else -> defaults?.labelSmall ?: MaterialTheme.typography.labelSmall
     }
+    val textMeasurer = defaults?.textMeasurer ?: rememberTextMeasurer(cacheSize = 16)
+    val initial = remember(name) {
+        name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    }
+    val avatarShape: Shape = remember(size) { RoundedCornerShape(size * AVATAR_CORNER_RATIO) }
+    val semanticsModifier = if (contentDescription != null) {
+        Modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        Modifier
+    }
+    Spacer(
+        modifier = Modifier
+            .size(size)
+            .then(semanticsModifier)
+            .graphicsLayer {
+                val hasImage = imageState.value != null
+                clip = hasImage
+                if (hasImage) shape = avatarShape
+            }
+            .drawWithCache {
+                val cornerPx = this.size.minDimension * AVATAR_CORNER_RATIO
+                val radius = CornerRadius(cornerPx, cornerPx)
+                val image = imageState.value
+                if (image != null) {
+                    val scale = minOf(
+                        this.size.width / image.width.coerceAtLeast(1),
+                        this.size.height / image.height.coerceAtLeast(1),
+                    )
+                    val dstW = (image.width * scale).roundToInt().coerceAtLeast(1)
+                    val dstH = (image.height * scale).roundToInt().coerceAtLeast(1)
+                    val dstOffset = IntOffset(
+                        x = ((this.size.width - dstW) / 2f).roundToInt(),
+                        y = ((this.size.height - dstH) / 2f).roundToInt(),
+                    )
+                    val dstSize = IntSize(dstW, dstH)
+                    onDrawBehind {
+                        drawImage(
+                            image = image,
+                            dstOffset = dstOffset,
+                            dstSize = dstSize,
+                            filterQuality = FilterQuality.Medium,
+                        )
+                    }
+                } else {
+                    val measured = textMeasurer.measure(
+                        text = initial,
+                        style = textStyle.copy(color = textColor),
+                    )
+                    val textOffset = Offset(
+                        x = (this.size.width - measured.size.width) / 2f,
+                        y = (this.size.height - measured.size.height) / 2f,
+                    )
+                    onDrawBehind {
+                        drawRoundRect(color = bgColor, cornerRadius = radius)
+                        drawText(measured, topLeft = textOffset)
+                    }
+                }
+            },
+    )
 }
 
 @Composable

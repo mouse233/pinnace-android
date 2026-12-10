@@ -1,35 +1,80 @@
 package app.pinnace.android.ui.remote
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 
 /**
- * An icon or window picture from a host blob, decoded and cached off the main thread.
+ * Per-key blob lookup so an arriving icon or thumbnail invalidates only the leaf composable that
+ * reads that key instead of recomposing the whole launcher.
+ */
+@Stable
+internal fun interface BlobLookup<K> {
+    operator fun get(key: K): ByteArray?
+}
+
+/**
+ * Reactive per-key store backed by individual [MutableState] slots. Updating a batch from
+ * `RemoteSession` notifies only the currently composed items whose key actually changed.
+ */
+@Stable
+internal class KeyedBlobs<K> : BlobLookup<K> {
+    private val states = HashMap<K, MutableState<ByteArray?>>()
+    private val snapshot = HashMap<K, ByteArray>()
+
+    fun updateFrom(map: Map<K, ByteArray>) {
+        for ((key, value) in map) {
+            val previous = snapshot[key]
+            if (previous !== value) {
+                snapshot[key] = value
+                states[key]?.value = value
+            }
+        }
+        if (snapshot.size > map.size) {
+            val iterator = snapshot.keys.iterator()
+            while (iterator.hasNext()) {
+                val key = iterator.next()
+                if (key !in map) {
+                    iterator.remove()
+                    states[key]?.value = null
+                }
+            }
+        }
+    }
+
+    override operator fun get(key: K): ByteArray? =
+        states.getOrPut(key) { mutableStateOf(snapshot[key]) }.value
+}
+
+/**
+ * Returns a [State] holding the decoded [ImageBitmap] for [bytes] at [targetPx].
  *
- * [targetPx] is the size the picture is drawn at, in pixels; the blob is downsampled to it and the
- * result is cached under that size. Pass 0 when the drawn size is not known (a full-screen
- * preview), which decodes at the blob's own size. The same blob instance is shared by the host's
- * snapshot, so scrolling an item out of view and back reuses the cached decode instead of starting
- * another one.
+ * Cache hits populate the state synchronously on the first composition without launching a
+ * coroutine. Observers that read [State.value] inside draw blocks update directly in the draw
+ * phase without triggering recomposition.
  */
 @Composable
-internal fun rememberBlobImage(bytes: ByteArray?, targetPx: Int = 0): ImageBitmap? {
+internal fun rememberBlobImageState(bytes: ByteArray?, targetPx: Int = 0): State<ImageBitmap?> {
     val cache = LocalBlobImages.current
-    // A cached decode is available synchronously, so a tile that scrolls back in has its picture
-    // in its first frame instead of a placeholder followed by a second composition. The branch is
-    // stable for a given blob and size, so a hit does not pay for a coroutine at all.
-    val cached = remember(cache, bytes, targetPx) { cache.cached(bytes, targetPx) }
-    if (cached != null) return cached
-    val image by produceState<ImageBitmap?>(
-        initialValue = null,
-        cache,
-        bytes,
-        targetPx,
-    ) {
-        value = cache.load(bytes, targetPx)
+    val state = remember(cache, bytes, targetPx) {
+        mutableStateOf(cache.getCached(bytes, targetPx))
     }
-    return image
+    if (state.value == null && bytes != null) {
+        LaunchedEffect(cache, bytes, targetPx) {
+            state.value = cache.load(bytes, targetPx)
+        }
+    }
+    return state
 }
+
+/**
+ * An icon or window picture from a host blob, decoded and cached off the main thread.
+ */
+@Composable
+internal fun rememberBlobImage(bytes: ByteArray?, targetPx: Int = 0): ImageBitmap? =
+    rememberBlobImageState(bytes, targetPx).value
