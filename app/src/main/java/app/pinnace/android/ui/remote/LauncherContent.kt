@@ -1025,7 +1025,9 @@ private fun WindowCard(
             Spacer(Modifier.width(WINDOW_INFO_GAP))
             Text(
                 text = window.appName,
-                style = MaterialTheme.typography.labelLarge,
+                // Same size as the window title underneath, so the caption above and below the
+                // preview form one quiet pair.
+                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1191,7 +1193,7 @@ private fun AppTile(
             key = app.path,
             lookup = iconLookup,
             name = app.name,
-            size = 48.dp,
+            size = 56.dp,
             contentDescription = null,
         )
         BasicText(
