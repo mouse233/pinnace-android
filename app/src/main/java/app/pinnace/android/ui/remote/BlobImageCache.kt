@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.withPermit
  * use (a Dock icon, the small icon beside a window name) shares this one decode instead of asking
  * for its own.
  */
-internal const val ICON_TARGET_DP = 48f
+internal const val ICON_TARGET_DP = 56f
 
 /**
  * How much a source blob has to be downsampled for a target drawn size. Only powers of two are

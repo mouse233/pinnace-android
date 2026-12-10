@@ -47,6 +47,26 @@ class PinnaceNavigator(
         backStack.add(Route.EditHost(profileId))
     }
 
+    /** Opens the unified Add device page from the device list's FAB. */
+    fun addDevice() {
+        if (backStack.lastOrNull() !is Route.Devices) return
+        backStack.add(Route.AddDevice)
+    }
+
+    /** Adds the manual form on top of Add device, keeping discovery behind it. */
+    fun addHostManually() {
+        if (backStack.lastOrNull() !is Route.AddDevice) return
+        backStack.add(Route.EditHost())
+    }
+
+    /** Opens the host editor prefilled with a discovered host's name and address. */
+    fun configureDiscovered(name: String, host: String, port: Int) {
+        if (backStack.lastOrNull() !is Route.AddDevice) return
+        backStack.add(
+            Route.EditHost(draftName = name, draftHost = host, draftPort = port),
+        )
+    }
+
     fun connect(profileId: String) {
         if (backStack.lastOrNull() !is Route.Devices) return
         backStack.add(Route.Connect(profileId))

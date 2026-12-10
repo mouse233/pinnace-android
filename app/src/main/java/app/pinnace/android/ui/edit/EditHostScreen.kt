@@ -90,6 +90,10 @@ fun EditHostScreen(
     profileId: String?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    /** Prefill for a new profile, used by a discovered host from the Add device page. */
+    draftName: String? = null,
+    draftHost: String? = null,
+    draftPort: Int? = null,
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -129,8 +133,18 @@ fun EditHostScreen(
         }
     }
 
-    LaunchedEffect(profileId) {
-        if (profileId == null) return@LaunchedEffect
+    LaunchedEffect(profileId, draftName, draftHost, draftPort) {
+        if (profileId == null) {
+            // A discovered host arrives with everything but its pairing already known.
+            draftName?.takeIf { it.isNotBlank() }?.let { name = it }
+            draftHost?.takeIf { it.isNotBlank() }?.let { address ->
+                addresses.clear()
+                addresses.add(
+                    AddressField(address, (draftPort ?: DEFAULT_HOST_PORT).toString()),
+                )
+            }
+            return@LaunchedEffect
+        }
         val profile = hosts.get(profileId) ?: return@LaunchedEffect
         existing = profile
         name = profile.name

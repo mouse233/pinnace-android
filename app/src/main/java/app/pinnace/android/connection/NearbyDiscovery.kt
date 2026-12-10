@@ -25,7 +25,12 @@ class NearbyDiscovery(context: Context) {
         val keyHint: String?,
     )
 
-    fun discover(): Flow<List<Found>> = callbackFlow {
+    /**
+     * [onStartFailed] fires when the system refuses to start discovery, so a caller can tell a
+     * failed scan apart from a network where nothing is advertising. Collecting the flow is what
+     * keeps discovery running; cancelling collection stops it.
+     */
+    fun discover(onStartFailed: () -> Unit = {}): Flow<List<Found>> = callbackFlow {
         val found = linkedMapOf<String, Found>()
         val resolving = mutableSetOf<String>()
 
@@ -35,6 +40,7 @@ class NearbyDiscovery(context: Context) {
             override fun onDiscoveryStopped(serviceType: String) = Unit
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                onStartFailed()
                 close()
             }
 
@@ -84,6 +90,7 @@ class NearbyDiscovery(context: Context) {
         try {
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
         } catch (_: IllegalArgumentException) {
+            onStartFailed()
             close()
         }
 

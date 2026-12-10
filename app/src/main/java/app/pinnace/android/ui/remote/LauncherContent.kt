@@ -41,13 +41,13 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -250,6 +250,12 @@ private data class AvatarDefaults(
 private val LocalAvatarDefaults = staticCompositionLocalOf<AvatarDefaults?> { null }
 
 /**
+ * The Dock tray's fill for a skin that wants its own tray (the always-black remote skin takes the
+ * iOS tray tint from the reference screenshot). Null keeps the app theme's container colour.
+ */
+internal val LocalLauncherDockColor = staticCompositionLocalOf<Color?> { null }
+
+/**
  * The launcher the host sends after a session starts: its open windows, its Dock, and every app it
  * can open. The drawer lays this one layout out once at its open size; the lower detent clips it
  * below the Dock. [stageFraction] is 0 for the compact content and 1 for the expanded one. It is
@@ -268,8 +274,6 @@ internal fun LauncherContent(
     cardHeight: Dp,
     query: String,
     onQueryChange: (String) -> Unit,
-    hostName: String,
-    isController: Boolean,
     snapshot: LauncherSnapshot?,
     icons: Map<String, ByteArray>,
     thumbnails: Map<Long, ByteArray>,
@@ -283,12 +287,12 @@ internal fun LauncherContent(
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
     onAppLongPress: (String) -> Unit,
     onRetry: () -> Unit,
-    onTakeControl: () -> Unit,
-    onStats: () -> Unit,
     onMore: () -> Unit,
     moreExpanded: Boolean,
     moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    // The device-name row is gone, but a viewer still may not launch anything on the Mac.
+    isController: Boolean = true,
     iconLookup: BlobLookup<String> = remember(icons) { BlobLookup { icons[it] } },
     thumbnailLookup: BlobLookup<Long> = remember(thumbnails) { BlobLookup { thumbnails[it] } },
 ) {
@@ -304,8 +308,6 @@ internal fun LauncherContent(
         filtered = filtered,
         query = query,
         onQueryChange = onQueryChange,
-        hostName = hostName,
-        isController = isController,
         cardHeight = cardHeight,
         iconLookup = iconLookup,
         thumbnailLookup = thumbnailLookup,
@@ -320,8 +322,6 @@ internal fun LauncherContent(
         onWindowLongPress = onWindowLongPress,
         onAppLongPress = onAppLongPress,
         onRetry = onRetry,
-        onTakeControl = onTakeControl,
-        onStats = onStats,
         onMore = onMore,
         moreExpanded = moreExpanded,
         moreMenu = moreMenu,
@@ -335,8 +335,6 @@ private fun LauncherBody(
     filtered: LauncherSnapshot,
     query: String,
     onQueryChange: (String) -> Unit,
-    hostName: String,
-    isController: Boolean,
     cardHeight: Dp,
     iconLookup: BlobLookup<String>,
     thumbnailLookup: BlobLookup<Long>,
@@ -351,8 +349,6 @@ private fun LauncherBody(
     onWindowLongPress: (LauncherWindowInfo) -> Unit,
     onAppLongPress: (String) -> Unit,
     onRetry: () -> Unit,
-    onTakeControl: () -> Unit,
-    onStats: () -> Unit,
     onMore: () -> Unit,
     moreExpanded: Boolean,
     moreMenu: @Composable (Boolean) -> Unit,
@@ -427,81 +423,45 @@ private fun LauncherBody(
         labelSmall.copy(color = onSurface, textAlign = TextAlign.Center)
     }
     CompositionLocalProvider(LocalAvatarDefaults provides avatarDefaults) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(80.dp),
-            state = gridState,
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
-            verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            userScrollEnabled = scrollEnabled,
-        ) {
-            // Host header, search and any banner: expanded-only. The item stays in the grid even at
-            // compact so the spacing after it never changes; its content is measured at full size and
-            // collapsed to zero height while the stage is compact. Once the sheet has warmed the
-            // expanded stage it is kept composed (and measured) while invisible, so the release does
-            // not pay for its first composition.
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                if (warmExpanded) {
-                    Column(
-                        modifier = Modifier
-                            .clipToBounds()
-                            .then(
-                                if (expanded) {
-                                    Modifier
-                                } else {
-                                    Modifier
-                                        .collapseVertically(stageFraction)
-                                        .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
-                                        .clearAndSetSemantics {}
-                                },
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
-                    ) {
-                        LauncherHeader(
-                            hostName = hostName,
-                            isController = isController,
-                            enabled = expanded,
-                            onTakeControl = onTakeControl,
-                            onStats = onStats,
-                            onMore = onMore,
-                            moreExpanded = moreExpanded,
-                            moreMenu = moreMenu,
-                        )
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = expanded,
-                            placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            trailingIcon = if (query.isNotEmpty()) {
-                                {
-                                    IconButton(
-                                        onClick = { onQueryChange("") },
-                                        enabled = expanded,
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Clear,
-                                            contentDescription = stringResource(R.string.clear_search),
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(28.dp),
-                        )
-                        problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
-                            ProblemBanner(problem = it, onRetry = onRetry)
-                        }
-                        filtered.notice?.let {
-                            NoticeCard(notice = it)
+        Column(modifier = modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(80.dp),
+                state = gridState,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
+                verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                userScrollEnabled = scrollEnabled,
+            ) {
+                // Any banner stays at the top of the expanded content. The item is always present,
+                // even when empty, so the compact detent's fixed height never depends on whether a
+                // problem or a notice happened to arrive.
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "banners") {
+                    if (warmExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .clipToBounds()
+                                .then(
+                                    if (expanded) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .collapseVertically(stageFraction)
+                                            .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                                            .clearAndSetSemantics {}
+                                    },
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
+                        ) {
+                            problem?.takeIf { it != LauncherProblem.UNAVAILABLE }?.let {
+                                ProblemBanner(problem = it, onRetry = onRetry)
+                            }
+                            filtered.notice?.let {
+                                NoticeCard(notice = it)
+                            }
                         }
                     }
                 }
-            }
 
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                 SectionHeader(
@@ -613,6 +573,89 @@ private fun LauncherBody(
                     }
                 }
             }
+            }
+
+            // Pinned below the grid, like the iOS launcher: the search field is the launcher's
+            // last row and the More button sits beside it. It lives outside the scrolling grid,
+            // so the field never travels with the app library.
+            if (warmExpanded) {
+                LauncherSearchBar(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    expanded = expanded,
+                    stageFraction = stageFraction,
+                    onMore = onMore,
+                    moreExpanded = moreExpanded,
+                    moreMenu = moreMenu,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    expanded: Boolean,
+    stageFraction: () -> Float,
+    onMore: () -> Unit,
+    moreExpanded: Boolean,
+    moreMenu: @Composable (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+            .then(
+                if (expanded) {
+                    Modifier
+                } else {
+                    Modifier
+                        .graphicsLayer { alpha = stageFraction().coerceIn(0f, 1f) }
+                        .clearAndSetSemantics {}
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.weight(1f),
+            enabled = expanded,
+            placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        enabled = expanded,
+                    ) {
+                        Icon(
+                            Icons.Default.Clear,
+                            contentDescription = stringResource(R.string.clear_search),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+        )
+        Box {
+            FilledTonalIconButton(
+                onClick = onMore,
+                enabled = expanded,
+                modifier = Modifier.size(56.dp),
+            ) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.more_actions),
+                )
+            }
+            moreMenu(moreExpanded && expanded)
         }
     }
 }
@@ -742,56 +785,6 @@ private fun Modifier.fractionalHeight(
     val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
     layout(constraints.maxWidth, height) {
         placeable.place(0, 0)
-    }
-}
-
-@Composable
-private fun LauncherHeader(
-    hostName: String,
-    isController: Boolean,
-    enabled: Boolean,
-    onTakeControl: () -> Unit,
-    onStats: () -> Unit,
-    onMore: () -> Unit,
-    moreExpanded: Boolean,
-    moreMenu: @Composable (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = hostName,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (!isController) {
-            IconButton(onClick = onTakeControl, enabled = enabled) {
-                Icon(
-                    Icons.Default.TouchApp,
-                    contentDescription = stringResource(R.string.take_control),
-                )
-            }
-        }
-        IconButton(onClick = onStats, enabled = enabled) {
-            Icon(
-                Icons.Default.Info,
-                contentDescription = stringResource(R.string.show_stats),
-            )
-        }
-        // The same panel the remote bar's More button opens, anchored here so the official
-        // DropdownMenu grows out of this button.
-        Box {
-            IconButton(onClick = onMore, enabled = enabled) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.more_actions),
-                )
-            }
-            moreMenu(moreExpanded)
-        }
     }
 }
 
@@ -1032,7 +1025,9 @@ private fun WindowCard(
             Spacer(Modifier.width(WINDOW_INFO_GAP))
             Text(
                 text = window.appName,
-                style = MaterialTheme.typography.labelLarge,
+                // Same size as the window title underneath, so the caption above and below the
+                // preview form one quiet pair.
+                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1114,12 +1109,18 @@ private fun DockRow(
     onLongClick: (String) -> Unit,
 ) {
     // One step further from the sheet's surface, plus a hairline, so the Dock reads as its own
-    // tray instead of blending into the launcher behind it.
+    // tray instead of blending into the launcher behind it. A skin may supply its own tray tint,
+    // which then stands alone without the hairline.
+    val skinTray = LocalLauncherDockColor.current
     Surface(
         modifier = Modifier.fillMaxWidth().height(DOCK_ROW_HEIGHT),
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = skinTray ?: MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = if (skinTray == null) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -1192,7 +1193,7 @@ private fun AppTile(
             key = app.path,
             lookup = iconLookup,
             name = app.name,
-            size = 48.dp,
+            size = 56.dp,
             contentDescription = null,
         )
         BasicText(

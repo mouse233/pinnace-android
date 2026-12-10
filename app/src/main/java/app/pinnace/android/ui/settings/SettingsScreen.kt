@@ -49,6 +49,7 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
 import app.pinnace.android.data.DesktopSizeMode
+import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.ThemeMode
 import app.pinnace.android.diagnostics.CoreLog
 import androidx.compose.runtime.collectAsState
@@ -181,6 +182,31 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                         shape = SegmentedButtonDefaults.itemShape(index, modes.size),
                     ) {
                         Text(stringResource(themeLabel(mode)))
+                    }
+                }
+            }
+
+            Text(
+                stringResource(R.string.settings_remote_skin),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                stringResource(R.string.remote_skin_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val skins = RemoteSkin.entries
+                skins.forEachIndexed { index, skin ->
+                    SegmentedButton(
+                        selected = settings.remoteSkin == skin,
+                        onClick = {
+                            scope.launch { container.settings.setRemoteSkin(skin) }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, skins.size),
+                    ) {
+                        Text(stringResource(remoteSkinLabel(skin)))
                     }
                 }
             }
@@ -565,4 +591,9 @@ private fun desktopSizeLabel(size: DesktopSizeMode): Int = when (size) {
     DesktopSizeMode.Native -> R.string.desktop_size_native
     DesktopSizeMode.PixelPerfect -> R.string.desktop_size_pixel_perfect
     DesktopSizeMode.Large -> R.string.desktop_size_large
+}
+
+private fun remoteSkinLabel(skin: RemoteSkin): Int = when (skin) {
+    RemoteSkin.MatchAppearance -> R.string.remote_skin_match
+    RemoteSkin.AlwaysBlack -> R.string.remote_skin_black
 }
