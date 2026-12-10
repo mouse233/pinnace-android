@@ -12,9 +12,10 @@ launcher and display-correctness work; it changes no build inputs, permissions o
   emulator. There is no 32-bit ABI.
 - It is debuggable and signed with the local debug key, as every debug build is. It is not a store
   release.
-- `assembleRelease` builds an **unsigned** release APK (`isMinifyEnabled = false`). Release signing
-  is deliberately unset: no keystore or password belongs in this repository. Configure signing
-  through a local, untracked `keystore.properties` before distributing a release build.
+- `assembleRelease` builds an **unsigned** release APK with R8 code minification and resource
+  shrinking enabled (`isMinifyEnabled = true`, `isShrinkResources = true`). Release signing is
+  deliberately unset: no keystore or password belongs in this repository. Configure signing through
+  a local, untracked `keystore.properties` before distributing a release build.
 - CI uploads the debug APK and the test/lint reports for every push and pull request.
 
 First run:
@@ -87,9 +88,9 @@ The generated UniFFI bindings are committed so the build needs no binding genera
 | Debuggability | `debuggable` only in the debug build; release builds are not debuggable. |
 | Logging | Production code uses no `Log` calls for protocol, identity or media data. |
 
-Open items before a signed public release: release signing configuration kept outside the repo, a
-machine-generated transitive-license report, and a release build size/R8 pass (`minify` is off
-today).
+Open items before a signed public release: release signing configuration kept outside the repo,
+and signing/verifying the R8 release APK on a real device (transitive dependency licenses are
+generated in `THIRD_PARTY_NOTICES.md` and bundled into Settings → About).
 
 ## Test matrix status
 

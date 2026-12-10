@@ -18,7 +18,7 @@ android {
     compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
 
     defaultConfig {
-        applicationId = "app.pinnace.android"
+        applicationId = "io.github.mouse233.pinnace"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 2
@@ -32,8 +32,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // Release signing is intentionally unset until the publishing milestone.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Release signing is intentionally unset until a keystore is configured locally.
         }
     }
 
