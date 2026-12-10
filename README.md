@@ -1,3 +1,5 @@
+<img src="docs/assets/store-icon-512.png" width="72" height="72" alt="Pinnace (Unofficial) icon">
+
 # Pinnace for Android
 
 [![CI](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml/badge.svg)](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml)
