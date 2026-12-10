@@ -282,6 +282,14 @@
     <string name="settings_about">About</string>
     <string name="about_version">Pinnace %1$s</string>
     <string name="about_unofficial">Unofficial client for PinnaceHost. Direct IP and WireGuard connections.</string>
+    <string name="about_repository">Repository</string>
+    <string name="about_license">License</string>
+    <string name="about_license_name" translatable="false">Apache License 2.0</string>
+    <string name="about_third_party_licenses">Third-party licenses</string>
+    <string name="about_view">View</string>
+    <string name="about_close">Close</string>
+    <string name="about_legal_load_failed">The bundled license text could not be read.</string>
+    <string name="about_link_failed">No app could open %1$s.</string>
 
     <!-- WireGuard routes and tunnels -->
     <string name="failure_wireguard">The WireGuard tunnel is unavailable: %1$s</string>

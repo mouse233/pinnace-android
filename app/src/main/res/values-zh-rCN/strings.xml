@@ -282,6 +282,13 @@
     <string name="settings_about">关于</string>
     <string name="about_version">Pinnace %1$s</string>
     <string name="about_unofficial">PinnaceHost 的非官方客户端，支持直接 IP 与 WireGuard 连接。</string>
+    <string name="about_repository">仓库地址</string>
+    <string name="about_license">许可证</string>
+    <string name="about_third_party_licenses">第三方许可证</string>
+    <string name="about_view">查看</string>
+    <string name="about_close">关闭</string>
+    <string name="about_legal_load_failed">无法读取随应用打包的许可证文本。</string>
+    <string name="about_link_failed">没有可以打开 %1$s 的应用。</string>
 
     <!-- WireGuard 路由与隧道 -->
     <string name="failure_wireguard">WireGuard 隧道不可用：%1$s</string>

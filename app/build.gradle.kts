@@ -1,3 +1,9 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -44,6 +50,40 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+// The About page shows the license text that ships with the source tree. Copying it into generated
+// assets at build time avoids a second copy in the repository that would silently drift.
+abstract class SyncLegalAssets : DefaultTask() {
+    @get:InputFile
+    abstract val license: RegularFileProperty
+
+    @get:InputFile
+    abstract val notices: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun sync() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        license.get().asFile.copyTo(dir.resolve("LICENSE.txt"))
+        notices.get().asFile.copyTo(dir.resolve("THIRD_PARTY_NOTICES.md"))
+    }
+}
+
+val syncLegalAssets = tasks.register<SyncLegalAssets>("syncLegalAssets") {
+    license.set(rootProject.file("LICENSE"))
+    notices.set(rootProject.file("THIRD_PARTY_NOTICES.md"))
+    outputDir.set(layout.buildDirectory.dir("generated/legalAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(syncLegalAssets) { it.outputDir }
     }
 }
 

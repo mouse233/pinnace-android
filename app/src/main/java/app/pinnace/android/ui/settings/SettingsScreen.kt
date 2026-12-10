@@ -2,6 +2,7 @@ package app.pinnace.android.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +36,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -41,9 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
@@ -91,6 +97,9 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
             null
         } ?: "0.1.0"
     }
+    val uriHandler = LocalUriHandler.current
+    var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
+    var aboutMessage by remember { mutableStateOf<String?>(null) }
 
     // The archive is written where the person chose; the passphrase never leaves this process.
     val createArchive = rememberLauncherForActivityResult(
@@ -364,6 +373,36 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            AboutLinkRow(
+                label = stringResource(R.string.about_repository),
+                value = REPOSITORY_NAME,
+                onClick = {
+                    aboutMessage = null
+                    try {
+                        uriHandler.openUri(REPOSITORY_URL)
+                    } catch (_: Exception) {
+                        aboutMessage =
+                            resources.getString(R.string.about_link_failed, REPOSITORY_URL)
+                    }
+                },
+            )
+            AboutLinkRow(
+                label = stringResource(R.string.about_license),
+                value = stringResource(R.string.about_license_name),
+                onClick = { legalDocument = LegalDocument.License },
+            )
+            AboutLinkRow(
+                label = stringResource(R.string.about_third_party_licenses),
+                value = stringResource(R.string.about_view),
+                onClick = { legalDocument = LegalDocument.ThirdParty },
+            )
+            aboutMessage?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -577,9 +616,77 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
             },
         )
     }
+
+    legalDocument?.let { document ->
+        // The files are small and read once per opening, but keep I/O off the main thread.
+        val content by produceState<Result<String>?>(initialValue = null, document) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.assets.open(document.assetName).bufferedReader().use { it.readText() }
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { legalDocument = null },
+            title = { Text(stringResource(document.titleRes)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    val text = content
+                    Text(
+                        text = when {
+                            text == null -> ""
+                            text.isFailure -> stringResource(R.string.about_legal_load_failed)
+                            else -> text.getOrThrow()
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { legalDocument = null }) {
+                    Text(stringResource(R.string.about_close))
+                }
+            },
+        )
+    }
 }
 
 private const val MIN_PASSPHRASE = 8
+
+private const val REPOSITORY_URL = "https://github.com/mouse233/pinnace-android"
+private const val REPOSITORY_NAME = "github.com/mouse233/pinnace-android"
+
+private enum class LegalDocument(val assetName: String, val titleRes: Int) {
+    License("LICENSE.txt", R.string.about_license),
+    ThirdParty("THIRD_PARTY_NOTICES.md", R.string.about_third_party_licenses),
+}
+
+@Composable
+private fun AboutLinkRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
 
 private fun themeLabel(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.theme_system
