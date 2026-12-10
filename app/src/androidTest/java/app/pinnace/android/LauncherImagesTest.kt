@@ -6,6 +6,7 @@ import app.pinnace.android.ui.remote.BlobImageCache
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -17,6 +18,18 @@ class LauncherImagesTest {
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)
         bitmap.recycle()
         return bytes.toByteArray()
+    }
+
+    @Test
+    fun `getCached returns null before decode and the cached bitmap synchronously afterwards`() = runBlocking {
+        val cache = BlobImageCache(maxBytes = 8 * 1024 * 1024)
+        val blob = png(96, 96)
+
+        assertNull(cache.getCached(null, targetPx = 48))
+        assertNull(cache.getCached(blob, targetPx = 48))
+
+        val loaded = cache.load(blob, targetPx = 48)
+        assertSame(loaded, cache.getCached(blob, targetPx = 48))
     }
 
     @Test

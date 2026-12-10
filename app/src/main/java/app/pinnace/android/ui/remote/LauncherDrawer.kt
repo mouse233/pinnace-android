@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -121,6 +122,8 @@ internal fun LauncherDrawer(
     moreMenu: @Composable (Boolean) -> Unit = {},
     onProgressChange: (Float) -> Unit = {},
     onTopChange: (Float) -> Unit = {},
+    iconLookup: BlobLookup<String> = remember(icons) { BlobLookup { icons[it] } },
+    thumbnailLookup: BlobLookup<Long> = remember(thumbnails) { BlobLookup { thumbnails[it] } },
     bar: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
@@ -455,7 +458,7 @@ internal fun LauncherDrawer(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .alpha(contentOpacity),
+                                .graphicsLayer { alpha = contentOpacity },
                             contentAlignment = Alignment.TopCenter,
                         ) {
                             LauncherContent(
@@ -467,6 +470,8 @@ internal fun LauncherDrawer(
                                 snapshot = snapshot,
                                 icons = icons,
                                 thumbnails = thumbnails,
+                                iconLookup = iconLookup,
+                                thumbnailLookup = thumbnailLookup,
                                 problem = problem,
                                 isBusy = isBusy,
                                 stageFraction = fraction,
