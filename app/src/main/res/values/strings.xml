@@ -95,7 +95,9 @@
     <string name="failure_host_changed">A different device answered at this address, so the saved key does not match. Forget the pairing and pair again if this is expected.</string>
     <string name="failure_password">The Mac refused the password.</string>
     <string name="failure_pairing_closed">The Mac is not taking pairings. Open its pairing window and try again.</string>
-    <string name="failure_too_many">Too many attempts. Wait before trying again.</string>
+    <string name="failure_codes_used_up">Too many wrong pairing codes. Reopen the pairing window on the Mac and try again.</string>
+    <string name="failure_password_locked">Too many wrong passwords. Relaunch PinnaceHost on the Mac to unlock password checks.</string>
+    <string name="failure_password_busy">The Mac is checking another device’s password. Try again in a moment.</string>
     <string name="failure_denied">The Mac denied this device.</string>
     <string name="failure_identity">The saved device identity can’t be read. Reset it in Settings and pair again.</string>
     <string name="failure_protocol">The host and this app disagree about the protocol: %1$s</string>
@@ -123,6 +125,8 @@
     <string name="failure_unknown_provider">The Mac has no plugin named %1$s.</string>
     <string name="failure_thread_not_found">That conversation is no longer on the Mac.</string>
     <string name="failure_app_not_installed">The Mac does not have %1$s installed.</string>
+    <string name="failure_read_only">This conversation can only be continued on the Mac.</string>
+    <string name="failure_request_gone">That request isn’t waiting anymore.</string>
     <string name="retry">Retry</string>
 
     <string name="remote_starting">Starting the session…</string>
@@ -193,8 +197,12 @@
     <string name="unlock_enter_password">Enter the password instead</string>
     <string name="unlock_wrong_password">The Mac did not accept that password.</string>
     <string name="unlock_too_many">Too many attempts. Wait a moment before trying again.</string>
+    <string name="unlock_prompt_gone">The prompt closed on the Mac.</string>
     <string name="unlock_unavailable">This host does not allow remote unlock.</string>
     <string name="unlock_saved_unreadable">The saved password could not be read. Enter it again.</string>
+    <string name="auth_prompt_title">Mac requests authentication</string>
+    <string name="auth_prompt_authorize">Authorize</string>
+    <string name="auth_prompt_dismiss">Dismiss</string>
 
     <string name="launcher_windows">Windows</string>
     <string name="launcher_dock">Dock</string>

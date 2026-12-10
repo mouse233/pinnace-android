@@ -221,7 +221,9 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     is SessionFailure.HostRefused -> when (failure.reason) {
         AuthenticationFailure.WRONG_PASSWORD -> stringResource(R.string.failure_password)
         AuthenticationFailure.PAIRING_CLOSED -> stringResource(R.string.failure_pairing_closed)
-        AuthenticationFailure.TOO_MANY_ATTEMPTS -> stringResource(R.string.failure_too_many)
+        AuthenticationFailure.CODES_USED_UP -> stringResource(R.string.failure_codes_used_up)
+        AuthenticationFailure.PASSWORD_LOCKED -> stringResource(R.string.failure_password_locked)
+        AuthenticationFailure.PASSWORD_BUSY -> stringResource(R.string.failure_password_busy)
         AuthenticationFailure.DENIED -> stringResource(R.string.failure_denied)
     }
 
@@ -266,4 +268,6 @@ fun failureText(failure: Failure): String = when (failure) {
         stringResource(R.string.failure_app_not_installed, failure.app)
 
     is Failure.Other -> stringResource(R.string.failure_unknown, failure.detail)
+    Failure.ReadOnly -> stringResource(R.string.failure_read_only)
+    Failure.RequestGone -> stringResource(R.string.failure_request_gone)
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -58,17 +60,6 @@ internal fun UnlockOverlay(
     onBiometric: () -> Unit,
     onSubmitPassword: (String) -> Unit,
 ) {
-    var showPassword by remember(user, savedPassword, biometricAvailable) {
-        mutableStateOf(!savedPassword || !biometricAvailable)
-    }
-    var password by remember(user) { mutableStateOf("") }
-
-    fun submit() {
-        if (password.isEmpty() || busy) return
-        onSubmitPassword(password)
-        password = ""
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -107,83 +98,193 @@ internal fun UnlockOverlay(
                     textAlign = TextAlign.Center,
                 )
 
-                when {
-                    !unlockSupported -> Text(
-                        text = stringResource(R.string.unlock_unavailable),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                    )
+                PasswordUnlockControls(
+                    stateKey = user,
+                    unlockSupported = unlockSupported,
+                    savedPassword = savedPassword,
+                    biometricAvailable = biometricAvailable,
+                    failure = failure,
+                    busy = busy,
+                    message = message,
+                    submitLabel = stringResource(R.string.unlock_button),
+                    onBiometric = onBiometric,
+                    onSubmitPassword = onSubmitPassword,
+                )
+            }
+        }
+    }
+}
 
-                    busy -> CircularProgressIndicator()
-
-                    showPassword -> {
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text(stringResource(R.string.unlock_password_label)) },
-                            singleLine = true,
-                            enabled = !busy,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { submit() }),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Button(
-                            onClick = { submit() },
-                            enabled = password.isNotEmpty() && !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.unlock_button))
-                        }
-                        if (savedPassword && biometricAvailable) {
-                            TextButton(onClick = { showPassword = false }) {
-                                Text(stringResource(R.string.unlock_with_biometrics))
-                            }
-                        }
-                    }
-
-                    else -> {
-                        Button(
-                            onClick = onBiometric,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.unlock_with_biometrics))
-                        }
-                        Text(
-                            text = stringResource(R.string.unlock_saved_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        TextButton(onClick = { showPassword = true }, enabled = !busy) {
-                            Text(stringResource(R.string.unlock_enter_password))
-                        }
-                    }
-                }
-
-                val problem = when {
-                    failure == UnlockFailure.WRONG_PASSWORD ->
-                        stringResource(R.string.unlock_wrong_password)
-
-                    failure == UnlockFailure.TOO_MANY_ATTEMPTS ->
-                        stringResource(R.string.unlock_too_many)
-
-                    else -> message
-                }
-                problem?.let {
+/**
+ * Answers a Mac authentication prompt (Touch ID, Safari AutoFill, or Passwords lock page) with
+ * the Mac's login password, or lets the person dismiss it locally to act on the Mac directly.
+ */
+@Composable
+internal fun AuthPromptDialog(
+    promptText: String,
+    unlockSupported: Boolean,
+    savedPassword: Boolean,
+    biometricAvailable: Boolean,
+    failure: UnlockFailure?,
+    busy: Boolean,
+    message: String?,
+    onBiometric: () -> Unit,
+    onSubmitPassword: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        icon = {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.auth_prompt_title),
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (promptText.isNotBlank()) {
                     Text(
-                        text = it,
+                        text = promptText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+                }
+                PasswordUnlockControls(
+                    stateKey = promptText,
+                    unlockSupported = unlockSupported,
+                    savedPassword = savedPassword,
+                    biometricAvailable = biometricAvailable,
+                    failure = failure,
+                    busy = busy,
+                    message = message,
+                    submitLabel = stringResource(R.string.auth_prompt_authorize),
+                    onBiometric = onBiometric,
+                    onSubmitPassword = onSubmitPassword,
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text(stringResource(R.string.auth_prompt_dismiss))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ColumnScope.PasswordUnlockControls(
+    stateKey: Any?,
+    unlockSupported: Boolean,
+    savedPassword: Boolean,
+    biometricAvailable: Boolean,
+    failure: UnlockFailure?,
+    busy: Boolean,
+    message: String?,
+    submitLabel: String,
+    onBiometric: () -> Unit,
+    onSubmitPassword: (String) -> Unit,
+) {
+    var showPassword by remember(stateKey, savedPassword, biometricAvailable) {
+        mutableStateOf(!savedPassword || !biometricAvailable)
+    }
+    var password by remember(stateKey) { mutableStateOf("") }
+
+    fun submit() {
+        if (password.isEmpty() || busy) return
+        onSubmitPassword(password)
+        password = ""
+    }
+
+    when {
+        !unlockSupported -> Text(
+            text = stringResource(R.string.unlock_unavailable),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+        )
+
+        busy -> CircularProgressIndicator()
+
+        showPassword -> {
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(stringResource(R.string.unlock_password_label)) },
+                singleLine = true,
+                enabled = !busy,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = { submit() },
+                enabled = password.isNotEmpty() && !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(submitLabel)
+            }
+            if (savedPassword && biometricAvailable) {
+                TextButton(onClick = { showPassword = false }) {
+                    Text(stringResource(R.string.unlock_with_biometrics))
                 }
             }
         }
+
+        else -> {
+            Button(
+                onClick = onBiometric,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.unlock_with_biometrics))
+            }
+            Text(
+                text = stringResource(R.string.unlock_saved_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = { showPassword = true }, enabled = !busy) {
+                Text(stringResource(R.string.unlock_enter_password))
+            }
+        }
+    }
+
+    val problem = when {
+        failure == UnlockFailure.WRONG_PASSWORD ->
+            stringResource(R.string.unlock_wrong_password)
+
+        failure == UnlockFailure.TOO_MANY_ATTEMPTS ->
+            stringResource(R.string.unlock_too_many)
+
+        failure == UnlockFailure.PROMPT_GONE ->
+            stringResource(R.string.unlock_prompt_gone)
+
+        else -> message
+    }
+    problem?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+        )
     }
 }

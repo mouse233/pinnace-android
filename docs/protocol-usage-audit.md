@@ -1,10 +1,12 @@
 # Protocol usage audit
 
-Audited 2026-12-08 against the pinned PinnaceHost v0.1.5 (`c8f41be`). The protocol surface is
-taken from `native/PinnaceHost/Protocol/v1.md` and the generated
+Audited 2026-12-08 against PinnaceHost v0.1.5 (`c8f41be`), and updated 2026-12-11 against
+PinnaceHost v0.1.6 (`2b45092`). The protocol surface is taken from
+`native/PinnaceHost/Protocol/v1.md` and the generated
 `core/protocol/src/main/java/app/pinnace/core/ffi/pinnace_ffi.kt`; the Android side counts only
 production code under `app/src/main`. The baseline is `eaafd04` (M7). Section 8 records what M8
-changed, section 8b what M9 changed and section 8c what M10 changed.
+changed, section 8b what M9 changed, section 8c what M10 changed, and section 8e what the
+v0.1.6 sync changed.
 
 This audit complements [protocol-compatibility.md](protocol-compatibility.md), which documents the
 verified upstream pin, the FFI audit and the *Not tested* matrix. This document answers a narrower
@@ -13,11 +15,14 @@ missing functionality.
 
 ## Summary
 
-| Surface | Defined | Used at baseline | Closed by M8 | Closed by M10 | Still unused |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Control requests | 33 | 24 | 3 | 2 | 4 |
-| Control responses | 38 | 31 handled, 7 dropped | 2 | 2 | 3 |
-| Blobs | 4 | 3 | 1 | 0 | 0 |
+| Surface | Defined (v0.1.6) | Used at v0.1.5 (M11) | Closed by v0.1.6 sync | Still unused |
+| --- | ---: | ---: | ---: | ---: |
+| Control requests | 45 | 29 | +1 (`Leave`) | 15 (Agents) |
+| Control responses | 41 | 35 | +1 (`AuthPrompt`) | 5 (Agents) |
+| Blobs | 5 | 4 | 0 | 1 (`AgentImage`) |
+
+> Note: v0.1.6 replaced the 4 `Surface*` requests and 3 `Surface*` responses with 15 `Agent*` requests,
+> 5 `Agent*` responses, and `Blob.AgentImage`, and added `Leave` + `AuthPrompt`.
 
 "M8" is the preview/bitrate/unlock/close-control work in PR #4; "M10" is the display, capability
 and role work in section 8c. The remaining gaps are listed below with the code that would need to
@@ -225,6 +230,29 @@ values from the per-host connection settings. Automatic performance mode reads
 `NET_CAPABILITY_NOT_METERED` and clamps the live bitrate with `SetMaxBitrate` when the network
 changes; custom mode uses the chosen frame rate (host default, 30, 60, 120), bitrate (3–100 Mbit/s)
 and HDR preference. `streamLimits` is pure and has JVM tests.
+
+## 8e. PinnaceHost v0.1.6 sync
+
+Synchronizing `native/PinnaceHost` from `v0.1.5` (`c8f41be`) to `v0.1.6` (`2b45092`) updates the
+protocol counts to 30/45 requests, 36/41 responses (5 Agents responses dropped), and 4/5 blobs
+(`Blob.AgentImage` ignored):
+
+- **Breaking enum/record updates**: `AuthenticationFailure.TOO_MANY_ATTEMPTS` replaced with
+  `CODES_USED_UP` plus `PASSWORD_LOCKED` / `PASSWORD_BUSY`; `Failure.ReadOnly` and
+  `Failure.RequestGone` mapped to localized strings; `HostFeature.SURFACES` /
+  `HostInfo.surfaceProviders` renamed upstream to `AGENTS` / `agentProviders`; `ControlRequest.Unlock`
+  now takes `UnlockTarget`.
+- **Deliberate `Leave`**: `RemoteSession.endQuietly()` sends `ControlRequest.Leave` before closing
+  so a previously locked Mac restores windows and re-locks immediately, while unexpected drops keep
+  the host's 60-second reconnect hold intact.
+- **`AuthPrompt` + `UnlockTarget.PROMPT`**: `RemoteSession` exposes `authPrompt` from
+  `ControlResponse.AuthPrompt` and `RemoteScreen` presents `AuthPromptDialog` (reusing the password
+  and biometric unlock controls, and handling `UnlockFailure.PROMPT_GONE` without deleting the saved
+  credential).
+- **`CoreLog` heartbeat filtering**: drops `pinnace_ffi`'s 10-second `INFO` `the core:` heartbeat
+  while preserving `WARN`/`ERROR` runtime stall and transport records.
+- **Agents protocol deferred**: the 15 `Agent*` requests, 5 `Agent*` responses, and
+  `Blob.AgentImage` remain unimplemented per the roadmap.
 
 ## 9. Documentation drift at baseline
 

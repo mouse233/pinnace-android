@@ -48,6 +48,7 @@ object CoreLog {
     }
 
     fun add(level: String, target: String, message: String) {
+        if (isRuntimeHeartbeat(level, target, message)) return
         val entry = Entry(
             level = level,
             target = target,
@@ -59,6 +60,15 @@ object CoreLog {
             entries.addLast(entry)
         }
     }
+
+    /**
+     * `pinnace_ffi::watch_runtime` emits an `INFO` task-count heartbeat every 10 s; drop it so
+     * long sessions do not evict earlier connection/ICE records, while keeping `WARN` stalls.
+     */
+    private fun isRuntimeHeartbeat(level: String, target: String, message: String): Boolean =
+        level.equals("INFO", ignoreCase = true) &&
+            target.startsWith("pinnace_ffi") &&
+            message.startsWith("the core:")
 
     fun snapshot(): List<Entry> = synchronized(entries) { entries.toList() }
 

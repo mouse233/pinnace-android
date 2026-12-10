@@ -34,6 +34,7 @@ import app.pinnace.core.ffi.ScrollGesturePhase
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.TextInputState
 import app.pinnace.core.ffi.UnlockFailure
+import app.pinnace.core.ffi.UnlockTarget
 import app.pinnace.core.ffi.VideoCodec
 import app.pinnace.core.ffi.WireRect
 import app.pinnace.core.ffi.decodeBlob
@@ -47,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +57,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface RemoteSessionState {
     data object Starting : RemoteSessionState
@@ -136,6 +139,11 @@ class RemoteSession(
 
     private val unlockFailureFlow = MutableStateFlow<UnlockFailure?>(null)
     val unlockFailure: StateFlow<UnlockFailure?> = unlockFailureFlow.asStateFlow()
+
+    private val authPromptFlow = MutableStateFlow<String?>(null)
+
+    /** Text of the Mac's authentication prompt awaiting authorization, or null when none. */
+    val authPrompt: StateFlow<String?> = authPromptFlow.asStateFlow()
 
     private val previewFlow = MutableStateFlow<ByteArray?>(null)
 
@@ -265,6 +273,8 @@ class RemoteSession(
     private var lastKeyframeRequestMs: Long? = null
     private val recoveryRequestFor = AtomicReference<VideoDecoder?>()
     private val terminal = AtomicBoolean(false)
+    @Volatile
+    private var leavingDeliberately = false
     private val stats = ReceiverStats()
 
     @Volatile
@@ -314,14 +324,14 @@ class RemoteSession(
     fun leaveTextInput() = input.leaveTextInput()
 
     /**
-     * Unlocks the Mac's lock screen with its login password. The host checks it as its login window
-     * would and answers `screenUnlocked` or `unlockFailed`; only valid once the session is ready.
+     * Unlocks the Mac's lock screen or answers its authentication prompt with its login password.
+     * The host checks it as its login window would; only valid once the session is ready.
      */
-    fun unlock(password: String) {
+    fun unlock(password: String, target: UnlockTarget = UnlockTarget.SCREEN) {
         if (terminal.get() || password.isEmpty()) return
         if (stateFlow.value !is RemoteSessionState.Streaming) return
         unlockFailureFlow.value = null
-        sendControl(ControlRequest.Unlock(password))
+        sendControl(ControlRequest.Unlock(password, target))
     }
 
     fun clearUnlockFailure() {
@@ -793,22 +803,31 @@ class RemoteSession(
     }
 
     /**
-     * Closes the host connection now but leaves what the screen shows as it is, for a screen that is
-     * already on its way out: the state must not turn to ended and flash an overlay over the exit
+     * Tells the host this session is ending on purpose (so it restores windows and re-locks at
+     * once instead of holding the stage for 60 s) and closes the connection once the frame has
+     * had a moment to go out, while leaving what the screen shows as it is during the exit
      * transition.
-     *
-     * Closing cannot be left to [stop] and this screen's disposal. A screen that is leaving stays
-     * composed through its transition, and the person has already decided to leave; the connection
-     * closing is what the host sees as the disconnect that takes its display down.
      */
     fun endQuietly() {
         if (!terminal.compareAndSet(false, true)) return
-        release()
+        leavingDeliberately = true
+        release(closeConnection = false)
+        val closing = connected
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            sendLeaveAndClose(
+                sendLeave = {
+                    closing.connection.send(
+                        Frame(Channel.CONTROL, encodeRequest(ControlRequest.Leave)),
+                    )
+                },
+                close = { closing.close() },
+            )
+        }
     }
 
     fun stop() {
         if (!terminal.compareAndSet(false, true)) {
-            connected.close()
+            if (!leavingDeliberately) connected.close()
             return
         }
         release()
@@ -819,7 +838,7 @@ class RemoteSession(
         }
     }
 
-    private fun release() {
+    private fun release(closeConnection: Boolean = true) {
         pumpJob?.cancel()
         reportJob?.cancel()
         launcherTimeoutJob?.cancel()
@@ -830,7 +849,7 @@ class RemoteSession(
         audioPlayer?.stop()
         audioPlayer = null
         closeVideoThread()
-        connected.close()
+        if (closeConnection) connected.close()
     }
 
     /**
@@ -928,6 +947,8 @@ class RemoteSession(
         connected = next
         linkFlow.value = next
         lockedUserFlow.value = next.host.locked
+        authPromptFlow.value = null
+        unlockFailureFlow.value = null
         // The host answers this new session with its own controller broadcast and a keyframe.
         isControllerFlow.value = false
         showsWindowFlow.value = null
@@ -970,7 +991,7 @@ class RemoteSession(
             maxFps = maxFps,
             fitsContent = fitsContentFlow.value,
             videoCodecs = codecs,
-            // Only codecs this device can play. PinnaceHost v0.1.5 refuses a session unless
+            // Only codecs this device can play. PinnaceHost v0.1.6 refuses a session unless
             // AAC-ELD is offered, so it stays first when available; Opus follows when the
             // platform decoder accepts it too.
             audioCodecs = audioCodecs,
@@ -1040,6 +1061,7 @@ class RemoteSession(
 
             // An empty preview means the host could not capture its screen; keep no stale picture.
             is Blob.Preview -> if (blob.jpeg.isNotEmpty()) previewFlow.value = blob.jpeg
+            is Blob.AgentImage -> Unit
             null -> Unit
         }
     }
@@ -1180,7 +1202,10 @@ class RemoteSession(
                 val operates = response.controller == Controller.You
                 isControllerFlow.value = operates
                 input.enabled = operates
-                if (!operates && launchingFlow.value != null) showLauncher()
+                if (!operates) {
+                    authPromptFlow.value = null
+                    if (launchingFlow.value != null) showLauncher()
+                }
             }
 
             is ControlResponse.TextInputFocus -> textInputFlow.value = response.state
@@ -1196,7 +1221,19 @@ class RemoteSession(
                 unlockFailureFlow.value = null
             }
 
-            is ControlResponse.UnlockFailed -> unlockFailureFlow.value = response.reason
+            is ControlResponse.UnlockFailed -> {
+                unlockFailureFlow.value = response.reason
+                if (response.reason == UnlockFailure.PROMPT_GONE) {
+                    authPromptFlow.value = null
+                }
+            }
+
+            is ControlResponse.AuthPrompt -> {
+                if (authPromptFlow.value != response.text) {
+                    unlockFailureFlow.value = null
+                }
+                authPromptFlow.value = response.text
+            }
             is ControlResponse.CloseButton -> closeButtonFlow.value = response.rect
 
             // This client does not capture its camera. Answer a request for one with
@@ -1383,5 +1420,36 @@ class RemoteSession(
         const val LAUNCHER_TIMEOUT_MS = 6_000L
         const val LAUNCH_REPLY_TIMEOUT_MS = 30_000L
         const val LAUNCH_FRAME_TIMEOUT_MS = 6_000L
+    }
+}
+
+private const val LEAVE_FLUSH_TIMEOUT_MS = 250L
+private const val LEAVE_DRAIN_DELAY_MS = 50L
+
+/**
+ * Sends `leave` before closing the connection on a deliberate disconnect so the host tears down
+ * the virtual stage and re-locks immediately rather than holding for 60 s. Always invokes
+ * [close], even when sending fails or exceeds [timeoutMs].
+ */
+internal suspend fun sendLeaveAndClose(
+    sendLeave: suspend () -> Unit,
+    close: () -> Unit,
+    timeoutMs: Long = LEAVE_FLUSH_TIMEOUT_MS,
+    drainMs: Long = LEAVE_DRAIN_DELAY_MS,
+) {
+    try {
+        withTimeoutOrNull(timeoutMs) {
+            val sent = try {
+                sendLeave()
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            }
+            if (sent && drainMs > 0L) delay(drainMs)
+        }
+    } finally {
+        close()
     }
 }
