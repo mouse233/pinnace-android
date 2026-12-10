@@ -1,6 +1,6 @@
 [versions]
 # Toolchain pins verified on 2026-12-07; see docs/adr/0002-toolchain.md.
-agp = "9.4.1"
+agp = "9.5.3"
 kotlin = "2.5.0"
 compileSdk = "37"
 # material3 1.6.0-alpha02 requires minCompileSdk 37.2; the rest of the stack still uses API 37.
