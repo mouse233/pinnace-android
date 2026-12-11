@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- AGP/aapt2 silently omits adaptive-icon XMLs from mipmap-anydpi/ without -v26,
+         even when minSdk is 31. Keep mipmap-anydpi-v26/ so launchers receive the Adaptive Icon. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>
