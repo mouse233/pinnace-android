@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -337,7 +339,7 @@ fun SettingsScreen(
                     shapes = ListItemDefaults.segmentedShapes(0, 1),
                     colors = segmentedColors,
                     verticalAlignment = Alignment.CenterVertically,
-                    leadingContent = { TonalCircleIcon(R.drawable.symbol_vpn_lock) },
+                    leadingContent = { TonalCircleIcon(R.drawable.symbol_wireguard) },
                     supportingContent = {
                         Text(stringResource(R.string.settings_wireguard_body))
                     },
@@ -442,7 +444,9 @@ fun SettingsScreen(
                             Image(
                                 painter = painterResource(R.drawable.ic_pinnace_logo),
                                 contentDescription = null,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape),
                             )
                         },
                         supportingContent = {
