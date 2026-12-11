@@ -212,6 +212,8 @@ fun RemoteScreen(
     wireGuard: WireGuardRepository,
     probe: HostProbe,
     onLeave: () -> Unit,
+    editingHost: Boolean,
+    onEditingHostChange: (Boolean) -> Unit,
     /** How large a logical desktop this session asks the host for. */
     desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
     /** How the remote bar and the launcher are painted. */
@@ -334,7 +336,6 @@ fun RemoteScreen(
     // Which More button owns the open menu; the other one's DropdownMenu stays collapsed.
     var moreAnchor by remember { mutableStateOf(MoreAnchor.Bar) }
     var bitrateOpen by remember { mutableStateOf(false) }
-    var editingHost by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var touchBarOpen by remember { mutableStateOf(false) }
     var selectedMenu by remember { mutableStateOf<Int?>(null) }
@@ -430,7 +431,7 @@ fun RemoteScreen(
     }
 
     // While the embedded editor is open, Back closes it instead of leaving the session.
-    BackHandler(enabled = editingHost) { editingHost = false }
+    BackHandler(enabled = editingHost) { onEditingHostChange(false) }
 
     DisposableEffect(session) {
         view.keepScreenOn = true
@@ -711,7 +712,10 @@ fun RemoteScreen(
                     },
                     onBitrate = { moreOpen = false; bitrateOpen = true },
                     onFit = session::setFitsContent,
-                    onEdit = { moreOpen = false; editingHost = true },
+                    onEdit = {
+                        moreOpen = false
+                        onEditingHostChange(true)
+                    },
                     onStats = { moreOpen = false; statsVisible = true },
                     onTakeControl = { moreOpen = false; session.takeControl() },
                     onDisconnect = { moreOpen = false; leave() },
@@ -1423,8 +1427,8 @@ fun RemoteScreen(
                     wireGuard = wireGuard,
                     probe = probe,
                     profileId = connected.profileId,
-                    onBack = { editingHost = false },
-                    onSaved = { editingHost = false },
+                    onBack = { onEditingHostChange(false) },
+                    onSaved = { onEditingHostChange(false) },
                 )
             }
         }

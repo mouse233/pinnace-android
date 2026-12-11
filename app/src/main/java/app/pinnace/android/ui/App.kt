@@ -1,6 +1,7 @@
 package app.pinnace.android.ui
 
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,11 +10,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
@@ -64,6 +69,18 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
         // the navigator (see PinnaceNavigator.discardRestoredRemote).
         val backStack = rememberNavBackStack(Route.Devices)
         val navigator = remember(backStack) { PinnaceNavigator(backStack) }
+        val remote = backStack.lastOrNull() as? Route.Remote
+        var editingRemoteHost by remember(remote) { mutableStateOf(false) }
+        val window = LocalActivity.current?.window
+        // The remote screen paints black behind the transparent status bar. Its host editor
+        // covers that surface with the app theme while the session stays connected.
+        val showRemoteSurface = remote != null && navigator.hostFor(remote.profileId) != null && !editingRemoteHost
+        SideEffect {
+            window?.let {
+                WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightStatusBars =
+                    !dark && !showRemoteSurface
+            }
+        }
 
         // Scenes are translucent while they move and fade, so the window surface behind them shows
         // through. This fixed, opaque layer sits outside every navigation transition and keeps the
@@ -221,6 +238,8 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     wireGuard = container.wireGuard,
                                     probe = container.probe,
                                     onLeave = { navigator.goBack() },
+                                    editingHost = editingRemoteHost,
+                                    onEditingHostChange = { editingRemoteHost = it },
                                     desktopSize = settings.desktopSize,
                                     remoteSkin = settings.remoteSkin,
                                     pip = pip,
