@@ -30,13 +30,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -72,6 +65,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -257,19 +251,19 @@ fun DevicesScreen(
                 actions = {
                     // The icon shows the layout the tap switches to, not the one on screen.
                     IconButton(onClick = { grid = !grid }) {
+                        val layoutIcon = if (grid) R.drawable.symbol_view_list else R.drawable.symbol_grid_view
                         Icon(
-                            imageVector = if (grid) {
-                                Icons.AutoMirrored.Filled.ViewList
-                            } else {
-                                Icons.Default.GridView
-                            },
+                            painter = painterResource(layoutIcon),
                             contentDescription = stringResource(
                                 if (grid) R.string.switch_to_list else R.string.switch_to_grid,
                             ),
                         )
                     }
                     IconButton(onClick = onSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings_title))
+                        Icon(
+                            painter = painterResource(R.drawable.symbol_settings),
+                            contentDescription = stringResource(R.string.settings_title),
+                        )
                     }
                 },
                 scrollBehavior = scroll,
@@ -281,7 +275,7 @@ fun DevicesScreen(
                 onClick = onAdd,
                 icon = {
                     Icon(
-                        Icons.Default.Add,
+                        painter = painterResource(R.drawable.symbol_add),
                         contentDescription = stringResource(R.string.add_device),
                     )
                 },
@@ -419,7 +413,7 @@ private fun HostPreview(bytes: ByteArray?, modifier: Modifier = Modifier) {
             )
         } else {
             Icon(
-                Icons.Default.Computer,
+                painter = painterResource(R.drawable.symbol_computer),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 modifier = Modifier.size(40.dp),
@@ -536,7 +530,7 @@ private fun HostMenu(
     Box {
         IconButton(onClick = { menu = true }) {
             Icon(
-                Icons.Default.MoreVert,
+                painter = painterResource(R.drawable.symbol_more_vert),
                 contentDescription = stringResource(R.string.more_actions),
             )
         }

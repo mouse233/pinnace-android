@@ -19,11 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -53,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -188,7 +184,7 @@ fun WireGuardTunnelsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(R.drawable.symbol_arrow_back),
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -200,7 +196,7 @@ fun WireGuardTunnelsScreen(
             Box {
                 ExtendedFloatingActionButton(
                     onClick = { addOpen = true },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    icon = { Icon(painter = painterResource(R.drawable.symbol_add), contentDescription = null) },
                     text = { Text(stringResource(R.string.wireguard_add)) },
                 )
                 DropdownMenu(expanded = addOpen, onDismissRequest = { addOpen = false }) {
@@ -324,10 +320,16 @@ private fun TunnelCard(
                 )
             }
             IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.menu_edit))
+                Icon(
+                    painter = painterResource(R.drawable.symbol_edit),
+                    contentDescription = stringResource(R.string.menu_edit),
+                )
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.menu_delete))
+                Icon(
+                    painter = painterResource(R.drawable.symbol_delete),
+                    contentDescription = stringResource(R.string.menu_delete),
+                )
             }
         }
         if (expanded) {

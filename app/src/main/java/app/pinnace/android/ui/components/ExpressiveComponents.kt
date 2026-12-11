@@ -1,5 +1,6 @@
 package app.pinnace.android.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -29,12 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.pinnace.android.R
 
 /** Section eyebrow above a grouped card or segmented list, using the primary accent color. */
 @Composable
@@ -135,7 +135,7 @@ internal val TonalCircleIconSize = 40.dp
 /** Leading icon inside a 40 dp tonal circle matching AddDeviceScreen's Expressive rows. */
 @Composable
 internal fun TonalCircleIcon(
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -147,7 +147,7 @@ internal fun TonalCircleIcon(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = null,
             tint = contentColor,
         )
@@ -158,7 +158,7 @@ internal fun TonalCircleIcon(
 @Composable
 internal fun TrailingChevron(modifier: Modifier = Modifier) {
     Icon(
-        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        painter = painterResource(R.drawable.symbol_keyboard_arrow_right_mirrored),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
