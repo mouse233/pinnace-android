@@ -633,16 +633,18 @@ private fun LauncherSearchBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // A filled 48 dp pill instead of the Material text field, whose 56 dp minimum height made
-        // the launcher's last row taller than the Dock above it. The whole pill focuses the field,
-        // not just the text area.
+        // An outlined 48 dp pill instead of the Material text field, whose 56 dp minimum height
+        // made the launcher's last row taller than the Dock above it. The outline and the
+        // transparent fill keep the field's original look; only its height is smaller. The whole
+        // pill focuses the field, not just the text area.
         Surface(
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Row(
                 modifier = Modifier
