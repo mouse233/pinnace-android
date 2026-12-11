@@ -242,7 +242,6 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     onLeave = { navigator.goBack() },
                                     editingHost = editingRemoteHost,
                                     onEditingHostChange = { editingRemoteHost = it },
-                                    desktopSize = settings.desktopSize,
                                     remoteSkin = settings.remoteSkin,
                                     pip = pip,
                                     reconnect = reconnect,

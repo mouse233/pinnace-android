@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
-import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.ThemeMode
 import app.pinnace.android.diagnostics.CoreLog
@@ -253,31 +252,6 @@ fun SettingsScreen(
                             scope.launch { container.settings.setRemoteSkin(skin) }
                         },
                         label = { skin -> stringResource(remoteSkinLabel(skin)) },
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(stringResource(R.string.settings_display))
-                ExpressiveGroupCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TonalCircleIcon(R.drawable.symbol_desktop_mac)
-                        Text(
-                            text = stringResource(R.string.desktop_size_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    ExpressiveSingleChoiceGroup(
-                        options = DesktopSizeMode.entries,
-                        selected = settings.desktopSize,
-                        onSelect = { size ->
-                            scope.launch { container.settings.setDesktopSize(size) }
-                        },
-                        label = { size -> stringResource(desktopSizeLabel(size)) },
                     )
                 }
             }
@@ -756,12 +730,6 @@ private fun themeLabel(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.theme_system
     ThemeMode.Light -> R.string.theme_light
     ThemeMode.Dark -> R.string.theme_dark
-}
-
-private fun desktopSizeLabel(size: DesktopSizeMode): Int = when (size) {
-    DesktopSizeMode.Native -> R.string.desktop_size_native
-    DesktopSizeMode.PixelPerfect -> R.string.desktop_size_pixel_perfect
-    DesktopSizeMode.Large -> R.string.desktop_size_large
 }
 
 private fun remoteSkinLabel(skin: RemoteSkin): Int = when (skin) {

@@ -82,6 +82,7 @@ import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.connection.WireGuardRoutes
 import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.DEFAULT_HOST_PORT
+import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.HostRepository
@@ -111,6 +112,7 @@ fun EditHostScreen(
     profileId: String?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    onSessionSettingsChanged: () -> Unit = {},
     /** Prefill for a new profile, used by a discovered host from the Add device page. */
     draftName: String? = null,
     draftHost: String? = null,
@@ -124,13 +126,14 @@ fun EditHostScreen(
 
     var existing by remember { mutableStateOf<HostProfile?>(null) }
     var name by remember { mutableStateOf("") }
+    var desktopSize by remember { mutableStateOf(DesktopSizeMode.Native) }
     var fitsContent by remember { mutableStateOf(true) }
     var observeOnly by remember { mutableStateOf(false) }
     var soundEnabled by remember { mutableStateOf(true) }
     var automaticPerformance by remember { mutableStateOf(true) }
     var maxFps by remember { mutableStateOf<Int?>(null) }
     var bitrateIndex by remember { mutableIntStateOf(BITRATE_PRESETS_MBPS.indexOf(20)) }
-    var hdrEnabled by remember { mutableStateOf(true) }
+    var hdrEnabled by remember { mutableStateOf(false) }
     val addresses = remember { mutableStateListOf(AddressField()) }
     val tunnels by wireGuard.tunnels.collectAsState(emptyList())
     var connectionMode by remember { mutableStateOf(ConnectionMode.Direct) }
@@ -173,6 +176,7 @@ fun EditHostScreen(
         val profile = hosts.get(profileId) ?: return@LaunchedEffect
         existing = profile
         name = profile.name
+        desktopSize = profile.desktopSize
         fitsContent = profile.fitsContent
         observeOnly = profile.observeOnly
         soundEnabled = profile.audioEnabled
@@ -272,27 +276,31 @@ fun EditHostScreen(
                         maxBitrate = BITRATE_PRESETS_MBPS[bitrateIndex] * 1_000_000,
                         maxFps = maxFps,
                         hdrEnabled = hdrEnabled,
+                        desktopSize = desktopSize,
                         fitsContent = fitsContent,
                         observeOnly = observeOnly,
                     ),
                 )
             } else {
-                hosts.upsert(
-                    current.copy(
-                        name = fallback,
-                        addresses = parsed,
-                        connectionMode = connectionMode,
-                        wireGuard = binding,
-                        hostName = current.hostName,
-                        audioEnabled = soundEnabled,
-                        automaticPerformance = automaticPerformance,
-                        maxBitrate = BITRATE_PRESETS_MBPS[bitrateIndex] * 1_000_000,
-                        maxFps = maxFps,
-                        hdrEnabled = hdrEnabled,
-                        fitsContent = fitsContent,
-                        observeOnly = observeOnly,
-                    ),
+                val updated = current.copy(
+                    name = fallback,
+                    addresses = parsed,
+                    connectionMode = connectionMode,
+                    wireGuard = binding,
+                    hostName = current.hostName,
+                    audioEnabled = soundEnabled,
+                    automaticPerformance = automaticPerformance,
+                    maxBitrate = BITRATE_PRESETS_MBPS[bitrateIndex] * 1_000_000,
+                    maxFps = maxFps,
+                    hdrEnabled = hdrEnabled,
+                    desktopSize = desktopSize,
+                    fitsContent = fitsContent,
+                    observeOnly = observeOnly,
                 )
+                hosts.upsert(updated)
+                if (hasSessionChanges(current, updated)) {
+                    onSessionSettingsChanged()
+                }
             }
             onSaved()
         }
@@ -849,34 +857,6 @@ fun EditHostScreen(
                                             steps = BITRATE_PRESETS_MBPS.size - 2,
                                         )
                                     }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.symbol_hdr_on),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.hdr),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.hdr_body),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Switch(
-                                            checked = hdrEnabled,
-                                            onCheckedChange = { hdrEnabled = it },
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -886,6 +866,32 @@ fun EditHostScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(stringResource(R.string.session_section))
+                ExpressiveGroupCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalCircleIcon(R.drawable.symbol_desktop_mac)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.desktop_size_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.desktop_size_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    ExpressiveSingleChoiceGroup(
+                        options = DesktopSizeMode.entries,
+                        selected = desktopSize,
+                        onSelect = { desktopSize = it },
+                        label = { size -> stringResource(desktopSizeLabel(size)) },
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     ToggleableSettingItem(
                         title = stringResource(R.string.fit_content),
@@ -893,7 +899,15 @@ fun EditHostScreen(
                         icon = R.drawable.symbol_fit_screen,
                         checked = fitsContent,
                         onCheckedChange = { fitsContent = it },
-                        shapes = ListItemDefaults.segmentedShapes(0, 2),
+                        shapes = ListItemDefaults.segmentedShapes(0, 3),
+                    )
+                    ToggleableSettingItem(
+                        title = stringResource(R.string.hdr),
+                        body = stringResource(R.string.hdr_body),
+                        icon = R.drawable.symbol_hdr_on,
+                        checked = hdrEnabled,
+                        onCheckedChange = { hdrEnabled = it },
+                        shapes = ListItemDefaults.segmentedShapes(1, 3),
                     )
                     ToggleableSettingItem(
                         title = stringResource(R.string.observe_only),
@@ -901,7 +915,7 @@ fun EditHostScreen(
                         icon = R.drawable.symbol_visibility,
                         checked = observeOnly,
                         onCheckedChange = { observeOnly = it },
-                        shapes = ListItemDefaults.segmentedShapes(1, 2),
+                        shapes = ListItemDefaults.segmentedShapes(2, 3),
                     )
                 }
             }
@@ -1039,4 +1053,31 @@ private val BITRATE_PRESETS_MBPS = listOf(3, 5, 10, 20, 50, 100)
 private fun nearestBitrateIndex(bps: Int?): Int {
     val target = (bps ?: 20_000_000) / 1_000_000.0
     return BITRATE_PRESETS_MBPS.indices.minBy { abs(BITRATE_PRESETS_MBPS[it] - target) }
+}
+internal fun hasSessionChanges(previous: HostProfile, updated: HostProfile): Boolean {
+    if (previous.connectionMode != updated.connectionMode) return true
+    if (updated.connectionMode == ConnectionMode.Direct && previous.addresses != updated.addresses) {
+        return true
+    }
+    if (updated.connectionMode == ConnectionMode.WireGuard && previous.wireGuard != updated.wireGuard) {
+        return true
+    }
+    if (previous.audioEnabled != updated.audioEnabled) return true
+    if (previous.automaticPerformance != updated.automaticPerformance) return true
+    if (!updated.automaticPerformance &&
+        (previous.maxFps != updated.maxFps || previous.maxBitrate != updated.maxBitrate)
+    ) {
+        return true
+    }
+    if (previous.hdrEnabled != updated.hdrEnabled) return true
+    if (previous.desktopSize != updated.desktopSize) return true
+    if (previous.fitsContent != updated.fitsContent) return true
+    if (previous.observeOnly != updated.observeOnly) return true
+    return false
+}
+
+private fun desktopSizeLabel(size: DesktopSizeMode): Int = when (size) {
+    DesktopSizeMode.Native -> R.string.desktop_size_native
+    DesktopSizeMode.PixelPerfect -> R.string.desktop_size_pixel_perfect
+    DesktopSizeMode.Large -> R.string.desktop_size_large
 }
