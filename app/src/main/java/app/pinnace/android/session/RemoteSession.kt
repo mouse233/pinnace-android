@@ -96,7 +96,7 @@ class RemoteSession(
     private val initialMaxBitrate: Long? = null,
     private val maxFps: Long? = null,
     /** Whether HDR may be used; the decoder's own capability is still required. */
-    private val hdrAllowed: Boolean = true,
+    private val hdrAllowed: Boolean = false,
     initialFitsContent: Boolean = true,
     /** `OBSERVE` watches without operating the Mac until it sends `takeControl`. */
     private val role: SessionRole = SessionRole.CONTROL,

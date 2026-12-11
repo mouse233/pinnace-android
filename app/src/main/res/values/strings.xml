@@ -176,6 +176,7 @@
     <string name="original_size">Original size</string>
     <string name="fit_body">Choose whether the Mac lays its windows out for this phone or keeps its original size.</string>
     <string name="remote_edit_host">Edit device</string>
+    <string name="edit_next_connection_snackbar">Saved. Changes will take effect on the next connection.</string>
     <string name="connection_section">Connection</string>
     <string name="sound_default">Sound</string>
     <string name="sound_default_body">Start sessions with the Mac’s audio on. The Mac must also allow sound.</string>
@@ -191,7 +192,12 @@
     <string name="mbps_value">%1$d Mbps</string>
     <string name="hdr">HDR</string>
     <string name="hdr_body">Stream HDR when this phone’s decoder supports it. Turn off to always stream SDR.</string>
-    <string name="session_section">Session</string>
+    <string name="session_section">Display &amp; session</string>
+    <string name="desktop_size_title">Logical desktop</string>
+    <string name="desktop_size_body">How large a Mac desktop this phone asks for. Native keeps Mac text at 1:1; 1:1 matches the stream to the screen’s pixels on a 2× host; Large uses at least a 660-point-wide desktop so fewer windows are scaled up, at the cost of smaller text.</string>
+    <string name="desktop_size_native">Native</string>
+    <string name="desktop_size_pixel_perfect">1:1</string>
+    <string name="desktop_size_large">Large</string>
     <string name="fit_content">Fit content to this screen</string>
     <string name="fit_content_body">The Mac reflows its windows to the phone’s viewport. Turn off to keep the Mac’s original size.</string>
     <string name="observe_only">Watch only by default</string>
@@ -251,11 +257,6 @@
     <string name="remote_skin_body">Match the app’s current appearance, or paint the remote bar and launcher with a pure black OLED surface.</string>
     <string name="remote_skin_match">Match appearance</string>
     <string name="remote_skin_oled">OLED</string>
-    <string name="settings_display">Remote desktop</string>
-    <string name="desktop_size_body">How large a Mac desktop this phone asks for. Native keeps Mac text at 1:1; 1:1 matches the stream to the screen’s pixels on a 2× host; Large uses at least a 660-point-wide desktop so fewer windows are scaled up, at the cost of smaller text.</string>
-    <string name="desktop_size_native">Native</string>
-    <string name="desktop_size_pixel_perfect">1:1</string>
-    <string name="desktop_size_large">Large</string>
     <string name="settings_security">Security</string>
     <string name="identity_title">Device identity</string>
     <string name="identity_body">Macs remember this phone by its identity when you pair. Back it up under a passphrase so a reinstall or a new phone keeps those pairings. The file alone is useless without the passphrase, and whoever has both can act as this device.</string>
