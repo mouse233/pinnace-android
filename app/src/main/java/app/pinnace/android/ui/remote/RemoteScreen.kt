@@ -104,6 +104,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -127,6 +128,7 @@ import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.HostRepository
+import app.pinnace.android.data.LauncherIconCache
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.WireGuardRepository
@@ -166,14 +168,21 @@ import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
 private const val NETWORK_CHANGE_DEBOUNCE_MS = 1_000L
 private const val VIEWPORT_SETTLE_MS = 120L
+
+/** How long the launcher's first frame may wait for the session to send its contents. */
+private const val LAUNCHER_PREPARE_TIMEOUT_MS = 10_000L
 private const val IME_ROW_HEIGHT_DP = 72
 private const val IME_ROW_MAX_WIDTH_DP = 420
 
@@ -210,6 +219,7 @@ fun RemoteScreen(
     hosts: HostRepository,
     previews: PreviewCache,
     credentials: CredentialStore,
+    launcherIcons: LauncherIconCache,
     wireGuard: WireGuardRepository,
     probe: HostProbe,
     onLeave: () -> Unit,
@@ -259,6 +269,7 @@ fun RemoteScreen(
             initialFitsContent = connected.fitsContent,
             role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
             reconnect = reconnect,
+            iconCache = launcherIcons,
         )
     }
 
@@ -312,6 +323,52 @@ fun RemoteScreen(
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
     val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
     val textInputSupported = HostFeature.TEXT_INPUT in connected.host.features
+
+    // The picture sizes the launcher draws at. The drawer's width is the window minus the sides
+    // the system reserves; mirroring it here fills the same decode buckets the cards ask for.
+    val iconTargetPx = with(density) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
+    val layoutDirection = LocalLayoutDirection.current
+    val thumbnailTargetPx = with(density) {
+        val windowWidth = container.width.takeIf { it > 0 } ?: metrics.widthPixels
+        val safe = WindowInsets.safeDrawing.getLeft(this, layoutDirection) +
+            WindowInsets.safeDrawing.getRight(this, layoutDirection)
+        launcherCardHeight((windowWidth - safe).coerceAtLeast(1).toDp()).toPx()
+    }.roundToInt()
+    // The launcher's first frame waits for its pictures, so no icon or window preview pops in
+    // after the sheet appears. The drawer itself opens underneath the preparing overlay, which
+    // also warms its text layout and first-frame composition. Reconnects and later opens keep it.
+    var launcherAssetsReady by remember(session) { mutableStateOf(!launcherSupported) }
+    val blobCache = LocalBlobImages.current
+    LaunchedEffect(session, launcherSupported, iconTargetPx, thumbnailTargetPx) {
+        if (!launcherSupported || launcherAssetsReady) return@LaunchedEffect
+        val snapshot = withTimeoutOrNull(LAUNCHER_PREPARE_TIMEOUT_MS) {
+            session.launcher.filterNotNull().first()
+        }
+        if (snapshot == null) {
+            // The session's own timeout falls back to the display; do not cover it forever.
+            launcherAssetsReady = true
+            return@LaunchedEffect
+        }
+        val assets = launcherAssets(snapshot)
+        awaitLauncherAssets(
+            icons = session.icons,
+            thumbnails = session.thumbnails,
+            assets = assets,
+        )
+        val iconsNow = session.icons.value
+        val thumbnailsNow = session.thumbnails.value
+        coroutineScope {
+            assets.iconPaths.forEach { path ->
+                iconsNow[path]?.let { bytes -> launch { blobCache.load(bytes, iconTargetPx) } }
+            }
+            assets.windowIds.forEach { id ->
+                thumbnailsNow[id]?.let { bytes ->
+                    launch { blobCache.load(bytes, thumbnailTargetPx) }
+                }
+            }
+        }
+        launcherAssetsReady = true
+    }
 
     val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
@@ -1217,7 +1274,8 @@ fun RemoteScreen(
                                 moreOpen = true
                             },
                             onDismiss = { session.hideLauncher() },
-                            launcherEnabled = launcherSupported && !launchInProgress,
+                            launcherEnabled = launcherSupported && !launchInProgress &&
+                                launcherAssetsReady,
                             onOpen = {
                                 closeKeyboard()
                                 session.showLauncher()
@@ -1231,6 +1289,12 @@ fun RemoteScreen(
                         )
                     }
                 }
+            }
+
+            // The launcher is already open under this, warming its layout and pictures; the
+            // overlay only keeps its incomplete first frame out of sight.
+            if (!inPip && mode == RemoteMode.LAUNCHER && !launcherAssetsReady) {
+                LauncherPreparingOverlay(hostName = hostName, preview = preview)
             }
 
             if (!inPip) audioUnavailable?.let { detail ->
@@ -1588,6 +1652,57 @@ private fun StartingOverlay(hostName: String, preview: ByteArray?) {
             Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.remote_starting),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = hostName,
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/**
+ * Covers the launcher while the session is still receiving or decoding the pictures its first
+ * frame needs. It is opaque on purpose: the drawer is already opening underneath, and an
+ * incomplete frame must not show through. The overlay swallows pointers so a tap cannot land on
+ * a half-built launcher.
+ */
+@Composable
+private fun LauncherPreparingOverlay(hostName: String, preview: ByteArray?) {
+    val image = rememberBlobImage(preview)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            },
+    ) {
+        image?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        }
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            CircularProgressIndicator(color = Color.White)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.launcher_loading),
                 color = Color.White,
                 style = MaterialTheme.typography.bodyLarge,
             )
