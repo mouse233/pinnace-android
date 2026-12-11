@@ -1236,9 +1236,6 @@ fun RemoteScreen(
                         WindowLaunchTransition(
                             launch = launch,
                             icon = launch.appPath?.let(iconBlobs::get),
-                            surfaceView = videoView,
-                            pictureScale = backdrop.scale,
-                            canCapture = { session.holdsLaunchPicture(launch.id) },
                             onFinished = session::finishLaunchAnimation,
                             modifier = Modifier.matchParentSize(),
                             drawerTopInRoot = launcherTop.floatValue,
