@@ -33,6 +33,7 @@ import app.pinnace.android.ui.devices.AddDeviceScreen
 import app.pinnace.android.ui.devices.DevicesScreen
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.navigation.DepthChild
+import app.pinnace.android.ui.navigation.DepthDetail
 import app.pinnace.android.ui.navigation.DepthRoot
 import app.pinnace.android.ui.navigation.DepthSession
 import app.pinnace.android.ui.navigation.PinnaceNavigationTransitions
@@ -41,6 +42,7 @@ import app.pinnace.android.ui.navigation.Route
 import app.pinnace.android.ui.navigation.routeDepthMetadata
 import app.pinnace.android.ui.remote.PipController
 import app.pinnace.android.ui.remote.RemoteScreen
+import app.pinnace.android.ui.settings.LegalDocumentScreen
 import app.pinnace.android.ui.settings.SettingsScreen
 import app.pinnace.android.ui.theme.PinnaceTheme
 import app.pinnace.core.ffi.AuthenticationFailure
@@ -116,6 +118,14 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                                 onWireGuard = { navigator.openWireGuard() },
+                                onLegalDocument = { navigator.openLegalDocument(it) },
+                            )
+                        }
+
+                        entry<Route.LegalDocument>(metadata = routeDepthMetadata(DepthDetail)) { route ->
+                            LegalDocumentScreen(
+                                kind = route.kind,
+                                onBack = dropUnlessResumed { navigator.goBack() },
                             )
                         }
 

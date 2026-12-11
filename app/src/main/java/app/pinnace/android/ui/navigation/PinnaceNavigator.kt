@@ -10,6 +10,7 @@ import app.pinnace.android.session.ConnectedHost
 // position, so replacing Connect with Remote still counts as moving one level deeper.
 internal const val DepthRoot = 0
 internal const val DepthChild = 1
+internal const val DepthDetail = 2
 internal const val DepthSession = 2
 
 /**
@@ -30,6 +31,11 @@ class PinnaceNavigator(
         // leaving keeps a fast double tap from stacking a second destination mid-transition.
         if (backStack.lastOrNull() !is Route.Devices) return
         backStack.add(Route.Settings)
+    }
+
+    fun openLegalDocument(kind: LegalDocumentKind) {
+        if (backStack.lastOrNull() !is Route.Settings) return
+        backStack.add(Route.LegalDocument(kind))
     }
 
     fun openWireGuard() {

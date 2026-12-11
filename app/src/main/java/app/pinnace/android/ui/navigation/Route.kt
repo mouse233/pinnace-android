@@ -11,12 +11,21 @@ import kotlinx.serialization.Serializable
  * serialized and is owned by [PinnaceNavigator] instead.
  */
 @Serializable
+enum class LegalDocumentKind {
+    License,
+    ThirdParty,
+}
+
+@Serializable
 sealed interface Route : NavKey {
     @Serializable
     data object Devices : Route
 
     @Serializable
     data object Settings : Route
+
+    @Serializable
+    data class LegalDocument(val kind: LegalDocumentKind) : Route
 
     @Serializable
     data object WireGuardTunnels : Route

@@ -67,9 +67,12 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -158,6 +161,7 @@ import app.pinnace.android.session.streamLimits
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.android.ui.theme.PinnaceRemoteTheme
+import app.pinnace.android.ui.theme.remoteControlIconButtonColors
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.CgRect
 import app.pinnace.core.ffi.Controller
@@ -1608,6 +1612,7 @@ private fun RemoteBottomBarContent(
     moreMenu: @Composable (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val buttonColors = remoteControlIconButtonColors()
     Row(
         modifier = modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1644,25 +1649,42 @@ private fun RemoteBottomBarContent(
                     }
                 }
                 if (menuEnabled) {
-                    Icon(
-                        Icons.Default.ExpandLess,
-                        contentDescription = stringResource(R.string.launcher_menu_bar),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(buttonColors.containerColor, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.ExpandLess,
+                            contentDescription = stringResource(R.string.launcher_menu_bar),
+                            tint = buttonColors.contentColor,
+                        )
+                    }
                 }
             }
             menuBarMenu(menuBarExpanded)
         }
         if (onActions != null) {
             Box {
-                TextButton(onClick = onActions) {
+                FilledTonalButton(
+                    onClick = onActions,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = buttonColors.containerColor,
+                        contentColor = buttonColors.contentColor,
+                    ),
+                ) {
                     Text(stringResource(R.string.launcher_actions))
                 }
                 actionsMenu(actionsExpanded)
             }
         }
         Box {
-            IconButton(enabled = controlsEnabled, onClick = onMore) {
+            FilledTonalIconButton(
+                enabled = controlsEnabled,
+                onClick = onMore,
+                colors = buttonColors,
+            ) {
                 Icon(
                     Icons.Default.MoreVert,
                     contentDescription = stringResource(R.string.launcher_more),

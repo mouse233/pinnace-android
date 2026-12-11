@@ -1,6 +1,8 @@
 package app.pinnace.android.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -37,6 +39,17 @@ fun PinnaceTheme(
  * pick up a tonal tint or an accent container read this to stay black and neutral.
  */
 internal val LocalRemoteBlackSkin = staticCompositionLocalOf { false }
+
+@Composable
+internal fun remoteControlIconButtonColors(): IconButtonColors =
+    if (LocalRemoteBlackSkin.current) {
+        IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        )
+    } else {
+        IconButtonDefaults.filledTonalIconButtonColors()
+    }
 
 /**
  * Scopes the remote controls (the bottom bar and the launcher) to a pure black surface when

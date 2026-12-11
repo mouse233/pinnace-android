@@ -3,6 +3,9 @@
     <string name="app_name">Pinnace (Unofficial)</string>
 
     <string name="devices_title">设备</string>
+    <plurals name="devices_count">
+        <item quantity="other">%1$d 台设备</item>
+    </plurals>
     <string name="settings_title">设置</string>
     <string name="add_device">添加设备</string>
     <string name="nearby_searching">正在查找此网络中的主机…</string>
@@ -239,6 +242,7 @@
     <string name="launcher_more">更多</string>
 
     <string name="settings_appearance">外观</string>
+    <string name="settings_theme">主题</string>
     <string name="theme_system">跟随系统</string>
     <string name="settings_remote_skin">遥控栏与启动器</string>
     <string name="remote_skin_body">跟随当前外观，或为远程菜单栏与启动器使用纯黑的 OLED 底色。</string>
@@ -285,6 +289,7 @@
     <string name="about_repository">仓库地址</string>
     <string name="about_license">许可证</string>
     <string name="about_third_party_licenses">第三方许可证</string>
+    <string name="about_third_party_subtitle">PinnaceHost 与第三方依赖</string>
     <string name="about_view">查看</string>
     <string name="about_close">关闭</string>
     <string name="about_legal_load_failed">无法读取随应用打包的许可证文本。</string>
@@ -307,6 +312,7 @@
     <string name="tunnel_target_help">PinnaceHost 在隧道内的地址。域名不会在隧道外解析。</string>
     <string name="test_no_tunnel">请选择一个 WireGuard 隧道再测试。</string>
     <string name="wireguard_experimental">实验性</string>
+    <string name="settings_network">网络</string>
     <string name="settings_wireguard">WireGuard 隧道</string>
     <string name="settings_wireguard_body">连接路由为 WireGuard 的设备所用的隧道。只有被使用时隧道才会启动。</string>
     <string name="wireguard_title">WireGuard 隧道</string>
