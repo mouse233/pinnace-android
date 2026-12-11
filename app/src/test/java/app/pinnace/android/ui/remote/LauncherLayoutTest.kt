@@ -34,12 +34,12 @@ class LauncherLayoutTest {
     @Test
     fun `the compact launcher is one card row plus the dock`() {
         // One row of cards (150 dp + 50 dp of captions), the fixed section and Dock chrome,
-        // the grid gaps and one final margin.
-        assertEquals(398f, launcherCompactContentHeight(150.dp).value, 0.01f)
-        assertEquals(452f, launcherCompactHeight(150.dp, 24.dp).value, 0.01f)
+        // the grid gaps and the top/bottom margins. No handle is reserved in the sheet.
+        assertEquals(380f, launcherCompactContentHeight(150.dp).value, 0.01f)
+        assertEquals(404f, launcherCompactHeight(150.dp, 24.dp).value, 0.01f)
         assertEquals(
-            DRAG_HANDLE_HEIGHT + launcherCompactContentHeight(150.dp),
-            launcherCompactHeight(150.dp),
+            launcherCompactContentHeight(150.dp) + 24.dp,
+            launcherCompactHeight(150.dp, 24.dp),
         )
     }
 

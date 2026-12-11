@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -49,7 +51,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,13 +74,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -94,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -178,22 +184,21 @@ internal val WINDOW_COLUMN_GAP = 22.dp
 /** The vertical gap between the two window rows. */
 internal val WINDOW_ROW_GAP = 26.dp
 
-internal val DRAG_HANDLE_HEIGHT = 30.dp
-
 /** One row of a section title; fixed so the compact detent can be sized without measuring. */
-internal val SECTION_HEADER_HEIGHT = 32.dp
+internal val SECTION_HEADER_HEIGHT = 28.dp
 
 /** The Dock's tray: 44 dp icons with 8 dp of padding above and below. */
 internal val DOCK_ROW_HEIGHT = 60.dp
 
-private val GRID_VERTICAL_PADDING = 8.dp
-private val GRID_ITEM_GAP = 10.dp
+private val GRID_TOP_PADDING = 12.dp
+private val GRID_BOTTOM_PADDING = 8.dp
+private val GRID_ITEM_GAP = 8.dp
 
 /** How many app icons past the last visible tile are decoded before the finger reaches them. */
 private const val PREFETCH_AHEAD = 48
 
 /** The air between the window strip and the Dock's tray. */
-private val DOCK_TOP_GAP = 8.dp
+private val DOCK_TOP_GAP = 4.dp
 
 /**
  * The two things the launcher can show. The stage is frozen for the whole drag and only changes
@@ -210,7 +215,7 @@ internal val LauncherStage.fraction: Float
  * below the Dock; the top group (host header, search, banners) is collapsed to nothing there.
  */
 internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
-    GRID_VERTICAL_PADDING +
+    GRID_TOP_PADDING +
         GRID_ITEM_GAP +
         SECTION_HEADER_HEIGHT +
         GRID_ITEM_GAP +
@@ -221,11 +226,11 @@ internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
         SECTION_HEADER_HEIGHT +
         GRID_ITEM_GAP +
         DOCK_ROW_HEIGHT +
-        GRID_VERTICAL_PADDING
+        GRID_BOTTOM_PADDING
 
-/** The surface height that shows the compact content, its handle and the navigation inset. */
+/** The surface height that shows the compact content and the navigation inset. */
 internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
-    DRAG_HANDLE_HEIGHT + launcherCompactContentHeight(cardHeight) + bottomInset
+    launcherCompactContentHeight(cardHeight) + bottomInset
 
 private val WindowPreviewShape = RoundedCornerShape(16.dp)
 private const val AVATAR_CORNER_RATIO = 0.24f
@@ -357,9 +362,9 @@ private fun LauncherBody(
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val blobCache = LocalBlobImages.current
-    // Grid item index of the first app: header, "Windows", the window section, the Dock's three
-    // items if present, and the "All apps" header.
-    val appStartIndex = 4 + if (filtered.dock.isNotEmpty()) 3 else 0
+    // Grid item index of the first app: the banners slot, "Windows", the window section, the
+    // Dock's three items if present, and the spacer plus "All apps" header.
+    val appStartIndex = 5 + if (filtered.dock.isNotEmpty()) 3 else 0
     val apps = filtered.apps
     var prefetchedTo by remember(apps, iconTargetPx) { mutableIntStateOf(0) }
     // Decode a couple of screens of icons ahead of the viewport so a fast fling hits warm LruCache
@@ -424,7 +429,12 @@ private fun LauncherBody(
                 columns = GridCells.Adaptive(80.dp),
                 state = gridState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = GRID_TOP_PADDING,
+                    end = 16.dp,
+                    bottom = GRID_BOTTOM_PADDING,
+                ),
                 verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 userScrollEnabled = scrollEnabled,
@@ -510,6 +520,11 @@ private fun LauncherBody(
             // stay fully transparent. Its icons therefore decode while the user is still at level 1
             // instead of in the frame that swaps stages.
             if (warmExpanded && (filtered.apps.isNotEmpty() || query.isBlank())) {
+                // The same air the Dock gets above it, so the gap under the Dock matches the gap
+                // above it instead of the library sitting right on the tray.
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "spacer") {
+                    Spacer(Modifier.height(DOCK_TOP_GAP))
+                }
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                     Box(
                         modifier = Modifier
@@ -599,6 +614,9 @@ private fun LauncherSearchBar(
     moreExpanded: Boolean,
     moreMenu: @Composable (Boolean) -> Unit,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val hintColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val textStyle = MaterialTheme.typography.bodyLarge
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -615,15 +633,61 @@ private fun LauncherSearchBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f),
-            enabled = expanded,
-            placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
-            leadingIcon = { Icon(painter = painterResource(R.drawable.symbol_search), contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
+        // A filled 48 dp pill instead of the Material text field, whose 56 dp minimum height made
+        // the launcher's last row taller than the Dock above it. The whole pill focuses the field,
+        // not just the text area.
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(expanded) {
+                        if (expanded) {
+                            detectTapGestures { focusRequester.requestFocus() }
+                        }
+                    }
+                    .padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.symbol_search),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = hintColor,
+                )
+                Spacer(Modifier.width(12.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                    enabled = expanded,
+                    singleLine = true,
+                    textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.launcher_search_hint),
+                                    style = textStyle,
+                                    color = hintColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
                         enabled = expanded,
@@ -634,17 +698,13 @@ private fun LauncherSearchBar(
                         )
                     }
                 }
-            } else {
-                null
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(28.dp),
-        )
+            }
+        }
         Box {
             FilledTonalIconButton(
                 onClick = onMore,
                 enabled = expanded,
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(48.dp),
                 colors = remoteControlIconButtonColors(),
             ) {
                 Icon(
@@ -953,7 +1013,11 @@ private fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            // Quiet labels: the previews and icons are the subject of the launcher, not its
+            // section names.
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         if (count != null) {
@@ -963,8 +1027,9 @@ private fun SectionHeader(
             ) {
                 Text(
                     text = count.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
