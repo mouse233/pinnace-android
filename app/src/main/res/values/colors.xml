@@ -5,4 +5,7 @@
          from flashing black before Compose draws, without hardcoding a light or dark value. The
          low tone is the light counterpart of the tone chosen in values-night. -->
     <color name="window_background">@android:color/system_neutral1_50</color>
+    <color name="ic_launcher_background">#F2F4F7</color>
+    <color name="ic_launcher_primary_sail">#1F2933</color>
+    <color name="ic_launcher_secondary_sail">#52606D</color>
 </resources>
