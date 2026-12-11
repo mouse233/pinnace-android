@@ -58,9 +58,11 @@ import app.pinnace.core.ffi.MacUser
 @Composable
 fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
     val settings by container.settings.settings.collectAsState(AppSettings())
-    val mode = settings.themeMode
-    val dark = when (mode) {
-        ThemeMode.System -> isSystemInDarkTheme()
+    // Edge-to-edge reapplies its system bar defaults on configuration changes. Observe the
+    // system configuration even when the app theme is fixed so our status bar policy runs again.
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (settings.themeMode) {
+        ThemeMode.System -> systemDark
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
