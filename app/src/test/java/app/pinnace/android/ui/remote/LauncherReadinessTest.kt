@@ -109,6 +109,42 @@ class LauncherReadinessTest {
     }
 
     @Test
+    fun `progress reports icons and previews as each half completes`() = runTest {
+        val icons = MutableStateFlow(emptyMap<String, ByteArray>())
+        val thumbnails = MutableStateFlow(emptyMap<Long, ByteArray>())
+        val assets = LauncherAssets(setOf("a"), setOf(7L))
+        val stages = mutableListOf<Pair<Boolean, Boolean>>()
+
+        launch {
+            kotlinx.coroutines.delay(50)
+            icons.value = mapOf("a" to byteArrayOf(1))
+        }
+        launch {
+            kotlinx.coroutines.delay(100)
+            thumbnails.value = mapOf(7L to byteArrayOf(2))
+        }
+
+        val complete = awaitLauncherAssets(
+            icons = icons,
+            thumbnails = thumbnails,
+            assets = assets,
+            idleMillis = 500,
+            capMillis = 2_000,
+            pollMillis = 10,
+            now = { testScheduler.currentTime },
+            onProgress = { iconsReady, previewsReady ->
+                stages += iconsReady to previewsReady
+            },
+        )
+
+        assertTrue(complete)
+        assertEquals(
+            listOf(false to false, true to false, true to true),
+            stages,
+        )
+    }
+
+    @Test
     fun `the hard cap ends the wait even while pictures trickle in`() = runTest {
         val icons = MutableStateFlow(emptyMap<String, ByteArray>())
         val thumbnails = MutableStateFlow(emptyMap<Long, ByteArray>())

@@ -30,6 +30,9 @@ internal fun launcherAssets(snapshot: LauncherSnapshot): LauncherAssets {
  * stopped arriving for [idleMillis] (the slow tail is one picture that will never come), and hard
  * caps the wait at [capMillis] so a stuck transfer cannot hold the launcher back forever.
  *
+ * [onProgress] runs whenever the two halves change between done and pending, which is what moves
+ * the loading indicator from one stage to the next.
+ *
  * Returns whether the set is complete.
  */
 internal suspend fun awaitLauncherAssets(
@@ -40,18 +43,24 @@ internal suspend fun awaitLauncherAssets(
     capMillis: Long = 10_000,
     pollMillis: Long = 40,
     now: () -> Long = { System.nanoTime() / 1_000_000 },
+    onProgress: (iconsReady: Boolean, previewsReady: Boolean) -> Unit = { _, _ -> },
 ): Boolean {
     val start = now()
     var lastCount = -1
     var lastProgress = start
+    var reportedIcons: Boolean? = null
+    var reportedPreviews: Boolean? = null
     while (true) {
         val receivedIcons = icons.value
         val receivedWindows = thumbnails.value
-        if (assets.iconPaths.all { it in receivedIcons } &&
-            assets.windowIds.all { it in receivedWindows }
-        ) {
-            return true
+        val iconsReady = assets.iconPaths.all { it in receivedIcons }
+        val previewsReady = assets.windowIds.all { it in receivedWindows }
+        if (iconsReady != reportedIcons || previewsReady != reportedPreviews) {
+            reportedIcons = iconsReady
+            reportedPreviews = previewsReady
+            onProgress(iconsReady, previewsReady)
         }
+        if (iconsReady && previewsReady) return true
         val count = receivedIcons.size + receivedWindows.size
         val at = now()
         if (count != lastCount) {
