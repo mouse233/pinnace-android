@@ -309,6 +309,7 @@ fun SettingsScreen(
                         enabled = !resetting && !identityBusy,
                         shapes = ListItemDefaults.segmentedShapes(1, 2),
                         colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
                         leadingContent = {
                             TonalCircleIcon(
                                 icon = R.drawable.symbol_restart_alt,
@@ -335,8 +336,18 @@ fun SettingsScreen(
                     onClick = onWireGuard,
                     shapes = ListItemDefaults.segmentedShapes(0, 1),
                     colors = segmentedColors,
+                    verticalAlignment = Alignment.CenterVertically,
                     leadingContent = { TonalCircleIcon(R.drawable.symbol_vpn_lock) },
-                    overlineContent = {
+                    supportingContent = {
+                        Text(stringResource(R.string.settings_wireguard_body))
+                    },
+                    trailingContent = { TrailingChevron() },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_wireguard))
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -348,13 +359,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
-                    },
-                    supportingContent = {
-                        Text(stringResource(R.string.settings_wireguard_body))
-                    },
-                    trailingContent = { TrailingChevron() },
-                ) {
-                    Text(stringResource(R.string.settings_wireguard))
+                    }
                 }
             }
 
@@ -432,6 +437,7 @@ fun SettingsScreen(
                     SegmentedListItem(
                         shapes = ListItemDefaults.segmentedShapes(0, 4),
                         colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
                         leadingContent = {
                             Image(
                                 painter = painterResource(R.drawable.ic_pinnace_logo),
@@ -463,6 +469,7 @@ fun SettingsScreen(
                         },
                         shapes = ListItemDefaults.segmentedShapes(1, 4),
                         colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
                         leadingContent = { TonalCircleIcon(R.drawable.symbol_code) },
                         supportingContent = { Text(REPOSITORY_NAME) },
                         trailingContent = {
@@ -480,6 +487,7 @@ fun SettingsScreen(
                         onClick = { onLegalDocument(LegalDocumentKind.License) },
                         shapes = ListItemDefaults.segmentedShapes(2, 4),
                         colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
                         leadingContent = { TonalCircleIcon(R.drawable.symbol_gavel) },
                         supportingContent = { Text(stringResource(R.string.about_license_name)) },
                         trailingContent = { TrailingChevron() },
@@ -491,6 +499,7 @@ fun SettingsScreen(
                         onClick = { onLegalDocument(LegalDocumentKind.ThirdParty) },
                         shapes = ListItemDefaults.segmentedShapes(3, 4),
                         colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
                         leadingContent = { TonalCircleIcon(R.drawable.symbol_description) },
                         supportingContent = { Text(stringResource(R.string.about_third_party_subtitle)) },
                         trailingContent = { TrailingChevron() },
@@ -724,7 +733,7 @@ fun SettingsScreen(
 private const val MIN_PASSPHRASE = 8
 
 private const val REPOSITORY_URL = "https://github.com/mouse233/pinnace-android"
-private const val REPOSITORY_NAME = "github.com/mouse233/pinnace-android"
+private const val REPOSITORY_NAME = "mouse233/pinnace-android"
 
 private fun themeLabel(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.theme_system
