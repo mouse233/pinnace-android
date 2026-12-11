@@ -129,9 +129,13 @@ internal class BlobImageCache(
     }
 }
 
-/** The process-wide cache. One launcher's pictures are a few dozen MB at most. */
+/**
+ * The process-wide cache. The launcher preloads its whole icon set and every window preview
+ * before its first frame, which is around 32 MB at typical densities; the cache must hold that
+ * intact, or the preload would evict the pictures the first composition then asks for.
+ */
 internal object BlobImages {
-    val cache: BlobImageCache by lazy { BlobImageCache(maxBytes = 24 * 1024 * 1024) }
+    val cache: BlobImageCache by lazy { BlobImageCache(maxBytes = 48 * 1024 * 1024) }
 }
 
 /**

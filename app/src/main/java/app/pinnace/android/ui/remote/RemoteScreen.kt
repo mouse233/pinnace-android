@@ -8,8 +8,16 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -94,6 +102,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -104,6 +115,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -111,8 +123,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,6 +142,7 @@ import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.HostRepository
+import app.pinnace.android.data.LauncherIconCache
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.WireGuardRepository
@@ -163,17 +179,39 @@ import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.UnlockTarget
 import app.pinnace.core.ffi.VideoCodec
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
 private const val NETWORK_CHANGE_DEBOUNCE_MS = 1_000L
 private const val VIEWPORT_SETTLE_MS = 120L
+
+/** How long the launcher's first frame may wait for the session to send its contents. */
+private const val LAUNCHER_PREPARE_TIMEOUT_MS = 10_000L
+
+/**
+ * The loading indicator's stages, one step for each thing the session finished. The wavy
+ * indicator travels to [progress] when the stage advances.
+ */
+private enum class LauncherLoadingStage(val progress: Float) {
+    Connecting(0.08f),
+    SessionReady(0.18f),
+    Contents(0.32f),
+    Icons(0.58f),
+    Previews(0.78f),
+    Decoding(0.93f),
+}
 private const val IME_ROW_HEIGHT_DP = 72
 private const val IME_ROW_MAX_WIDTH_DP = 420
 
@@ -210,6 +248,7 @@ fun RemoteScreen(
     hosts: HostRepository,
     previews: PreviewCache,
     credentials: CredentialStore,
+    launcherIcons: LauncherIconCache,
     wireGuard: WireGuardRepository,
     probe: HostProbe,
     onLeave: () -> Unit,
@@ -259,6 +298,7 @@ fun RemoteScreen(
             initialFitsContent = connected.fitsContent,
             role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
             reconnect = reconnect,
+            iconCache = launcherIcons,
         )
     }
 
@@ -312,6 +352,63 @@ fun RemoteScreen(
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
     val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
     val textInputSupported = HostFeature.TEXT_INPUT in connected.host.features
+
+    // The picture sizes the launcher draws at. The drawer's width is the window minus the sides
+    // the system reserves; mirroring it here fills the same decode buckets the cards ask for.
+    val iconTargetPx = with(density) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
+    val layoutDirection = LocalLayoutDirection.current
+    val thumbnailTargetPx = with(density) {
+        val windowWidth = container.width.takeIf { it > 0 } ?: metrics.widthPixels
+        val safe = WindowInsets.safeDrawing.getLeft(this, layoutDirection) +
+            WindowInsets.safeDrawing.getRight(this, layoutDirection)
+        launcherCardHeight((windowWidth - safe).coerceAtLeast(1).toDp()).toPx()
+    }.roundToInt()
+    // The launcher's first frame waits for its pictures, so no icon or window preview pops in
+    // after the sheet appears. The drawer itself opens underneath the preparing overlay, which
+    // also warms its text layout and first-frame composition. Reconnects and later opens keep it.
+    var launcherAssetsReady by remember(session) { mutableStateOf(!launcherSupported) }
+    var loadingStage by remember(session) { mutableStateOf(LauncherLoadingStage.Connecting) }
+    val blobCache = LocalBlobImages.current
+    LaunchedEffect(session, launcherSupported, iconTargetPx, thumbnailTargetPx) {
+        if (!launcherSupported || launcherAssetsReady) return@LaunchedEffect
+        val snapshot = withTimeoutOrNull(LAUNCHER_PREPARE_TIMEOUT_MS) {
+            session.launcher.filterNotNull().first()
+        }
+        if (snapshot == null) {
+            // The session's own timeout falls back to the display; do not cover it forever.
+            launcherAssetsReady = true
+            return@LaunchedEffect
+        }
+        loadingStage = LauncherLoadingStage.Contents
+        val assets = launcherAssets(snapshot)
+        loadingStage = LauncherLoadingStage.Icons
+        awaitLauncherAssets(
+            icons = session.icons,
+            thumbnails = session.thumbnails,
+            assets = assets,
+            onProgress = { iconsReady, previewsReady ->
+                loadingStage = when {
+                    !iconsReady -> LauncherLoadingStage.Icons
+                    !previewsReady -> LauncherLoadingStage.Previews
+                    else -> LauncherLoadingStage.Decoding
+                }
+            },
+        )
+        loadingStage = LauncherLoadingStage.Decoding
+        val iconsNow = session.icons.value
+        val thumbnailsNow = session.thumbnails.value
+        coroutineScope {
+            assets.iconPaths.forEach { path ->
+                iconsNow[path]?.let { bytes -> launch { blobCache.load(bytes, iconTargetPx) } }
+            }
+            assets.windowIds.forEach { id ->
+                thumbnailsNow[id]?.let { bytes ->
+                    launch { blobCache.load(bytes, thumbnailTargetPx) }
+                }
+            }
+        }
+        launcherAssetsReady = true
+    }
 
     val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
@@ -1139,9 +1236,6 @@ fun RemoteScreen(
                         WindowLaunchTransition(
                             launch = launch,
                             icon = launch.appPath?.let(iconBlobs::get),
-                            surfaceView = videoView,
-                            pictureScale = backdrop.scale,
-                            canCapture = { session.holdsLaunchPicture(launch.id) },
                             onFinished = session::finishLaunchAnimation,
                             modifier = Modifier.matchParentSize(),
                             drawerTopInRoot = launcherTop.floatValue,
@@ -1189,7 +1283,9 @@ fun RemoteScreen(
                         },
                     ) {
                         LauncherDrawer(
-                            open = mode == RemoteMode.LAUNCHER,
+                            // The drawer only opens once its pictures are loaded; until then
+                            // the loading overlay is what the session shows.
+                            open = mode == RemoteMode.LAUNCHER && launcherAssetsReady,
                             isController = isController,
                             snapshot = launcher,
                             icons = emptyMap(),
@@ -1231,6 +1327,23 @@ fun RemoteScreen(
                         )
                     }
                 }
+            }
+
+            // The drawer stays closed until its pictures are loaded; this is the session's
+            // screen while the launcher is still being prepared. A stage still marked
+            // Connecting has passed its handshake by the time this branch runs.
+            if (!inPip && mode == RemoteMode.LAUNCHER && !launcherAssetsReady) {
+                val stage = if (loadingStage == LauncherLoadingStage.Connecting) {
+                    LauncherLoadingStage.SessionReady
+                } else {
+                    loadingStage
+                }
+                SessionLoadingOverlay(
+                    hostName = hostName,
+                    preview = preview,
+                    progress = stage.progress,
+                    messageRes = R.string.launcher_loading,
+                )
             }
 
             if (!inPip) audioUnavailable?.let { detail ->
@@ -1286,7 +1399,12 @@ fun RemoteScreen(
                 }
             }
         } else if (state is RemoteSessionState.Starting) {
-            StartingOverlay(hostName = hostName, preview = preview)
+            SessionLoadingOverlay(
+                hostName = hostName,
+                preview = preview,
+                progress = LauncherLoadingStage.Connecting.progress,
+                messageRes = R.string.remote_starting,
+            )
         }
 
         // A dropped connection keeps its last picture; say what is happening instead of leaving
@@ -1566,10 +1684,31 @@ private fun ReconnectBanner(status: ReconnectStatus, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * The session's loading screen. The connection handshake and the launcher's pictures share it,
+ * and the wavy indicator steps forward as each stage completes. It is opaque and swallows
+ * pointers, so nothing half-loaded is visible or tappable behind it.
+ */
 @Composable
-private fun StartingOverlay(hostName: String, preview: ByteArray?) {
+private fun SessionLoadingOverlay(
+    hostName: String,
+    preview: ByteArray?,
+    progress: Float,
+    messageRes: Int,
+) {
     val image = rememberBlobImage(preview)
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            },
+    ) {
         image?.let {
             Image(
                 bitmap = it,
@@ -1577,17 +1716,20 @@ private fun StartingOverlay(hostName: String, preview: ByteArray?) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
         }
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(16.dp))
+            WavyProgressIndicator(
+                progress = progress,
+                modifier = Modifier.width(180.dp),
+            )
+            Spacer(Modifier.height(20.dp))
             Text(
-                text = stringResource(R.string.remote_starting),
+                text = stringResource(messageRes),
                 color = Color.White,
                 style = MaterialTheme.typography.bodyLarge,
             )
@@ -1597,6 +1739,67 @@ private fun StartingOverlay(hostName: String, preview: ByteArray?) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+/**
+ * Material 3 expressive's wavy progress indicator: a quiet straight track with a moving wave for
+ * the loaded part. It is determinate, so each finished stage travels to its own fraction.
+ */
+@Composable
+private fun WavyProgressIndicator(progress: Float, modifier: Modifier = Modifier) {
+    val loaded = animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 450),
+        label = "loading progress",
+    )
+    val transition = rememberInfiniteTransition(label = "wavy progress")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wave phase",
+    )
+    val waveColor = MaterialTheme.colorScheme.primary
+    val trackColor = waveColor.copy(alpha = 0.3f)
+    Canvas(
+        modifier = modifier
+            .height(12.dp)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(loaded.value, 0f..1f) },
+    ) {
+        val stroke = 4.dp.toPx()
+        val mid = size.height / 2f
+        val amplitude = 2.5.dp.toPx()
+        val wavelength = 12.dp.toPx()
+        val tau = (2.0 * PI).toFloat()
+        drawLine(
+            color = trackColor,
+            start = Offset(0f, mid),
+            end = Offset(size.width, mid),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        val end = size.width * loaded.value
+        if (end <= 0f) return@Canvas
+        fun waveY(x: Float): Float =
+            mid + sin((x / wavelength * tau + phase).toDouble()).toFloat() * amplitude
+        val step = 2.dp.toPx()
+        val path = Path()
+        path.moveTo(0f, waveY(0f))
+        var x = 0f
+        while (x < end) {
+            path.lineTo(x, waveY(x))
+            x += step
+        }
+        path.lineTo(end, waveY(end))
+        drawPath(
+            path = path,
+            color = waveColor,
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
     }
 }
 

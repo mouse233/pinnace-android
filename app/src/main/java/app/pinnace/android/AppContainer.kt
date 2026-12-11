@@ -9,12 +9,14 @@ import app.pinnace.android.connection.SavedRouteProvider
 import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
+import app.pinnace.android.data.LauncherIconCache
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.SettingsRepository
 import app.pinnace.android.data.WireGuardConfigStore
 import app.pinnace.android.data.WireGuardRepository
 import app.pinnace.android.session.HostConnector
 import app.pinnace.wireguard.WireGuardTunnelManager
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,6 +34,8 @@ class AppContainer(context: Context) {
     val settings = SettingsRepository(context)
     val identity = IdentityStorage(context)
     val previews = PreviewCache()
+    // App icons are reusable UI resources, unlike host previews, so they survive a process death.
+    val launcherIcons = LauncherIconCache(File(appContext.filesDir, "launcher-icons"))
     val credentials = CredentialStore(context)
     val wireGuardSecrets = WireGuardConfigStore(context)
     val wireGuard = WireGuardRepository(context, wireGuardSecrets)
