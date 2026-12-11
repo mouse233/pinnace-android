@@ -15,6 +15,13 @@ This project reuses the Pinnace protocol core from PinnaceHost.
 - `Core/vendor/webrtc-ice`: MIT OR Apache-2.0
   (`native/PinnaceHost/Core/vendor/webrtc-ice/LICENSE-MIT`, `LICENSE-APACHE`)
 
+## Material Symbols
+
+- Source: [Google Material Symbols Android drawables](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/android)
+- License: Apache License 2.0
+- The 24 dp Outlined-family drawables use the filled variant. Compose supplies the tint, and
+  directional icons follow the app's existing RTL mirroring.
+
 ## Runtime libraries
 
 - JNA (Kotlin/Android FFI runtime): Apache-2.0 / LGPL-2.1 dual license, as published by the JNA
@@ -52,7 +59,7 @@ Direct dependencies, all under the Apache License 2.0 unless noted:
 | AndroidX Lifecycle (runtime, viewmodel-compose, viewmodel-navigation3) | 2.11.1 | Apache-2.0 |
 | AndroidX Navigation 3 (runtime, ui) | 1.3.0-alpha06 | Apache-2.0 |
 | AndroidX DataStore Preferences | 1.3.0 | Apache-2.0 |
-| Jetpack Compose (BOM, UI, Material 3, Material Icons) | 2026.12.00 / Material3 1.6.0-alpha02 | Apache-2.0 |
+| Jetpack Compose (BOM, UI, Material 3) | 2026.12.00 / Material3 1.6.0-alpha02 | Apache-2.0 |
 | Kotlin standard library and kotlinx.coroutines | 2.5.0 / 1.11.0 | Apache-2.0 |
 | kotlinx.serialization | 1.13.0 | Apache-2.0 |
 | JNA | 5.19.1 | Apache-2.0 or LGPL-2.1 |
@@ -347,10 +354,6 @@ Generated from `native/PinnaceHost/Core/Cargo.lock` (`pinnace-ffi`, `aarch64-lin
 - `androidx.compose.foundation:foundation-android` 1.14.0-alpha02 — Apache-2.0
 - `androidx.compose.foundation:foundation-layout` 1.14.0-alpha02 — Apache-2.0
 - `androidx.compose.foundation:foundation-layout-android` 1.14.0-alpha02 — Apache-2.0
-- `androidx.compose.material:material-icons-core` 1.7.8 — Apache-2.0
-- `androidx.compose.material:material-icons-core-android` 1.7.8 — Apache-2.0
-- `androidx.compose.material:material-icons-extended` 1.7.8 — Apache-2.0
-- `androidx.compose.material:material-icons-extended-android` 1.7.8 — Apache-2.0
 - `androidx.compose.material:material-ripple` 1.13.1 — Apache-2.0
 - `androidx.compose.material:material-ripple-android` 1.13.1 — Apache-2.0
 - `androidx.compose.material3:material3` 1.6.0-alpha02 — Apache-2.0

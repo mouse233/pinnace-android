@@ -3,6 +3,7 @@ package app.pinnace.android.ui.edit
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -26,21 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.DesktopMac
-import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.HdrOn
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -79,10 +65,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -422,7 +408,7 @@ fun EditHostScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(R.drawable.symbol_arrow_back),
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -452,7 +438,7 @@ fun EditHostScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TonalCircleIcon(Icons.Default.Computer)
+                    TonalCircleIcon(R.drawable.symbol_computer)
                     Text(
                         text = stringResource(R.string.name_label),
                         style = MaterialTheme.typography.titleMedium,
@@ -477,7 +463,7 @@ fun EditHostScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TonalCircleIcon(Icons.Default.Route)
+                        TonalCircleIcon(R.drawable.symbol_route)
                         Text(
                             text = stringResource(R.string.connection_route_body),
                             style = MaterialTheme.typography.bodySmall,
@@ -584,7 +570,7 @@ fun EditHostScreen(
                                                 modifier = Modifier.padding(top = 6.dp),
                                             ) {
                                                 Icon(
-                                                    Icons.Default.Close,
+                                                    painter = painterResource(R.drawable.symbol_close),
                                                     contentDescription = stringResource(R.string.remove_address),
                                                 )
                                             }
@@ -592,7 +578,7 @@ fun EditHostScreen(
                                     }
                                 }
                                 TextButton(onClick = { addresses.add(AddressField()) }) {
-                                    Icon(Icons.Default.Add, contentDescription = null)
+                                    Icon(painter = painterResource(R.drawable.symbol_add), contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
                                     Text(stringResource(R.string.add_address))
                                 }
@@ -726,7 +712,7 @@ fun EditHostScreen(
                                 )
                             } else {
                                 Icon(
-                                    Icons.Default.NetworkCheck,
+                                    painter = painterResource(R.drawable.symbol_network_check),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -767,7 +753,7 @@ fun EditHostScreen(
                     ToggleableSettingItem(
                         title = stringResource(R.string.sound_default),
                         body = stringResource(R.string.sound_default_body),
-                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        icon = R.drawable.symbol_volume_up,
                         checked = soundEnabled,
                         onCheckedChange = { soundEnabled = it },
                         shapes = ListItemDefaults.segmentedShapes(0, 2),
@@ -782,7 +768,7 @@ fun EditHostScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                TonalCircleIcon(Icons.Default.Speed)
+                                TonalCircleIcon(R.drawable.symbol_speed)
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(stringResource(R.string.connection_performance))
                                     Text(
@@ -885,7 +871,7 @@ fun EditHostScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TonalCircleIcon(Icons.Default.DesktopMac)
+                        TonalCircleIcon(R.drawable.symbol_desktop_mac)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = stringResource(R.string.desktop_size_title),
@@ -910,7 +896,7 @@ fun EditHostScreen(
                     ToggleableSettingItem(
                         title = stringResource(R.string.fit_content),
                         body = stringResource(R.string.fit_content_body),
-                        icon = Icons.Default.FitScreen,
+                        icon = R.drawable.symbol_fit_screen,
                         checked = fitsContent,
                         onCheckedChange = { fitsContent = it },
                         shapes = ListItemDefaults.segmentedShapes(0, 3),
@@ -918,7 +904,7 @@ fun EditHostScreen(
                     ToggleableSettingItem(
                         title = stringResource(R.string.hdr),
                         body = stringResource(R.string.hdr_body),
-                        icon = Icons.Default.HdrOn,
+                        icon = R.drawable.symbol_hdr_on,
                         checked = hdrEnabled,
                         onCheckedChange = { hdrEnabled = it },
                         shapes = ListItemDefaults.segmentedShapes(1, 3),
@@ -926,7 +912,7 @@ fun EditHostScreen(
                     ToggleableSettingItem(
                         title = stringResource(R.string.observe_only),
                         body = stringResource(R.string.observe_only_body),
-                        icon = Icons.Default.Visibility,
+                        icon = R.drawable.symbol_visibility,
                         checked = observeOnly,
                         onCheckedChange = { observeOnly = it },
                         shapes = ListItemDefaults.segmentedShapes(2, 3),
@@ -943,9 +929,9 @@ fun EditHostScreen(
                     leadingContent = {
                         TonalCircleIcon(
                             icon = if (current?.isPaired == true) {
-                                Icons.Default.VerifiedUser
+                                R.drawable.symbol_verified_user
                             } else {
-                                Icons.Default.LinkOff
+                                R.drawable.symbol_link_off
                             },
                             containerColor = if (current?.isPaired == true) {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -1037,7 +1023,7 @@ fun EditHostScreen(
 private fun ToggleableSettingItem(
     title: String,
     body: String,
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     shapes: ListItemShapes,
