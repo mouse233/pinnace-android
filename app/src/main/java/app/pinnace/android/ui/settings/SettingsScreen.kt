@@ -19,21 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DesktopMac
-import androidx.compose.material.icons.filled.Gavel
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -203,7 +188,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(R.drawable.symbol_arrow_back),
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -228,7 +213,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TonalCircleIcon(Icons.Default.Palette)
+                        TonalCircleIcon(R.drawable.symbol_palette)
                         Text(
                             text = stringResource(R.string.settings_theme),
                             style = MaterialTheme.typography.titleMedium,
@@ -248,7 +233,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TonalCircleIcon(Icons.Default.Contrast)
+                        TonalCircleIcon(R.drawable.symbol_contrast)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = stringResource(R.string.settings_remote_skin),
@@ -279,7 +264,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TonalCircleIcon(Icons.Default.DesktopMac)
+                        TonalCircleIcon(R.drawable.symbol_desktop_mac)
                         Text(
                             text = stringResource(R.string.desktop_size_body),
                             style = MaterialTheme.typography.bodySmall,
@@ -310,7 +295,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(iconGap),
                             ) {
-                                TonalCircleIcon(Icons.Default.Key)
+                                TonalCircleIcon(R.drawable.symbol_key)
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(stringResource(R.string.identity_title))
                                     Text(
@@ -352,7 +337,7 @@ fun SettingsScreen(
                         colors = segmentedColors,
                         leadingContent = {
                             TonalCircleIcon(
-                                icon = Icons.Default.RestartAlt,
+                                icon = R.drawable.symbol_restart_alt,
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             )
@@ -376,7 +361,7 @@ fun SettingsScreen(
                     onClick = onWireGuard,
                     shapes = ListItemDefaults.segmentedShapes(0, 1),
                     colors = segmentedColors,
-                    leadingContent = { TonalCircleIcon(Icons.Default.VpnLock) },
+                    leadingContent = { TonalCircleIcon(R.drawable.symbol_vpn_lock) },
                     overlineContent = {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -406,7 +391,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TonalCircleIcon(Icons.Default.Terminal)
+                        TonalCircleIcon(R.drawable.symbol_terminal)
                         Text(
                             text = stringResource(R.string.settings_core_log_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -446,7 +431,7 @@ fun SettingsScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { logTick++ }) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Icon(painter = painterResource(R.drawable.symbol_refresh), contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.settings_core_log_refresh))
                         }
@@ -456,7 +441,10 @@ fun SettingsScreen(
                                 logTick++
                             },
                         ) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = null)
+                            Icon(
+                                painter = painterResource(R.drawable.symbol_delete_sweep),
+                                contentDescription = null,
+                            )
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.settings_core_log_clear))
                         }
@@ -501,11 +489,11 @@ fun SettingsScreen(
                         },
                         shapes = ListItemDefaults.segmentedShapes(1, 4),
                         colors = segmentedColors,
-                        leadingContent = { TonalCircleIcon(Icons.Default.Code) },
+                        leadingContent = { TonalCircleIcon(R.drawable.symbol_code) },
                         supportingContent = { Text(REPOSITORY_NAME) },
                         trailingContent = {
                             Icon(
-                                Icons.AutoMirrored.Filled.OpenInNew,
+                                painter = painterResource(R.drawable.symbol_open_in_new),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -518,7 +506,7 @@ fun SettingsScreen(
                         onClick = { onLegalDocument(LegalDocumentKind.License) },
                         shapes = ListItemDefaults.segmentedShapes(2, 4),
                         colors = segmentedColors,
-                        leadingContent = { TonalCircleIcon(Icons.Default.Gavel) },
+                        leadingContent = { TonalCircleIcon(R.drawable.symbol_gavel) },
                         supportingContent = { Text(stringResource(R.string.about_license_name)) },
                         trailingContent = { TrailingChevron() },
                     ) {
@@ -529,7 +517,7 @@ fun SettingsScreen(
                         onClick = { onLegalDocument(LegalDocumentKind.ThirdParty) },
                         shapes = ListItemDefaults.segmentedShapes(3, 4),
                         colors = segmentedColors,
-                        leadingContent = { TonalCircleIcon(Icons.Default.Description) },
+                        leadingContent = { TonalCircleIcon(R.drawable.symbol_description) },
                         supportingContent = { Text(stringResource(R.string.about_third_party_subtitle)) },
                         trailingContent = { TrailingChevron() },
                     ) {

@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
@@ -49,23 +50,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -107,9 +91,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -124,8 +106,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1509,7 +1493,7 @@ private fun ControlBanner(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.Default.TouchApp,
+                painter = painterResource(R.drawable.symbol_touch_app),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
             )
@@ -1656,7 +1640,7 @@ private fun RemoteBottomBarContent(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Default.ExpandLess,
+                            painter = painterResource(R.drawable.symbol_expand_less),
                             contentDescription = stringResource(R.string.launcher_menu_bar),
                             tint = buttonColors.contentColor,
                         )
@@ -1686,7 +1670,7 @@ private fun RemoteBottomBarContent(
                 colors = buttonColors,
             ) {
                 Icon(
-                    Icons.Default.MoreVert,
+                    painter = painterResource(R.drawable.symbol_more_vert),
                     contentDescription = stringResource(R.string.launcher_more),
                 )
             }
@@ -1727,13 +1711,13 @@ private fun ImeRow(
             )
             IconButton(onClick = onSend, enabled = draft.isNotEmpty()) {
                 Icon(
-                    Icons.AutoMirrored.Filled.Send,
+                    painter = painterResource(R.drawable.symbol_send),
                     contentDescription = stringResource(R.string.send),
                 )
             }
             IconButton(onClick = onClose) {
                 Icon(
-                    Icons.Default.Close,
+                    painter = painterResource(R.drawable.symbol_close),
                     contentDescription = stringResource(R.string.close_keyboard),
                 )
             }
@@ -1775,14 +1759,14 @@ private fun MoreMenu(
     val tiles = mutableListOf<MoreTileSpec>()
     if (textInputSupported) {
         tiles += MoreTileSpec(
-            icon = Icons.Default.Keyboard,
+            icon = R.drawable.symbol_keyboard,
             label = stringResource(R.string.remote_keyboard),
             onClick = onKeyboard,
         )
     }
     if (active != null) {
         tiles += MoreTileSpec(
-            icon = Icons.Default.Close,
+            icon = R.drawable.symbol_close,
             label = stringResource(R.string.launcher_close_window),
             onClick = onCloseWindow,
         )
@@ -1790,22 +1774,22 @@ private fun MoreMenu(
     if (soundSupported) {
         tiles += MoreTileSpec(
             icon = if (soundOn) {
-                Icons.AutoMirrored.Filled.VolumeUp
+                R.drawable.symbol_volume_up
             } else {
-                Icons.AutoMirrored.Filled.VolumeOff
+                R.drawable.symbol_volume_off
             },
             label = stringResource(if (soundOn) R.string.sound_on else R.string.sound_off),
             onClick = onSound,
         )
     }
     tiles += MoreTileSpec(
-        icon = Icons.Default.Info,
+        icon = R.drawable.symbol_info,
         label = stringResource(R.string.stats_title),
         onClick = onStats,
     )
     if (!isController) {
         tiles += MoreTileSpec(
-            icon = Icons.Default.TouchApp,
+            icon = R.drawable.symbol_touch_app,
             label = stringResource(R.string.take_control),
             onClick = onTakeControl,
         )
@@ -1848,7 +1832,7 @@ private fun MoreMenu(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        Icons.Default.Speed,
+                        painter = painterResource(R.drawable.symbol_speed),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1864,7 +1848,7 @@ private fun MoreMenu(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Icon(
-                        Icons.Default.KeyboardArrowDown,
+                        painter = painterResource(R.drawable.symbol_keyboard_arrow_down),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1875,21 +1859,21 @@ private fun MoreMenu(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MorePill(
-                        icon = Icons.Default.Settings,
+                        icon = R.drawable.symbol_settings,
                         label = stringResource(R.string.remote_edit_host),
                         onClick = onEdit,
                         modifier = Modifier.weight(1f),
                     )
                     if (launcherSupported) {
                         MorePill(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            icon = R.drawable.symbol_arrow_back,
                             label = stringResource(R.string.launcher_back_to_launcher),
                             onClick = onLauncher,
                             modifier = Modifier.weight(1f),
                         )
                     }
                     MorePill(
-                        icon = Icons.AutoMirrored.Filled.ExitToApp,
+                        icon = R.drawable.symbol_exit_to_app,
                         label = stringResource(R.string.remote_disconnect),
                         onClick = onDisconnect,
                         color = MaterialTheme.colorScheme.error,
@@ -1901,7 +1885,7 @@ private fun MoreMenu(
 }
 
 private class MoreTileSpec(
-    val icon: ImageVector,
+    @DrawableRes val icon: Int,
     val label: String,
     val onClick: () -> Unit,
 )
@@ -1923,7 +1907,7 @@ private fun MoreTile(tile: MoreTileSpec, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                tile.icon,
+                painter = painterResource(tile.icon),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
             )
@@ -1991,7 +1975,7 @@ private fun FitOption(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MorePill(
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2005,7 +1989,12 @@ private fun MorePill(
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(20.dp),
+        )
         Spacer(Modifier.height(4.dp))
         Text(
             text = label,
@@ -2045,7 +2034,7 @@ private fun BitrateSheet(
                     trailingContent = if (option == current) {
                         {
                             Icon(
-                                Icons.Default.Check,
+                                painter = painterResource(R.drawable.symbol_check),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -2307,7 +2296,7 @@ private fun MenuBarMenu(
                 if (selected != null) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(R.drawable.symbol_arrow_back),
                             contentDescription = stringResource(R.string.back),
                         )
                     }
@@ -2558,13 +2547,13 @@ private fun StatsContent(
                 modifier = Modifier.weight(1f),
             )
             StatsIconButton(
-                icon = Icons.Default.Refresh,
+                icon = R.drawable.symbol_refresh,
                 description = stringResource(R.string.stats_refresh_paths),
                 onClick = onRefreshPaths,
             )
             Spacer(Modifier.width(4.dp))
             StatsIconButton(
-                icon = Icons.Default.Close,
+                icon = R.drawable.symbol_close,
                 description = stringResource(R.string.hide_stats),
                 onClick = onDismiss,
             )
@@ -2689,7 +2678,11 @@ private fun StatsPill(text: String) {
 }
 
 @Composable
-private fun StatsIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun StatsIconButton(
+    @DrawableRes icon: Int,
+    description: String,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = Modifier
             .size(30.dp)
@@ -2698,7 +2691,7 @@ private fun StatsIconButton(icon: ImageVector, description: String, onClick: () 
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = description,
             modifier = Modifier.size(17.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,

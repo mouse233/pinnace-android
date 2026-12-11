@@ -35,12 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -92,6 +86,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -626,7 +621,7 @@ private fun LauncherSearchBar(
             modifier = Modifier.weight(1f),
             enabled = expanded,
             placeholder = { Text(stringResource(R.string.launcher_search_hint)) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            leadingIcon = { Icon(painter = painterResource(R.drawable.symbol_search), contentDescription = null) },
             trailingIcon = if (query.isNotEmpty()) {
                 {
                     IconButton(
@@ -634,7 +629,7 @@ private fun LauncherSearchBar(
                         enabled = expanded,
                     ) {
                         Icon(
-                            Icons.Default.Clear,
+                            painter = painterResource(R.drawable.symbol_close),
                             contentDescription = stringResource(R.string.clear_search),
                         )
                     }
@@ -653,7 +648,7 @@ private fun LauncherSearchBar(
                 colors = remoteControlIconButtonColors(),
             ) {
                 Icon(
-                    Icons.Default.MoreVert,
+                    painter = painterResource(R.drawable.symbol_more_vert),
                     contentDescription = stringResource(R.string.more_actions),
                 )
             }
@@ -806,7 +801,7 @@ private fun LauncherLoading(
         ) {
             if (problem == LauncherProblem.UNAVAILABLE) {
                 Icon(
-                    Icons.Default.Info,
+                    painter = painterResource(R.drawable.symbol_info),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                 )
@@ -1344,7 +1339,7 @@ private fun NoticeCard(notice: LauncherNotice) {
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                Icons.Default.Info,
+                painter = painterResource(R.drawable.symbol_info),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -1476,7 +1471,7 @@ internal fun MenuItems(
             trailingContent = if (item.submenu != null) {
                 {
                     Icon(
-                        Icons.Default.KeyboardArrowRight,
+                        painter = painterResource(R.drawable.symbol_keyboard_arrow_right),
                         contentDescription = null,
                         modifier = Modifier.rotate(if (expanded) 90f else 0f),
                     )
