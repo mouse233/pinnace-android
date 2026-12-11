@@ -1,0 +1,198 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name override (defaults to tag name without leading v, or build.gradle.kts default)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: '1.27.3'
+  GOMOBILE_VERSION: 'v0.0.0-20261202152028-1141fba19917'
+  NDK_VERSION: '30.0.16248370'
+  RUST_VERSION: '1.98.1'
+
+jobs:
+  release:
+    name: Build split release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Read the pinned Rust core revision
+        id: core_rev
+        run: echo "rev=$(git -C native/PinnaceHost rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve release version
+        id: ver
+        run: |
+          if [[ -n "${{ inputs.version_name }}" ]]; then
+            VER="${{ inputs.version_name }}"
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME}"
+          else
+            VER="0.1.0"
+          fi
+          VER="${VER#v}"
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Rust Android libraries
+        id: native_cache
+        uses: actions/cache@v6
+        with:
+          path: core/protocol/src/main/jniLibs
+          key: ${{ runner.os }}-pinnace-ffi-${{ steps.core_rev.outputs.rev }}-ndk${{ env.NDK_VERSION }}-rust${{ env.RUST_VERSION }}-${{ hashFiles('scripts/build-native.sh', 'rust-toolchain.toml') }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Release R8 builds invoke :core:wireguard:buildWireGuardNative directly so Gradle's
+      # R8 provider graph stays intact; keep Go and gomobile available on the runner.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: native/wireguard/go.sum
+
+      - name: Install the pinned gomobile and gobind
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@${{ env.GOMOBILE_VERSION }}
+          go install golang.org/x/mobile/cmd/gobind@${{ env.GOMOBILE_VERSION }}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install SDK platform, build tools and NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-37.2" \
+            "build-tools;36.0.0" \
+            "ndk;${{ env.NDK_VERSION }}"
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.native_cache.outputs.cache-hit != 'true'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.native_cache.outputs.cache-hit != 'true'
+        with:
+          workspaces: native/PinnaceHost/Core -> target
+
+      - name: Install cargo-ndk
+        if: steps.native_cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Cross-compile the Rust core
+        if: steps.native_cache.outputs.cache-hit != 'true'
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${{ env.NDK_VERSION }}" scripts/build-native.sh release
+
+      - name: Test the userspace WireGuard tunnel
+        working-directory: native/wireguard
+        run: go test ./... -count=1
+
+      - name: Configure release signing if secrets are set
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "PINNACE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "PINNACE_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "PINNACE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "PINNACE_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Signing secrets are not set; building unsigned release APKs."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Run unit tests, lint and build split release APKs
+        run: |
+          ./gradlew \
+            :app:testDebugUnitTest \
+            :core:wireguard:testDebugUnitTest \
+            :app:lintDebug \
+            :app:assembleRelease \
+            -PsplitAbi=true \
+            -PversionName="${{ steps.ver.outputs.name }}" \
+            --stacktrace
+
+      - name: Verify ABIs, 16 KB alignment, signatures and checksums
+        run: |
+          mkdir -p dist
+          VER="${{ steps.ver.outputs.name }}"
+          SUFFIX=""
+          if [[ "${{ steps.sign.outputs.signed }}" != "true" ]]; then
+            SUFFIX="-unsigned"
+          fi
+
+          APK_DIR="app/build/outputs/apk/release"
+          ls -lh "$APK_DIR"
+
+          for variant in arm64-v8a x86_64 universal; do
+            SRC=$(find "$APK_DIR" -maxdepth 1 -name "app-${variant}-release*.apk" | head -1)
+            if [[ -z "$SRC" || ! -f "$SRC" ]]; then
+              echo "error: missing APK for $variant in $APK_DIR" >&2
+              exit 1
+            fi
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$SRC"
+            if [[ "${{ steps.sign.outputs.signed }}" == "true" ]]; then
+              "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$SRC"
+            fi
+            ABIS="$(unzip -l "$SRC" | grep -oE 'lib/[^/]+/' | sort -u | tr '\n' ' ')"
+            case "$variant" in
+              arm64-v8a) EXPECTED="lib/arm64-v8a/ " ;;
+              x86_64)    EXPECTED="lib/x86_64/ " ;;
+              universal) EXPECTED="lib/arm64-v8a/ lib/x86_64/ " ;;
+            esac
+            if [[ "$ABIS" != "$EXPECTED" ]]; then
+              echo "error: unexpected ABIs in $SRC: $ABIS (expected: $EXPECTED)" >&2
+              exit 1
+            fi
+            OUT="dist/pinnace-v${VER}-${variant}${SUFFIX}.apk"
+            cp "$SRC" "$OUT"
+            echo "Verified $OUT ($ABIS)"
+          done
+
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pinnace-release-apks
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

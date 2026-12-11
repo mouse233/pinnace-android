@@ -63,10 +63,10 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
 The launcher is measured with the platform's own frame stats, not a benchmark dependency:
 
 ```sh
-adb shell dumpsys gfxinfo app.pinnace.android reset
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace reset
 # drag the bottom bar to the compact detent, then up to the expanded one; fling the app grid
-adb shell dumpsys gfxinfo app.pinnace.android
-adb shell dumpsys gfxinfo app.pinnace.android framestats
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace framestats
 ```
 
 Read `Janky frames`, the 90th/95th/99th percentiles and the slow-frame stages in `framestats`

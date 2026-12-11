@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="320"
+    android:viewportHeight="320">
+
+    <!-- Scaled 2/3 (72dp / 108dp) around canvas center to preserve exact icon proportions
+         while keeping all Bezier paths inside the 66dp Adaptive Icon safe zone, with subtle
+         (-3, -6) optical centering for circular launcher masks and Splash Screen. -->
+    <group
+        android:pivotX="160"
+        android:pivotY="160"
+        android:scaleX="0.666667"
+        android:scaleY="0.666667">
+
+        <group
+            android:translateX="-3"
+            android:translateY="-6">
+
+            <!-- Primary sail -->
+            <path
+                android:fillColor="@color/ic_launcher_primary_sail"
+                android:pathData="
+                    M137,76
+                    C143,64 154,66 160,78
+                    C170,100 190,126 184,150
+                    C176,180 161,212 155,235
+                    Q151,247 141,247
+                    H76
+                    C63,247 57,236 64,224
+                    C91,175 119,112 137,76
+                    Z" />
+
+            <!-- Secondary sail -->
+            <path
+                android:fillColor="@color/ic_launcher_secondary_sail"
+                android:pathData="
+                    M195,148
+                    C199,137 211,136 220,149
+                    C237,172 251,200 264,223
+                    C274,239 264,248 251,248
+                    H182
+                    C170,248 165,239 171,225
+                    C181,195 186,172 195,148
+                    Z" />
+
+        </group>
+
+    </group>
+
+</vector>

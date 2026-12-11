@@ -1,3 +1,5 @@
+<img src="docs/assets/store-icon-512.png" width="72" height="72" alt="Pinnace (Unofficial) icon">
+
 # Pinnace for Android
 
 [![CI](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml/badge.svg)](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml)
@@ -64,6 +66,8 @@ git submodule update --init --recursive
 scripts/build-native.sh release       # 交叉编译 arm64-v8a + x86_64 Rust 核心，校验 16 KB 对齐
 scripts/build-wireguard.sh            # 编译 wireguard-go + gVisor 库，校验 16 KB 对齐
 JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
+# 或构建启用 R8 的分架构 Release APK（arm64-v8a、x86_64、universal）：
+JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleRelease -PsplitAbi=true
 ```
 
 Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。`core/protocol/` 中的 UniFFI Kotlin 绑定已提交至仓库，仅在更新 `native/PinnaceHost` 后需要执行 `scripts/generate-bindings.sh`。
