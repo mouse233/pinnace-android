@@ -72,12 +72,14 @@ import kotlinx.coroutines.launch
  * The bottom surface: the remote bar at rest, which grows into the host's launcher as it is dragged
  * up. There is no separate bar behind it and no second sheet: the same rounded surface moves from
  * the bar's height to [LauncherStage.Compact] (one row of windows and the Dock) and on to
- * [LauncherStage.Expanded] (two rows, search, every app). The drag moves the surface from the first
- * pixel, so the pill under the thumb is the one that becomes the launcher's handle.
+ * [LauncherStage.Expanded] (two rows, search, every app). At rest the drag pill floats in the air
+ * above the bar's own container; the whole sheet, not just the pill, takes the gesture, and the
+ * pill fades away as the launcher opens, leaving no handle (and no space for one) in the sheet.
  *
  * [bar] is the bar's content, supplied by the caller because it names the frontmost app and opens
- * its menus. [barHeight] is the height that content occupies at rest, measured by the caller in the
- * remote view's own layout so the picture's viewport does not move when this sheet is added.
+ * its menus. [barHeight] is the height the bar reserves at rest — the floating pill's gap plus the
+ * content — measured by the caller in the remote view's own layout so the picture's viewport does
+ * not move when this sheet is added.
  *
  * The sheet is drawn over the remote view rather than replacing it, and the session viewport is
  * reported by the picture alone, so opening and closing it never resizes the host's display.
@@ -91,7 +93,7 @@ import kotlinx.coroutines.launch
  * expanded detent while still showing one row of windows and the Dock; only the release
  * cross-fades to the two rows and the app library, and the reverse happens when dragging down.
  * Selecting a window fades the launcher over the full closing travel and brings the control bar
- * down with the handle.
+ * down with the sheet's top edge.
  */
 @Composable
 internal fun LauncherDrawer(
@@ -332,7 +334,10 @@ internal fun LauncherDrawer(
             bottomStart = SHEET_CORNER * (1f - fade),
             bottomEnd = SHEET_CORNER * (1f - fade),
         )
-        val handleHeight = BAR_HANDLE_HEIGHT + (DRAG_HANDLE_HEIGHT - BAR_HANDLE_HEIGHT) * fade
+        // The pill rides in the gap between the picture and the bar's container and disappears as
+        // the drawer opens. The container itself starts below the pill at rest and grows to the
+        // sheet's top edge, so an open launcher reserves no space for a handle.
+        val handleArea = HANDLE_GAP_HEIGHT * (1f - fade)
         val horizontalInset = BAR_SIDE_INSET * (1f - fade)
         val surfaceColor = MaterialTheme.colorScheme.surface
         val oled = LocalRemoteBlackSkin.current
@@ -353,22 +358,14 @@ internal fun LauncherDrawer(
         // measured at that size even while the surface around it is still short, and placed at
         // the surface's top edge; the sheet's clip reveals it. Nothing inside is remeasured or
         // reflowed by the finger.
-        val openHandlePx = with(density) { DRAG_HANDLE_HEIGHT.toPx() }
-        val expandedContentHeightPx = (expandedPx - openHandlePx)
-            .coerceAtLeast(0f)
-            .roundToInt()
+        val expandedContentHeightPx = expandedPx.coerceAtLeast(0f).roundToInt()
 
-        Surface(
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .nestedScroll(sheetNestedScroll)
                 .fillMaxWidth()
                 .height(with(density) { heightPx.toDp() })
-                .padding(
-                    start = horizontalInset,
-                    end = horizontalInset,
-                    bottom = (BAR_BOTTOM_GAP + bottomInset) * (1f - fade),
-                )
+                .nestedScroll(sheetNestedScroll)
                 .testTag("launcher-drawer")
                 .draggable(
                     orientation = Orientation.Vertical,
@@ -383,121 +380,141 @@ internal fun LauncherDrawer(
                     },
                     onDragStopped = { velocity -> settleAfterDrag(velocity) },
                 ),
-            shape = shape,
-            color = if (selecting) Color.Transparent else surfaceColor,
-            contentColor = contentColorFor(surfaceColor),
-            tonalElevation = if (oled) 0.dp else 3.dp,
-            shadowElevation = 8.dp + 8.dp * fade,
         ) {
-            Column(
+            Surface(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { latestOnTopChange(it.boundsInRoot().top) }
-                    .clip(shape)
-                    .drawBehind {
-                        if (selecting) {
-                            // The bar travels just below the handle. Keep its background solid
-                            // and fade the rest of the panel along with the launcher content.
-                            val barBottom = (barHeight - BAR_HANDLE_HEIGHT + handleHeight).toPx()
-                                .coerceIn(0f, size.height)
-                            drawRect(drawerColor, size = Size(size.width, barBottom))
-                            drawRect(
-                                drawerColor.copy(alpha = contentOpacity),
-                                topLeft = Offset(0f, barBottom),
-                                size = Size(size.width, size.height - barBottom),
-                            )
-                        }
-                    },
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(with(density) { (heightPx - handleArea.toPx()).toDp() })
+                    .padding(
+                        start = horizontalInset,
+                        end = horizontalInset,
+                        bottom = (BAR_BOTTOM_GAP + bottomInset) * (1f - fade),
+                    ),
+                shape = shape,
+                color = if (selecting) Color.Transparent else surfaceColor,
+                contentColor = contentColorFor(surfaceColor),
+                tonalElevation = if (oled) 0.dp else 3.dp,
+                shadowElevation = 8.dp + 8.dp * fade,
             ) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(handleHeight),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxSize()
+                        .onGloballyPositioned { latestOnTopChange(it.boundsInRoot().top) }
+                        .clip(shape)
+                        .drawBehind {
+                            if (selecting) {
+                                // The bar travels with the sheet's top edge. Keep its background
+                                // solid and fade the rest of the panel along with the launcher.
+                                val barBottom = (barHeight - HANDLE_GAP_HEIGHT).toPx()
+                                    .coerceIn(0f, size.height)
+                                drawRect(drawerColor, size = Size(size.width, barBottom))
+                                drawRect(
+                                    drawerColor.copy(alpha = contentOpacity),
+                                    topLeft = Offset(0f, barBottom),
+                                    size = Size(size.width, size.height - barBottom),
+                                )
+                            }
+                        },
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(36.dp + 4.dp * fade)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                            ),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        // The fixed-size content is taller than this area while the sheet is
-                        // part-way open; clip it at the content edge so it never paints over
-                        // the handle above.
-                        .clipToBounds(),
-                ) {
-                    // Following a selection, the bar travels with the handle as the sheet
-                    // lowers. The regular drag keeps the bar anchored at the bottom.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(1f - contentOpacity),
-                        contentAlignment = if (selecting) Alignment.TopCenter else Alignment.BottomCenter,
+                            .fillMaxWidth()
+                            .weight(1f)
+                            // The fixed-size content is taller than this area while the sheet is
+                            // part-way open; clip it at the content edge so it never paints over
+                            // the container's top edge.
+                            .clipToBounds(),
                     ) {
-                        // The surface around the bar grows wider and taller as it opens. These
-                        // insets cancel that growth, so the bar keeps the exact size and place
-                        // it had at rest and only its opacity changes.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = BAR_SIDE_INSET * fade,
-                                    end = BAR_SIDE_INSET * fade,
-                                    bottom = (BAR_BOTTOM_GAP + bottomInset) * fade,
-                                ),
-                        ) {
-                            bar()
-                        }
-                    }
-                    if (showLauncher) {
-                        // The launcher is attached to the sheet's top edge. While the finger
-                        // drags, the content stays on its stage and the surface only reveals more
-                        // of it from below; the release swaps the stage.
+                        // Following a selection, the bar travels with the sheet's top edge as
+                        // it lowers. The regular drag keeps the bar anchored at the bottom.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = contentOpacity },
-                            contentAlignment = Alignment.TopCenter,
+                                .alpha(1f - contentOpacity),
+                            contentAlignment = if (selecting) Alignment.TopCenter else Alignment.BottomCenter,
                         ) {
-                            LauncherContent(
-                                cardHeight = cardHeight,
-                                query = query,
-                                onQueryChange = { query = it },
-                                isController = isController,
-                                snapshot = snapshot,
-                                icons = icons,
-                                thumbnails = thumbnails,
-                                iconLookup = iconLookup,
-                                thumbnailLookup = thumbnailLookup,
-                                problem = problem,
-                                isBusy = isBusy,
-                                stageFraction = fraction,
-                                warmExpanded = warmExpanded,
-                                scrollEnabled = expanded,
-                                onOpenApp = { app -> onOpenApp(app.path, app.name) },
-                                onShowWindow = onShowWindow,
-                                onWindowLongPress = { windowActions = it },
-                                onAppLongPress = onFetchDockMenu,
-                                onRetry = onRetry,
-                                onMore = onMore,
-                                moreExpanded = moreExpanded,
-                                moreMenu = moreMenu,
+                            // The surface around the bar grows wider and taller as it opens. These
+                            // insets cancel that growth, so the bar keeps the exact size and place
+                            // it had at rest and only its opacity changes.
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .fixedHeightFromTop(expandedContentHeightPx)
-                                    .padding(bottom = bottomInset),
-                            )
+                                    .padding(
+                                        start = BAR_SIDE_INSET * fade,
+                                        end = BAR_SIDE_INSET * fade,
+                                        bottom = (BAR_BOTTOM_GAP + bottomInset) * fade,
+                                    ),
+                            ) {
+                                bar()
+                            }
+                        }
+                        if (showLauncher) {
+                            // The launcher is attached to the sheet's top edge. While the finger
+                            // drags, the content stays on its stage and the surface only reveals more
+                            // of it from below; the release swaps the stage.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = contentOpacity },
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                LauncherContent(
+                                    cardHeight = cardHeight,
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    isController = isController,
+                                    snapshot = snapshot,
+                                    icons = icons,
+                                    thumbnails = thumbnails,
+                                    iconLookup = iconLookup,
+                                    thumbnailLookup = thumbnailLookup,
+                                    problem = problem,
+                                    isBusy = isBusy,
+                                    stageFraction = fraction,
+                                    warmExpanded = warmExpanded,
+                                    scrollEnabled = expanded,
+                                    onOpenApp = { app -> onOpenApp(app.path, app.name) },
+                                    onShowWindow = onShowWindow,
+                                    onWindowLongPress = { windowActions = it },
+                                    onAppLongPress = onFetchDockMenu,
+                                    onRetry = onRetry,
+                                    onMore = onMore,
+                                    moreExpanded = moreExpanded,
+                                    moreMenu = moreMenu,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fixedHeightFromTop(expandedContentHeightPx)
+                                        .padding(bottom = bottomInset),
+                                )
+                            }
                         }
                     }
                 }
+            }
+            // The pill floats in the air between the picture's lower edge and the bar's own
+            // container, centred with equal space above and below. It is drawn outside the
+            // container on purpose: the container keeps Android's full-width bar, while the
+            // handle stays a quiet gesture hint. The parent Box takes the drag across its whole
+            // width, so the gesture area is far larger than the 32 x 4 dp pill.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(handleArea)
+                    .alpha(1f - fade),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(HANDLE_WIDTH)
+                        .height(HANDLE_THICKNESS)
+                        .clip(CircleShape)
+                        // The pill now floats over the remote picture (and the black backing
+                        // behind it), not over the themed bar surface, so it stays a light
+                        // neutral in every theme instead of following onSurfaceVariant.
+                        .background(Color.White.copy(alpha = 0.45f)),
+                )
             }
         }
     }
@@ -590,8 +607,15 @@ private fun Modifier.fixedHeightFromTop(heightPx: Int): Modifier = layout { meas
     }
 }
 
-/** The pill's height while the surface is at rest; it grows to [DRAG_HANDLE_HEIGHT]. */
-internal val BAR_HANDLE_HEIGHT = 10.dp
+/**
+ * The air between the picture's lower edge and the bar's outer container. The drag pill sits in
+ * the middle of it with equal space above and below; the launcher closes the gap as it opens.
+ */
+internal val HANDLE_GAP_HEIGHT = 16.dp
+
+/** The drag pill's visible size. The whole sheet, not the pill, is the gesture target. */
+private val HANDLE_WIDTH = 32.dp
+private val HANDLE_THICKNESS = 4.dp
 
 /** The gap the bar leaves under itself; the launcher drops it as it opens. */
 private val BAR_BOTTOM_GAP = 8.dp
@@ -602,4 +626,4 @@ private val BAR_SIDE_INSET = 12.dp
 private val SHEET_CORNER = 28.dp
 
 /** The bar's height before the caller has measured it; its real height replaces this. */
-internal val BAR_REST_HEIGHT = BAR_HANDLE_HEIGHT + 44.dp
+internal val BAR_REST_HEIGHT = HANDLE_GAP_HEIGHT + 44.dp

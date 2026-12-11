@@ -1153,10 +1153,12 @@ fun RemoteScreen(
                     // Reserve the bar's height in the picture's column so its viewport, and the
                     // host's display, stay exactly where they were. The sheet draws the visible
                     // bar over this measurement; it is kept out of the way and out of semantics.
+                    // The top is flush with the picture: the floating drag pill lives in the
+                    // gap the sheet leaves above the bar's container.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 8.dp)
                             .alpha(0f)
                             .clearAndSetSemantics {},
                     ) {
@@ -1167,7 +1169,7 @@ fun RemoteScreen(
                                     barSurfaceHeight = with(density) { it.height.toDp() }
                                 },
                         ) {
-                            Spacer(Modifier.height(BAR_HANDLE_HEIGHT))
+                            Spacer(Modifier.height(HANDLE_GAP_HEIGHT))
                             barContent(false)
                         }
                     }
