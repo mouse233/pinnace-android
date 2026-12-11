@@ -237,6 +237,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     hosts = container.hosts,
                                     previews = container.previews,
                                     credentials = container.credentials,
+                                    launcherIcons = container.launcherIcons,
                                     wireGuard = container.wireGuard,
                                     probe = container.probe,
                                     onLeave = { navigator.goBack() },

@@ -57,17 +57,30 @@ internal class KeyedBlobs<K> : BlobLookup<K> {
  * Cache hits populate the state synchronously on the first composition without launching a
  * coroutine. Observers that read [State.value] inside draw blocks update directly in the draw
  * phase without triggering recomposition.
+ *
+ * The decoded picture outlives a change of [bytes]. The host re-sends every window preview each
+ * time the launcher opens, as fresh bytes that the identity-keyed cache cannot reuse; replacing
+ * the shown picture only once the new one has decoded keeps a refreshed preview from flashing back
+ * to its placeholder icon in the meantime.
  */
 @Composable
 internal fun rememberBlobImageState(bytes: ByteArray?, targetPx: Int = 0): State<ImageBitmap?> {
     val cache = LocalBlobImages.current
-    val state = remember(cache, bytes, targetPx) {
-        mutableStateOf(cache.getCached(bytes, targetPx))
+    val state = remember(cache, targetPx) {
+        mutableStateOf(bytes?.let { cache.getCached(it, targetPx) })
     }
-    if (state.value == null && bytes != null) {
-        LaunchedEffect(cache, bytes, targetPx) {
-            state.value = cache.load(bytes, targetPx)
+    LaunchedEffect(cache, bytes, targetPx) {
+        if (bytes == null) {
+            state.value = null
+            return@LaunchedEffect
         }
+        val cached = cache.getCached(bytes, targetPx)
+        if (cached != null) {
+            state.value = cached
+            return@LaunchedEffect
+        }
+        val decoded = cache.load(bytes, targetPx)
+        if (decoded != null) state.value = decoded
     }
     return state
 }

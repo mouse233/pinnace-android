@@ -721,10 +721,11 @@ private fun LauncherSearchBar(
 
 /**
  * The window area. Both stages are laid out once at their own row count: the compact one in a
- * single row, the expanded one in two. Once the expanded stage is warm, the incoming strip has
- * already been composed and decoded, so the release only fades one over the other while the
- * container's height follows [stageFraction] in the layout phase without recomposing. The compact
- * strip is omitted once settled at expanded.
+ * single row, the expanded one in two. Once the expanded stage is warm, both strips stay composed
+ * and decoded, so a release only fades one over the other while the container's height follows
+ * [stageFraction] in the layout phase without recomposing. Keeping the compact strip while
+ * settled at expanded makes the way back a crossfade too, instead of composing a whole strip in
+ * the first frame of its animation.
  */
 @Composable
 private fun WindowSection(
@@ -754,26 +755,24 @@ private fun WindowSection(
             .clipToBounds(),
     ) {
         if (warmExpanded) {
-            if (!expanded) {
-                WindowStrip(
-                    rowsOfWindows = compactRows,
-                    cardHeight = cardHeight,
-                    iconLookup = iconLookup,
-                    thumbnailLookup = thumbnailLookup,
-                    enabled = enabled,
-                    // Only the visible stage may take the finger: the hidden strip is still
-                    // composed (so the release only fades), and an invisible sibling would
-                    // otherwise win the hit test for horizontal drags and taps over the one below it.
-                    active = compactInFront,
-                    tagPrefix = "compact-window",
-                    modifier = Modifier
-                        .graphicsLayer { alpha = (1f - stageFraction()).coerceIn(0f, 1f) }
-                        .zIndex(if (compactInFront) 1f else 0f)
-                        .then(if (compactInFront) Modifier else Modifier.clearAndSetSemantics {}),
-                    onShowWindow = onShowWindow,
-                    onWindowLongPress = onWindowLongPress,
-                )
-            }
+            WindowStrip(
+                rowsOfWindows = compactRows,
+                cardHeight = cardHeight,
+                iconLookup = iconLookup,
+                thumbnailLookup = thumbnailLookup,
+                enabled = enabled,
+                // Only the visible stage may take the finger: the hidden strip is still
+                // composed (so the release only fades), and an invisible sibling would
+                // otherwise win the hit test for horizontal drags and taps over the one below it.
+                active = compactInFront,
+                tagPrefix = "compact-window",
+                modifier = Modifier
+                    .graphicsLayer { alpha = (1f - stageFraction()).coerceIn(0f, 1f) }
+                    .zIndex(if (compactInFront) 1f else 0f)
+                    .then(if (compactInFront) Modifier else Modifier.clearAndSetSemantics {}),
+                onShowWindow = onShowWindow,
+                onWindowLongPress = onWindowLongPress,
+            )
             WindowStrip(
                 rowsOfWindows = expandedRows,
                 cardHeight = cardHeight,

@@ -6,6 +6,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.os.Trace
 import android.view.Surface
+import app.pinnace.android.data.LauncherIconCache
 import app.pinnace.android.input.InputSender
 import app.pinnace.android.input.KeySyms
 import app.pinnace.android.media.AudioCodecs
@@ -106,6 +107,11 @@ class RemoteSession(
      * rebuild it, so it must not prompt for anything a session cannot answer in place.
      */
     private val reconnect: (suspend () -> ConnectedHost)? = null,
+    /**
+     * Icons this host sent in earlier sessions. They are offered in `fetchLauncher` so the host
+     * skips the whole app library, and each arriving icon is kept for the next session.
+     */
+    private val iconCache: LauncherIconCache? = null,
 ) {
 
     // The viewport the host fits content into. It can change while the session runs, as when the
@@ -217,7 +223,10 @@ class RemoteSession(
     private val blobs = BlobBatch(
         scope = scope,
         batchMillis = 32L,
-        onIcons = { batch -> iconsFlow.update { it + batch } },
+        onIcons = { batch ->
+            iconsFlow.update { it + batch }
+            iconCache?.let { cache -> scope.launch { cache.store(connected.profileId, batch) } }
+        },
         onThumbnails = { batch -> thumbnailsFlow.update { it + batch } },
     )
 
@@ -409,6 +418,31 @@ class RemoteSession(
         val known = iconsFlow.value.keys + blobs.pendingIconPaths()
         sendControl(ControlRequest.FetchLauncher(known.toList()))
         if (launcherFlow.value == null) scheduleLauncherTimeout()
+    }
+
+    /**
+     * Fills the icon table from earlier sessions before the first request, so the host can skip
+     * icons this phone already has. A new session starts with an empty launcher; without this the
+     * host spends seconds encoding and sending the whole app library before any preview.
+     */
+    private suspend fun seedLauncherIcons() {
+        val cache = iconCache ?: return
+        if (iconsFlow.value.isNotEmpty()) return
+        val saved = cache.load(connected.profileId)
+        if (saved.isNotEmpty()) iconsFlow.update { saved + it }
+    }
+
+    /** Drops icons of apps the Mac no longer lists; an incomplete list leaves the cache alone. */
+    private fun pruneLauncherIcons(snapshot: LauncherSnapshot) {
+        val cache = iconCache ?: return
+        if (snapshot.apps.isEmpty()) return
+        val keep = buildSet {
+            snapshot.windows.forEach { window -> window.appPath?.let { add(it) } }
+            snapshot.dock.forEach { add(it.path) }
+            snapshot.apps.forEach { add(it.path) }
+        }
+        val profileId = connected.profileId
+        scope.launch { cache.prune(profileId, keep) }
     }
 
     /** Leaves the remote picture for the launcher and refreshes the host's window list. */
@@ -1110,6 +1144,9 @@ class RemoteSession(
                 }
 
                 if (HostFeature.LAUNCHER in connected.host.features) {
+                    // Offer the icons earlier sessions kept, so the host sends only what is new
+                    // before it gets to the window previews.
+                    seedLauncherIcons()
                     modeFlow.value = RemoteMode.LAUNCHER
                     fetchLauncher()
                 } else {
@@ -1131,9 +1168,11 @@ class RemoteSession(
             }
 
             is ControlResponse.Launcher -> {
-                launcherFlow.value = response.contents.toSnapshot()
+                val snapshot = response.contents.toSnapshot()
+                launcherFlow.value = snapshot
                 if (launcherProblemFlow.value == LauncherProblem.UNAVAILABLE) launcherProblemFlow.value = null
                 launcherTimeoutJob?.cancel()
+                pruneLauncherIcons(snapshot)
             }
 
             ControlResponse.Launched -> onHostLaunched()
