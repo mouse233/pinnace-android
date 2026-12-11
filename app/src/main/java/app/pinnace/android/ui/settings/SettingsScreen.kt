@@ -3,56 +3,76 @@ package app.pinnace.android.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DesktopMac
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
@@ -61,24 +81,37 @@ import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.ThemeMode
 import app.pinnace.android.diagnostics.CoreLog
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.text.font.FontFamily
+import app.pinnace.android.ui.components.ExpressiveGroupCard
+import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
+import app.pinnace.android.ui.components.SectionHeader
+import app.pinnace.android.ui.components.TonalCircleIcon
+import app.pinnace.android.ui.components.TonalCircleIconSize
+import app.pinnace.android.ui.components.TrailingChevron
+import app.pinnace.android.ui.components.expressiveSegmentedListColors
+import app.pinnace.android.ui.navigation.LegalDocumentKind
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () -> Unit) {
+fun SettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onWireGuard: () -> Unit,
+    onLegalDocument: (LegalDocumentKind) -> Unit,
+) {
     val settings by container.settings.settings.collectAsState(AppSettings())
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     var resetOpen by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
     var exportOpen by remember { mutableStateOf(false) }
     var importOpen by remember { mutableStateOf(false) }
     var exportPass by remember { mutableStateOf("") }
@@ -91,7 +124,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
     var pendingArchive by remember { mutableStateOf<ByteArray?>(null) }
     var identityBusy by remember { mutableStateOf(false) }
     // Re-reading the ring buffer is manual: logs are for support, not a live console.
-    var logTick by remember { mutableStateOf(0) }
+    var logTick by remember { mutableIntStateOf(0) }
     val versionName = remember {
         try {
             @Suppress("DEPRECATION")
@@ -101,8 +134,10 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
         } ?: "0.1.0"
     }
     val uriHandler = LocalUriHandler.current
-    var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
-    var aboutMessage by remember { mutableStateOf<String?>(null) }
+
+    fun notify(text: String) {
+        scope.launch { snackbar.showSnackbar(text) }
+    }
 
     // The archive is written where the person chose; the passphrase never leaves this process.
     val createArchive = rememberLauncherForActivityResult(
@@ -113,7 +148,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
         if (uri == null || passphrase == null) return@rememberLauncherForActivityResult
         scope.launch {
             identityBusy = true
-            message = try {
+            val feedback = try {
                 val bytes = withContext(Dispatchers.IO) {
                     container.identity.export(passphrase)
                 }
@@ -131,6 +166,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                 passphrase.fill('\u0000')
                 identityBusy = false
             }
+            notify(feedback)
         }
     }
     val openArchive = rememberLauncherForActivityResult(
@@ -138,7 +174,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            message = try {
+            try {
                 pendingArchive = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("the chosen file could not be read")
@@ -146,19 +182,23 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                 importPass = ""
                 importError = null
                 importOpen = true
-                null
             } catch (error: Exception) {
-                resources.getString(
-                    R.string.identity_import_failed,
-                    error.message ?: error.javaClass.simpleName,
+                notify(
+                    resources.getString(
+                        R.string.identity_import_failed,
+                        error.message ?: error.javaClass.simpleName,
+                    ),
                 )
             }
         }
     }
 
+    val segmentedColors = expressiveSegmentedListColors()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -168,261 +208,337 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                         )
                     }
                 },
+                scrollBehavior = scrollBehavior,
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets)
+                .padding(top = insets.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                stringResource(R.string.settings_appearance),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val modes = ThemeMode.entries
-                modes.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = settings.themeMode == mode,
-                        onClick = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_appearance))
+                ExpressiveGroupCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalCircleIcon(Icons.Default.Palette)
+                        Text(
+                            text = stringResource(R.string.settings_theme),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    ExpressiveSingleChoiceGroup(
+                        options = ThemeMode.entries,
+                        selected = settings.themeMode,
+                        onSelect = { mode ->
                             scope.launch { container.settings.setThemeMode(mode) }
                         },
-                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                    ) {
-                        Text(stringResource(themeLabel(mode)))
-                    }
-                }
-            }
+                        label = { mode -> stringResource(themeLabel(mode)) },
+                    )
 
-            Text(
-                stringResource(R.string.settings_remote_skin),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Text(
-                stringResource(R.string.remote_skin_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val skins = RemoteSkin.entries
-                skins.forEachIndexed { index, skin ->
-                    SegmentedButton(
-                        selected = settings.remoteSkin == skin,
-                        onClick = {
+                    Row(
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalCircleIcon(Icons.Default.Contrast)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_remote_skin),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = stringResource(R.string.remote_skin_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    ExpressiveSingleChoiceGroup(
+                        options = RemoteSkin.entries,
+                        selected = settings.remoteSkin,
+                        onSelect = { skin ->
                             scope.launch { container.settings.setRemoteSkin(skin) }
                         },
-                        shape = SegmentedButtonDefaults.itemShape(index, skins.size),
-                    ) {
-                        Text(stringResource(remoteSkinLabel(skin)))
-                    }
+                        label = { skin -> stringResource(remoteSkinLabel(skin)) },
+                    )
                 }
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                stringResource(R.string.settings_display),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                stringResource(R.string.desktop_size_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val sizes = DesktopSizeMode.entries
-                sizes.forEachIndexed { index, size ->
-                    SegmentedButton(
-                        selected = settings.desktopSize == size,
-                        onClick = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_display))
+                ExpressiveGroupCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalCircleIcon(Icons.Default.DesktopMac)
+                        Text(
+                            text = stringResource(R.string.desktop_size_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    ExpressiveSingleChoiceGroup(
+                        options = DesktopSizeMode.entries,
+                        selected = settings.desktopSize,
+                        onSelect = { size ->
                             scope.launch { container.settings.setDesktopSize(size) }
                         },
-                        shape = SegmentedButtonDefaults.itemShape(index, sizes.size),
+                        label = { size -> stringResource(desktopSizeLabel(size)) },
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_security))
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    SegmentedListItem(
+                        shapes = ListItemDefaults.segmentedShapes(0, 2),
+                        colors = segmentedColors,
                     ) {
-                        Text(stringResource(desktopSizeLabel(size)))
+                        val iconGap = 12.dp
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(iconGap),
+                            ) {
+                                TonalCircleIcon(Icons.Default.Key)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(R.string.identity_title))
+                                    Text(
+                                        text = stringResource(R.string.identity_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.padding(start = TonalCircleIconSize + iconGap),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        exportPass = ""
+                                        exportRepeat = ""
+                                        exportError = null
+                                        exportOpen = true
+                                    },
+                                    enabled = !identityBusy && !resetting,
+                                ) {
+                                    Text(stringResource(R.string.identity_export))
+                                }
+                                OutlinedButton(
+                                    onClick = { openArchive.launch(arrayOf("*/*")) },
+                                    enabled = !identityBusy && !resetting,
+                                ) {
+                                    Text(stringResource(R.string.identity_import))
+                                }
+                            }
+                        }
                     }
-                }
-            }
 
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                stringResource(R.string.settings_security),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                stringResource(R.string.identity_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                stringResource(R.string.identity_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        exportPass = ""
-                        exportRepeat = ""
-                        exportError = null
-                        exportOpen = true
-                    },
-                    enabled = !identityBusy && !resetting,
-                ) {
-                    Text(stringResource(R.string.identity_export))
-                }
-                OutlinedButton(
-                    onClick = { openArchive.launch(arrayOf("*/*")) },
-                    enabled = !identityBusy && !resetting,
-                ) {
-                    Text(stringResource(R.string.identity_import))
-                }
-            }
-            Text(
-                stringResource(R.string.reset_identity_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(onClick = { resetOpen = true }, enabled = !resetting && !identityBusy) {
-                Text(stringResource(R.string.reset_identity))
-            }
-            message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    stringResource(R.string.settings_wireguard),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    stringResource(R.string.wireguard_experimental),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            Text(
-                stringResource(R.string.settings_wireguard_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(onClick = onWireGuard) {
-                Text(stringResource(R.string.settings_wireguard))
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                stringResource(R.string.settings_diagnostics),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                stringResource(R.string.settings_core_log_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val logEntries = remember(logTick) { CoreLog.snapshot() }
-            if (logEntries.isEmpty()) {
-                Text(
-                    stringResource(R.string.settings_core_log_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                val time = remember { DateFormat.getTimeInstance(DateFormat.MEDIUM) }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    logEntries.takeLast(8).forEach { entry ->
+                    SegmentedListItem(
+                        onClick = { resetOpen = true },
+                        enabled = !resetting && !identityBusy,
+                        shapes = ListItemDefaults.segmentedShapes(1, 2),
+                        colors = segmentedColors,
+                        leadingContent = {
+                            TonalCircleIcon(
+                                icon = Icons.Default.RestartAlt,
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.reset_identity_body))
+                        },
+                        trailingContent = { TrailingChevron() },
+                    ) {
                         Text(
-                            text = "${time.format(Date(entry.atMillis))} ${entry.level} " +
-                                "${entry.target}: ${entry.message}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
+                            text = stringResource(R.string.reset_identity),
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { logTick++ }) {
-                    Text(stringResource(R.string.settings_core_log_refresh))
-                }
-                TextButton(
-                    onClick = {
-                        CoreLog.clear()
-                        logTick++
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_network))
+                SegmentedListItem(
+                    onClick = onWireGuard,
+                    shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    colors = segmentedColors,
+                    leadingContent = { TonalCircleIcon(Icons.Default.VpnLock) },
+                    overlineContent = {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wireguard_experimental),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     },
+                    supportingContent = {
+                        Text(stringResource(R.string.settings_wireguard_body))
+                    },
+                    trailingContent = { TrailingChevron() },
                 ) {
-                    Text(stringResource(R.string.settings_core_log_clear))
+                    Text(stringResource(R.string.settings_wireguard))
                 }
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                stringResource(R.string.settings_about),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_pinnace_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        stringResource(R.string.about_version, versionName),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_diagnostics))
+                ExpressiveGroupCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalCircleIcon(Icons.Default.Terminal)
+                        Text(
+                            text = stringResource(R.string.settings_core_log_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val logEntries = remember(logTick) { CoreLog.snapshot() }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (logEntries.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.settings_core_log_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        } else {
+                            val time = remember { DateFormat.getTimeInstance(DateFormat.MEDIUM) }
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                logEntries.takeLast(8).forEach { entry ->
+                                    Text(
+                                        text = "${time.format(Date(entry.atMillis))} ${entry.level} " +
+                                            "${entry.target}: ${entry.message}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { logTick++ }) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings_core_log_refresh))
+                        }
+                        TextButton(
+                            onClick = {
+                                CoreLog.clear()
+                                logTick++
+                            },
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings_core_log_clear))
+                        }
+                    }
                 }
             }
-            Text(
-                stringResource(R.string.about_unofficial),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            AboutLinkRow(
-                label = stringResource(R.string.about_repository),
-                value = REPOSITORY_NAME,
-                onClick = {
-                    aboutMessage = null
-                    try {
-                        uriHandler.openUri(REPOSITORY_URL)
-                    } catch (_: Exception) {
-                        aboutMessage =
-                            resources.getString(R.string.about_link_failed, REPOSITORY_URL)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_about))
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    SegmentedListItem(
+                        shapes = ListItemDefaults.segmentedShapes(0, 4),
+                        colors = segmentedColors,
+                        leadingContent = {
+                            Image(
+                                painter = painterResource(R.drawable.ic_pinnace_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(44.dp),
+                            )
+                        },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.about_version, versionName))
+                                Text(
+                                    text = stringResource(R.string.about_unofficial),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.app_name))
                     }
-                },
-            )
-            AboutLinkRow(
-                label = stringResource(R.string.about_license),
-                value = stringResource(R.string.about_license_name),
-                onClick = { legalDocument = LegalDocument.License },
-            )
-            AboutLinkRow(
-                label = stringResource(R.string.about_third_party_licenses),
-                value = stringResource(R.string.about_view),
-                onClick = { legalDocument = LegalDocument.ThirdParty },
-            )
-            aboutMessage?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+
+                    SegmentedListItem(
+                        onClick = {
+                            try {
+                                uriHandler.openUri(REPOSITORY_URL)
+                            } catch (_: Exception) {
+                                notify(resources.getString(R.string.about_link_failed, REPOSITORY_URL))
+                            }
+                        },
+                        shapes = ListItemDefaults.segmentedShapes(1, 4),
+                        colors = segmentedColors,
+                        leadingContent = { TonalCircleIcon(Icons.Default.Code) },
+                        supportingContent = { Text(REPOSITORY_NAME) },
+                        trailingContent = {
+                            Icon(
+                                Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    ) {
+                        Text(stringResource(R.string.about_repository))
+                    }
+
+                    SegmentedListItem(
+                        onClick = { onLegalDocument(LegalDocumentKind.License) },
+                        shapes = ListItemDefaults.segmentedShapes(2, 4),
+                        colors = segmentedColors,
+                        leadingContent = { TonalCircleIcon(Icons.Default.Gavel) },
+                        supportingContent = { Text(stringResource(R.string.about_license_name)) },
+                        trailingContent = { TrailingChevron() },
+                    ) {
+                        Text(stringResource(R.string.about_license))
+                    }
+
+                    SegmentedListItem(
+                        onClick = { onLegalDocument(LegalDocumentKind.ThirdParty) },
+                        shapes = ListItemDefaults.segmentedShapes(3, 4),
+                        colors = segmentedColors,
+                        leadingContent = { TonalCircleIcon(Icons.Default.Description) },
+                        supportingContent = { Text(stringResource(R.string.about_third_party_subtitle)) },
+                        trailingContent = { TrailingChevron() },
+                    ) {
+                        Text(stringResource(R.string.about_third_party_licenses))
+                    }
+                }
             }
-            Spacer(Modifier.height(24.dp))
+
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 
@@ -432,12 +548,16 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
             title = { Text(stringResource(R.string.reset_identity)) },
             text = { Text(stringResource(R.string.reset_identity_body)) },
             confirmButton = {
-                TextButton(
+                FilledTonalButton(
                     enabled = !resetting,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
                     onClick = {
                         scope.launch {
                             resetting = true
-                            message = try {
+                            val feedback = try {
                                 container.identity.reset()
                                 // A host key was saved against the old device identity, so it can
                                 // never be used again; forgetting it lets the next connection pair.
@@ -457,13 +577,11 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                             }
                             resetting = false
                             resetOpen = false
+                            notify(feedback)
                         }
                     },
                 ) {
-                    Text(
-                        stringResource(R.string.reset),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Text(stringResource(R.string.reset))
                 }
             },
             dismissButton = {
@@ -492,6 +610,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                         onValueChange = { exportPass = it },
                         label = { Text(stringResource(R.string.identity_passphrase)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
@@ -500,6 +619,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                         onValueChange = { exportRepeat = it },
                         label = { Text(stringResource(R.string.identity_passphrase_confirm)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
@@ -560,6 +680,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                         onValueChange = { importPass = it },
                         label = { Text(stringResource(R.string.identity_passphrase)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
@@ -588,7 +709,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                         scope.launch {
                             identityBusy = true
                             val passphrase = importPass.toCharArray()
-                            message = try {
+                            val feedback = try {
                                 val outcome = withContext(Dispatchers.IO) {
                                     container.identity.importArchive(archive, passphrase)
                                 }
@@ -615,6 +736,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
                                 pendingArchive = null
                                 importPass = ""
                             }
+                            notify(feedback)
                         }
                     },
                 ) {
@@ -635,77 +757,12 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onWireGuard: () 
             },
         )
     }
-
-    legalDocument?.let { document ->
-        // The files are small and read once per opening, but keep I/O off the main thread.
-        val content by produceState<Result<String>?>(initialValue = null, document) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.assets.open(document.assetName).bufferedReader().use { it.readText() }
-                }
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { legalDocument = null },
-            title = { Text(stringResource(document.titleRes)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    val text = content
-                    Text(
-                        text = when {
-                            text == null -> ""
-                            text.isFailure -> stringResource(R.string.about_legal_load_failed)
-                            else -> text.getOrThrow()
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { legalDocument = null }) {
-                    Text(stringResource(R.string.about_close))
-                }
-            },
-        )
-    }
 }
 
 private const val MIN_PASSPHRASE = 8
 
 private const val REPOSITORY_URL = "https://github.com/mouse233/pinnace-android"
 private const val REPOSITORY_NAME = "github.com/mouse233/pinnace-android"
-
-private enum class LegalDocument(val assetName: String, val titleRes: Int) {
-    License("LICENSE.txt", R.string.about_license),
-    ThirdParty("THIRD_PARTY_NOTICES.md", R.string.about_third_party_licenses),
-}
-
-@Composable
-private fun AboutLinkRow(label: String, value: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
 
 private fun themeLabel(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.theme_system

@@ -3,48 +3,74 @@ package app.pinnace.android.ui.edit
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.HdrOn
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +78,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
-import app.pinnace.android.connection.ConnectionDiagnostics
-import app.pinnace.android.connection.ConnectionRoute
 import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.HostReachability
 import app.pinnace.android.connection.LocalNetworkPermission
@@ -71,6 +100,11 @@ import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.WireGuardBinding
 import app.pinnace.android.data.WireGuardRepository
+import app.pinnace.android.ui.components.ExpressiveGroupCard
+import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
+import app.pinnace.android.ui.components.SectionHeader
+import app.pinnace.android.ui.components.TonalCircleIcon
+import app.pinnace.android.ui.components.expressiveSegmentedListColors
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -81,7 +115,7 @@ private class AddressField(host: String = "", port: String = "") {
     var port by mutableStateOf(port)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditHostScreen(
     hosts: HostRepository,
@@ -98,6 +132,9 @@ fun EditHostScreen(
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val motion = MaterialTheme.motionScheme
+
     var existing by remember { mutableStateOf<HostProfile?>(null) }
     var name by remember { mutableStateOf("") }
     var fitsContent by remember { mutableStateOf(true) }
@@ -105,7 +142,7 @@ fun EditHostScreen(
     var soundEnabled by remember { mutableStateOf(true) }
     var automaticPerformance by remember { mutableStateOf(true) }
     var maxFps by remember { mutableStateOf<Int?>(null) }
-    var bitrateIndex by remember { mutableStateOf(BITRATE_PRESETS_MBPS.indexOf(20)) }
+    var bitrateIndex by remember { mutableIntStateOf(BITRATE_PRESETS_MBPS.indexOf(20)) }
     var hdrEnabled by remember { mutableStateOf(true) }
     val addresses = remember { mutableStateListOf(AddressField()) }
     val tunnels by wireGuard.tunnels.collectAsState(emptyList())
@@ -121,6 +158,7 @@ fun EditHostScreen(
     var invalidPort by remember { mutableStateOf(false) }
     var noAddress by remember { mutableStateOf(false) }
     var forgetOpen by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var permissionRetry by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -274,6 +312,7 @@ fun EditHostScreen(
     }
 
     fun test() {
+        if (testing) return
         // A direct test opens a LAN socket; a tunneled test only reaches loopback,
         // and the tunnel's own UDP socket is ordinary Internet access.
         if (connectionMode == ConnectionMode.Direct && !LocalNetworkPermission.isGranted(context)) {
@@ -282,61 +321,67 @@ fun EditHostScreen(
         }
         invalidHost = false
         invalidPort = false
+        noAddress = false
         invalidTarget = false
         noTunnel = false
         targetOutsideTunnel = false
         scope.launch {
-            val parsed = if (connectionMode == ConnectionMode.Direct) {
-                parseAddresses()
-            } else {
-                existing?.addresses ?: emptyList()
-            }
-            if (connectionMode == ConnectionMode.Direct && parsed.isEmpty()) {
-                testResult = resources.getString(R.string.test_no_address)
-                return@launch
-            }
-            val binding = if (connectionMode == ConnectionMode.WireGuard) resolveBinding() else null
-            if (connectionMode == ConnectionMode.WireGuard && binding == null) {
-                testResult = resources.getString(R.string.test_no_tunnel)
-                return@launch
-            }
-            val profile = (existing ?: HostProfile(id = "draft", name = name)).copy(
-                name = name,
-                addresses = parsed,
-                connectionMode = connectionMode,
-                wireGuard = binding,
-            )
-            testResult = when (val result = probe.probe(profile)) {
-                is HostReachability.Online -> resources.getString(
-                    R.string.test_online,
-                    result.label ?: resources.getString(R.string.status_online),
-                    result.millis,
+            testing = true
+            try {
+                val parsed = if (connectionMode == ConnectionMode.Direct) {
+                    parseAddresses()
+                } else {
+                    existing?.addresses ?: emptyList()
+                }
+                if (connectionMode == ConnectionMode.Direct && parsed.isEmpty()) {
+                    testResult = resources.getString(R.string.test_no_address)
+                    return@launch
+                }
+                val binding = if (connectionMode == ConnectionMode.WireGuard) resolveBinding() else null
+                if (connectionMode == ConnectionMode.WireGuard && binding == null) {
+                    testResult = resources.getString(R.string.test_no_tunnel)
+                    return@launch
+                }
+                val profile = (existing ?: HostProfile(id = "draft", name = name)).copy(
+                    name = name,
+                    addresses = parsed,
+                    connectionMode = connectionMode,
+                    wireGuard = binding,
                 )
+                testResult = when (val result = probe.probe(profile)) {
+                    is HostReachability.Online -> resources.getString(
+                        R.string.test_online,
+                        result.label ?: resources.getString(R.string.status_online),
+                        result.millis,
+                    )
 
-                is HostReachability.Reachable ->
-                    resources.getString(R.string.test_reachable_unpaired, result.label, result.millis)
+                    is HostReachability.Reachable ->
+                        resources.getString(R.string.test_reachable_unpaired, result.label, result.millis)
 
-                is HostReachability.Refused -> resources.getString(
-                    R.string.test_refused,
-                    result.label ?: profile.displayName,
-                )
+                    is HostReachability.Refused -> resources.getString(
+                        R.string.test_refused,
+                        result.label ?: profile.displayName,
+                    )
 
-                is HostReachability.TimedOut -> resources.getString(
-                    R.string.test_timeout,
-                    result.label ?: profile.displayName,
-                )
+                    is HostReachability.TimedOut -> resources.getString(
+                        R.string.test_timeout,
+                        result.label ?: profile.displayName,
+                    )
 
-                HostReachability.IdentityChanged ->
-                    resources.getString(R.string.test_identity_changed)
+                    HostReachability.IdentityChanged ->
+                        resources.getString(R.string.test_identity_changed)
 
-                HostReachability.Unreachable ->
-                    resources.getString(R.string.test_unreachable)
+                    HostReachability.Unreachable ->
+                        resources.getString(R.string.test_unreachable)
 
-                is HostReachability.Failed ->
-                    resources.getString(R.string.test_probe_failed, result.detail)
+                    is HostReachability.Failed ->
+                        resources.getString(R.string.test_probe_failed, result.detail)
 
-                HostReachability.Checking, HostReachability.Unknown ->
-                    resources.getString(R.string.test_probe_failed, "unexpected state")
+                    HostReachability.Checking, HostReachability.Unknown ->
+                        resources.getString(R.string.test_probe_failed, "unexpected state")
+                }
+            } finally {
+                testing = false
             }
         }
     }
@@ -348,9 +393,15 @@ fun EditHostScreen(
         }
     }
 
+    val headerSubtitle = existing?.hostName?.takeIf { it.isNotBlank() }
+        ?: draftHost?.takeIf { it.isNotBlank() }
+    val fieldShape = RoundedCornerShape(16.dp)
+    val segmentedColors = expressiveSegmentedListColors()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            LargeFlexibleTopAppBar(
                 title = {
                     Text(
                         stringResource(
@@ -358,6 +409,7 @@ fun EditHostScreen(
                         ),
                     )
                 },
+                subtitle = headerSubtitle?.let { { Text(it) } },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -367,342 +419,569 @@ fun EditHostScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = ::save) { Text(stringResource(R.string.save)) }
+                    FilledTonalButton(
+                        onClick = ::save,
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.save))
+                    }
                 },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { insets ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets)
+                .padding(top = insets.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.name_label)) },
-                placeholder = { Text(stringResource(R.string.name_hint)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                stringResource(R.string.connection_route_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                stringResource(R.string.connection_route_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val modes = listOf(
-                    ConnectionMode.Direct to R.string.route_direct,
-                    ConnectionMode.WireGuard to R.string.route_wireguard,
+            ExpressiveGroupCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TonalCircleIcon(Icons.Default.Computer)
+                    Text(
+                        text = stringResource(R.string.name_label),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.name_label)) },
+                    placeholder = { Text(stringResource(R.string.name_hint)) },
+                    singleLine = true,
+                    shape = fieldShape,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                modes.forEachIndexed { index, (mode, label) ->
-                    SegmentedButton(
-                        selected = connectionMode == mode,
-                        onClick = {
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.connection_route_title))
+                ExpressiveGroupCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalCircleIcon(Icons.Default.Route)
+                        Text(
+                            text = stringResource(R.string.connection_route_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    val routeOptions = listOf(ConnectionMode.Direct, ConnectionMode.WireGuard)
+                    ExpressiveSingleChoiceGroup(
+                        options = routeOptions,
+                        selected = connectionMode,
+                        onSelect = { mode ->
                             connectionMode = mode
                             if (mode == ConnectionMode.Direct && addresses.isEmpty()) {
                                 addresses.add(AddressField())
                             }
                         },
-                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                    ) {
-                        Text(stringResource(label))
-                    }
-                }
-            }
+                        label = { mode ->
+                            stringResource(
+                                when (mode) {
+                                    ConnectionMode.Direct -> R.string.route_direct
+                                    ConnectionMode.WireGuard -> R.string.route_wireguard
+                                },
+                            )
+                        },
+                    )
 
-            if (connectionMode == ConnectionMode.Direct) {
-                Text(stringResource(R.string.address_label), style = MaterialTheme.typography.titleSmall)
-                addresses.forEachIndexed { index, field ->
+                    AnimatedContent(
+                        targetState = connectionMode,
+                        transitionSpec = {
+                            fadeIn(motion.defaultEffectsSpec())
+                                .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                        },
+                        label = "route-fields",
+                    ) { mode ->
+                        if (mode == ConnectionMode.Direct) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = stringResource(R.string.address_label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                addresses.forEachIndexed { index, field ->
+                                    val hostError = invalidHost && Addresses.canonicalIp(field.host) == null
+                                    val portError = invalidPort &&
+                                        Addresses.parsePort(field.port.ifBlank { DEFAULT_HOST_PORT.toString() }) == null
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = field.host,
+                                            onValueChange = {
+                                                field.host = it
+                                                invalidHost = false
+                                                noAddress = false
+                                            },
+                                            label = { Text(stringResource(R.string.address_label)) },
+                                            placeholder = { Text(stringResource(R.string.address_hint)) },
+                                            singleLine = true,
+                                            shape = fieldShape,
+                                            isError = hostError || noAddress,
+                                            supportingText = when {
+                                                hostError -> {
+                                                    { Text(stringResource(R.string.address_invalid)) }
+                                                }
+                                                noAddress && index == 0 -> {
+                                                    { Text(stringResource(R.string.at_least_one_address)) }
+                                                }
+                                                else -> null
+                                            },
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Ascii,
+                                                imeAction = ImeAction.Next,
+                                            ),
+                                            modifier = Modifier.weight(1.6f),
+                                        )
+                                        OutlinedTextField(
+                                            value = field.port,
+                                            onValueChange = {
+                                                field.port = it
+                                                invalidPort = false
+                                            },
+                                            label = { Text(stringResource(R.string.port_label)) },
+                                            placeholder = { Text(DEFAULT_HOST_PORT.toString()) },
+                                            singleLine = true,
+                                            shape = fieldShape,
+                                            isError = portError,
+                                            supportingText = if (portError) {
+                                                { Text(stringResource(R.string.port_invalid)) }
+                                            } else {
+                                                null
+                                            },
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Number,
+                                                imeAction = ImeAction.Done,
+                                            ),
+                                            modifier = Modifier.weight(0.9f),
+                                        )
+                                        if (addresses.size > 1) {
+                                            IconButton(
+                                                onClick = { addresses.removeAt(index) },
+                                                modifier = Modifier.padding(top = 6.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = stringResource(R.string.remove_address),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                TextButton(onClick = { addresses.add(AddressField()) }) {
+                                    Icon(Icons.Default.Add, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.add_address))
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val selectedName = tunnels
+                                    .firstOrNull { it.id == selectedTunnelId }
+                                    ?.name
+                                    .orEmpty()
+                                ExposedDropdownMenuBox(
+                                    expanded = tunnelMenuOpen,
+                                    onExpandedChange = {
+                                        if (tunnels.isNotEmpty()) tunnelMenuOpen = !tunnelMenuOpen
+                                    },
+                                ) {
+                                    OutlinedTextField(
+                                        value = selectedName,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        singleLine = true,
+                                        shape = fieldShape,
+                                        label = { Text(stringResource(R.string.tunnel_label)) },
+                                        placeholder = { Text(stringResource(R.string.tunnel_none)) },
+                                        trailingIcon = {
+                                            ExposedDropdownMenuDefaults.TrailingIcon(
+                                                expanded = tunnelMenuOpen,
+                                            )
+                                        },
+                                        isError = noTunnel,
+                                        supportingText = when {
+                                            noTunnel -> {
+                                                { Text(stringResource(R.string.tunnel_required)) }
+                                            }
+                                            tunnels.isEmpty() -> {
+                                                { Text(stringResource(R.string.tunnel_none_hint)) }
+                                            }
+                                            else -> null
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = tunnelMenuOpen,
+                                        onDismissRequest = { tunnelMenuOpen = false },
+                                    ) {
+                                        tunnels.forEach { tunnel ->
+                                            DropdownMenuItem(
+                                                text = { Text(tunnel.name) },
+                                                onClick = {
+                                                    selectedTunnelId = tunnel.id
+                                                    tunnelMenuOpen = false
+                                                    noTunnel = false
+                                                },
+                                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    val hostErr = invalidTarget && Addresses.canonicalIp(targetHost) == null
+                                    val portErr = invalidTarget && Addresses.parsePort(targetPort) == null
+                                    OutlinedTextField(
+                                        value = targetHost,
+                                        onValueChange = {
+                                            targetHost = it
+                                            invalidTarget = false
+                                            targetOutsideTunnel = false
+                                        },
+                                        label = { Text(stringResource(R.string.tunnel_target_label)) },
+                                        placeholder = { Text(stringResource(R.string.tunnel_target_hint)) },
+                                        singleLine = true,
+                                        shape = fieldShape,
+                                        isError = hostErr || targetOutsideTunnel,
+                                        supportingText = when {
+                                            hostErr -> {
+                                                { Text(stringResource(R.string.tunnel_target_invalid)) }
+                                            }
+                                            targetOutsideTunnel -> {
+                                                { Text(stringResource(R.string.tunnel_target_outside)) }
+                                            }
+                                            else -> {
+                                                { Text(stringResource(R.string.tunnel_target_help)) }
+                                            }
+                                        },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Ascii,
+                                            imeAction = ImeAction.Next,
+                                        ),
+                                        modifier = Modifier.weight(1.6f),
+                                    )
+                                    OutlinedTextField(
+                                        value = targetPort,
+                                        onValueChange = {
+                                            targetPort = it
+                                            invalidTarget = false
+                                        },
+                                        label = { Text(stringResource(R.string.port_label)) },
+                                        singleLine = true,
+                                        shape = fieldShape,
+                                        isError = portErr,
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number,
+                                            imeAction = ImeAction.Done,
+                                        ),
+                                        modifier = Modifier.weight(0.9f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        OutlinedTextField(
-                            value = field.host,
-                            onValueChange = { field.host = it },
-                            label = { Text(stringResource(R.string.address_label)) },
-                            placeholder = { Text(stringResource(R.string.address_hint)) },
-                            singleLine = true,
-                            isError = invalidHost && Addresses.canonicalIp(field.host) == null,
-                            modifier = Modifier.weight(1.6f),
-                        )
-                        OutlinedTextField(
-                            value = field.port,
-                            onValueChange = { field.port = it },
-                            label = { Text(stringResource(R.string.port_label)) },
-                            singleLine = true,
-                            isError = invalidPort && Addresses.parsePort(field.port.ifBlank { "5988" }) == null,
-                            modifier = Modifier.weight(0.8f),
-                        )
-                        if (addresses.size > 1) {
-                            IconButton(onClick = { addresses.removeAt(index) }) {
+                        FilledTonalButton(
+                            onClick = ::test,
+                            enabled = !testing,
+                        ) {
+                            if (testing) {
+                                LoadingIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            } else {
                                 Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.remove_address),
+                                    Icons.Default.NetworkCheck,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.menu_test))
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = testResult != null,
+                        enter = expandVertically(motion.defaultSpatialSpec()) +
+                            fadeIn(motion.defaultEffectsSpec()),
+                        exit = shrinkVertically(motion.fastSpatialSpec()) +
+                            fadeOut(motion.fastEffectsSpec()),
+                    ) {
+                        testResult?.let { feedback ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = feedback,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(12.dp),
                                 )
                             }
                         }
                     }
                 }
-                if (invalidHost) {
-                    Text(
-                        stringResource(R.string.address_invalid),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.connection_section))
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    ToggleableSettingItem(
+                        title = stringResource(R.string.sound_default),
+                        body = stringResource(R.string.sound_default_body),
+                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        checked = soundEnabled,
+                        onCheckedChange = { soundEnabled = it },
+                        shapes = ListItemDefaults.segmentedShapes(0, 2),
                     )
-                }
-                if (invalidPort) {
-                    Text(
-                        stringResource(R.string.port_invalid),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (noAddress) {
-                    Text(
-                        stringResource(R.string.at_least_one_address),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { addresses.add(AddressField()) }) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.add_address))
+
+                    SegmentedListItem(
+                        shapes = ListItemDefaults.segmentedShapes(1, 2),
+                        colors = segmentedColors,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                TonalCircleIcon(Icons.Default.Speed)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(R.string.connection_performance))
+                                    Text(
+                                        text = stringResource(
+                                            if (automaticPerformance) {
+                                                R.string.performance_automatic_body
+                                            } else {
+                                                R.string.performance_custom_body
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            ExpressiveSingleChoiceGroup(
+                                options = listOf(true, false),
+                                selected = automaticPerformance,
+                                onSelect = { automaticPerformance = it },
+                                label = { automatic ->
+                                    stringResource(
+                                        if (automatic) {
+                                            R.string.performance_automatic
+                                        } else {
+                                            R.string.performance_custom
+                                        },
+                                    )
+                                },
+                            )
+
+                            AnimatedVisibility(
+                                visible = !automaticPerformance,
+                                enter = expandVertically(motion.defaultSpatialSpec()) +
+                                    fadeIn(motion.defaultEffectsSpec()),
+                                exit = shrinkVertically(motion.fastSpatialSpec()) +
+                                    fadeOut(motion.fastEffectsSpec()),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.max_frame_rate),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        val frameRates = listOf<Int?>(null, 30, 60, 120)
+                                        ExpressiveSingleChoiceGroup(
+                                            options = frameRates,
+                                            selected = maxFps,
+                                            onSelect = { maxFps = it },
+                                            label = { fps ->
+                                                if (fps == null) {
+                                                    stringResource(R.string.frame_rate_host)
+                                                } else {
+                                                    stringResource(R.string.fps_value, fps)
+                                                }
+                                            },
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.max_bitrate),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.mbps_value,
+                                                    BITRATE_PRESETS_MBPS[bitrateIndex],
+                                                ),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        Slider(
+                                            value = bitrateIndex.toFloat(),
+                                            onValueChange = { bitrateIndex = it.roundToInt() },
+                                            valueRange = 0f..BITRATE_PRESETS_MBPS.lastIndex.toFloat(),
+                                            steps = BITRATE_PRESETS_MBPS.size - 2,
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.HdrOn,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.hdr),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.hdr_body),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = hdrEnabled,
+                                            onCheckedChange = { hdrEnabled = it },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            } else {
-                Text(
-                    stringResource(R.string.tunnel_label),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Box {
-                    OutlinedButton(
-                        onClick = { tunnelMenuOpen = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            tunnels.firstOrNull { it.id == selectedTunnelId }?.name
-                                ?: stringResource(R.string.tunnel_none),
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.session_section))
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    ToggleableSettingItem(
+                        title = stringResource(R.string.fit_content),
+                        body = stringResource(R.string.fit_content_body),
+                        icon = Icons.Default.FitScreen,
+                        checked = fitsContent,
+                        onCheckedChange = { fitsContent = it },
+                        shapes = ListItemDefaults.segmentedShapes(0, 2),
+                    )
+                    ToggleableSettingItem(
+                        title = stringResource(R.string.observe_only),
+                        body = stringResource(R.string.observe_only_body),
+                        icon = Icons.Default.Visibility,
+                        checked = observeOnly,
+                        onCheckedChange = { observeOnly = it },
+                        shapes = ListItemDefaults.segmentedShapes(1, 2),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.pairing_section))
+                val current = existing
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    colors = segmentedColors,
+                    leadingContent = {
+                        TonalCircleIcon(
+                            icon = if (current?.isPaired == true) {
+                                Icons.Default.VerifiedUser
+                            } else {
+                                Icons.Default.LinkOff
+                            },
+                            containerColor = if (current?.isPaired == true) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            contentColor = if (current?.isPaired == true) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
-                    }
-                    DropdownMenu(
-                        expanded = tunnelMenuOpen,
-                        onDismissRequest = { tunnelMenuOpen = false },
-                    ) {
-                        tunnels.forEach { tunnel ->
-                            DropdownMenuItem(
-                                text = { Text(tunnel.name) },
-                                onClick = {
-                                    selectedTunnelId = tunnel.id
-                                    tunnelMenuOpen = false
-                                    noTunnel = false
-                                },
-                            )
+                    },
+                    supportingContent = {
+                        if (current?.isPaired == true) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.paired_with,
+                                        current.hostName ?: current.displayName,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                FilledTonalButton(
+                                    onClick = { forgetOpen = true },
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                ) {
+                                    Text(stringResource(R.string.forget_pairing))
+                                }
+                            }
+                        } else {
+                            Text(stringResource(R.string.not_paired_yet))
                         }
-                    }
-                }
-                if (tunnels.isEmpty()) {
-                    Text(
-                        stringResource(R.string.tunnel_none_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (noTunnel) {
-                    Text(
-                        stringResource(R.string.tunnel_required),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    },
                 ) {
-                    OutlinedTextField(
-                        value = targetHost,
-                        onValueChange = { targetHost = it },
-                        label = { Text(stringResource(R.string.tunnel_target_label)) },
-                        placeholder = { Text(stringResource(R.string.tunnel_target_hint)) },
-                        singleLine = true,
-                        isError = invalidTarget && Addresses.canonicalIp(targetHost) == null,
-                        modifier = Modifier.weight(1.6f),
-                    )
-                    OutlinedTextField(
-                        value = targetPort,
-                        onValueChange = { targetPort = it },
-                        label = { Text(stringResource(R.string.port_label)) },
-                        singleLine = true,
-                        isError = invalidTarget && Addresses.parsePort(targetPort) == null,
-                        modifier = Modifier.weight(0.8f),
-                    )
-                }
-                if (invalidTarget) {
                     Text(
-                        stringResource(R.string.tunnel_target_invalid),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
+                        stringResource(
+                            if (current?.isPaired == true) {
+                                R.string.status_paired
+                            } else {
+                                R.string.status_not_paired
+                            },
+                        ),
                     )
                 }
-                if (targetOutsideTunnel) {
-                    Text(
-                        stringResource(R.string.tunnel_target_outside),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Text(
-                    stringResource(R.string.tunnel_target_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = ::test) { Text(stringResource(R.string.menu_test)) }
-            }
-            testResult?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                stringResource(R.string.connection_section),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            SettingSwitch(
-                title = stringResource(R.string.sound_default),
-                body = stringResource(R.string.sound_default_body),
-                checked = soundEnabled,
-                onCheckedChange = { soundEnabled = it },
-            )
-
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.connection_performance),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val modes = listOf(
-                    true to R.string.performance_automatic,
-                    false to R.string.performance_custom,
-                )
-                modes.forEachIndexed { index, (automatic, label) ->
-                    SegmentedButton(
-                        selected = automaticPerformance == automatic,
-                        onClick = { automaticPerformance = automatic },
-                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                    ) {
-                        Text(stringResource(label))
-                    }
-                }
-            }
-            Text(
-                stringResource(
-                    if (automaticPerformance) R.string.performance_automatic_body
-                    else R.string.performance_custom_body,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (!automaticPerformance) {
-                Text(
-                    stringResource(R.string.max_frame_rate),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                val frameRates = listOf<Int?>(null, 30, 60, 120)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    frameRates.forEachIndexed { index, fps ->
-                        SegmentedButton(
-                            selected = maxFps == fps,
-                            onClick = { maxFps = fps },
-                            shape = SegmentedButtonDefaults.itemShape(index, frameRates.size),
-                        ) {
-                            Text(
-                                if (fps == null) {
-                                    stringResource(R.string.frame_rate_host)
-                                } else {
-                                    stringResource(R.string.fps_value, fps)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    stringResource(R.string.max_bitrate),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Slider(
-                    value = bitrateIndex.toFloat(),
-                    onValueChange = { bitrateIndex = it.roundToInt() },
-                    valueRange = 0f..BITRATE_PRESETS_MBPS.lastIndex.toFloat(),
-                    steps = BITRATE_PRESETS_MBPS.size - 2,
-                )
-                Text(
-                    stringResource(
-                        R.string.mbps_value,
-                        BITRATE_PRESETS_MBPS[bitrateIndex],
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-
-                SettingSwitch(
-                    title = stringResource(R.string.hdr),
-                    body = stringResource(R.string.hdr_body),
-                    checked = hdrEnabled,
-                    onCheckedChange = { hdrEnabled = it },
-                )
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(stringResource(R.string.session_section), style = MaterialTheme.typography.titleSmall)
-            SettingSwitch(
-                title = stringResource(R.string.fit_content),
-                body = stringResource(R.string.fit_content_body),
-                checked = fitsContent,
-                onCheckedChange = { fitsContent = it },
-            )
-            SettingSwitch(
-                title = stringResource(R.string.observe_only),
-                body = stringResource(R.string.observe_only_body),
-                checked = observeOnly,
-                onCheckedChange = { observeOnly = it },
-            )
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(stringResource(R.string.pairing_section), style = MaterialTheme.typography.titleSmall)
-            val current = existing
-            if (current?.isPaired == true) {
-                Text(
-                    stringResource(R.string.paired_with, current.hostName ?: current.displayName),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Button(onClick = { forgetOpen = true }) {
-                    Text(stringResource(R.string.forget_pairing))
-                }
-            } else {
-                Text(
-                    stringResource(R.string.not_paired_yet),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 
@@ -713,22 +992,56 @@ fun EditHostScreen(
             title = { Text(stringResource(R.string.forget_pairing)) },
             text = { Text(stringResource(R.string.forget_pairing_body)) },
             confirmButton = {
-                TextButton(onClick = {
-                    forgetOpen = false
-                    if (current != null) {
-                        scope.launch {
-                            hosts.forgetTrust(current.id)
-                            existing = hosts.get(current.id)
+                FilledTonalButton(
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                    onClick = {
+                        forgetOpen = false
+                        if (current != null) {
+                            scope.launch {
+                                hosts.forgetTrust(current.id)
+                                existing = hosts.get(current.id)
+                            }
                         }
-                    }
-                }) {
-                    Text(stringResource(R.string.forget_pairing), color = MaterialTheme.colorScheme.error)
+                    },
+                ) {
+                    Text(stringResource(R.string.forget_pairing))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { forgetOpen = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ToggleableSettingItem(
+    title: String,
+    body: String,
+    icon: ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    shapes: ListItemShapes,
+) {
+    SegmentedListItem(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        shapes = shapes,
+        colors = expressiveSegmentedListColors(),
+        leadingContent = { TonalCircleIcon(icon) },
+        supportingContent = { Text(body) },
+        trailingContent = {
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+            )
+        },
+    ) {
+        Text(title)
     }
 }
 
@@ -739,28 +1052,4 @@ private val BITRATE_PRESETS_MBPS = listOf(3, 5, 10, 20, 50, 100)
 private fun nearestBitrateIndex(bps: Int?): Int {
     val target = (bps ?: 20_000_000) / 1_000_000.0
     return BITRATE_PRESETS_MBPS.indices.minBy { abs(BITRATE_PRESETS_MBPS[it] - target) }
-}
-
-@Composable
-private fun SettingSwitch(
-    title: String,
-    body: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
 }
