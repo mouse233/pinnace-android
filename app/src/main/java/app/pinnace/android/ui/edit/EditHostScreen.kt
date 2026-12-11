@@ -70,6 +70,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -926,6 +931,7 @@ fun EditHostScreen(
                 SegmentedListItem(
                     shapes = ListItemDefaults.segmentedShapes(0, 1),
                     colors = segmentedColors,
+                    verticalAlignment = Alignment.CenterVertically,
                     leadingContent = {
                         TonalCircleIcon(
                             icon = if (current?.isPaired == true) {
@@ -1029,10 +1035,14 @@ private fun ToggleableSettingItem(
     shapes: ListItemShapes,
 ) {
     SegmentedListItem(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
+        onClick = { onCheckedChange(!checked) },
         shapes = shapes,
+        modifier = Modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        },
         colors = expressiveSegmentedListColors(),
+        verticalAlignment = Alignment.CenterVertically,
         leadingContent = { TonalCircleIcon(icon) },
         supportingContent = { Text(body) },
         trailingContent = {
