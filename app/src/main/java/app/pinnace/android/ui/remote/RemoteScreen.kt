@@ -68,6 +68,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1597,9 +1598,11 @@ private fun RemoteBottomBarContent(
     modifier: Modifier = Modifier,
 ) {
     val buttonColors = remoteControlIconButtonColors()
+    val appMenuContentColor = if (menuEnabled) buttonColors.contentColor else MaterialTheme.colorScheme.onSurface
     Row(
         modifier = modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // The chip names the frontmost app and opens its Mac menu bar. The window title stays
         // underneath so the bar still says which window is on screen. Its menu is anchored here,
@@ -1608,9 +1611,13 @@ private fun RemoteBottomBarContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(
+                        if (menuEnabled) buttonColors.containerColor else buttonColors.disabledContainerColor,
+                    )
                     .clickable(enabled = menuEnabled, onClick = onMenu)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppAvatar(icon = icon, name = appName, size = 32.dp)
@@ -1618,6 +1625,7 @@ private fun RemoteBottomBarContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = appName,
+                        color = appMenuContentColor,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1626,25 +1634,19 @@ private fun RemoteBottomBarContent(
                         Text(
                             text = it,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = appMenuContentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
                 if (menuEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(buttonColors.containerColor, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.symbol_expand_less),
-                            contentDescription = stringResource(R.string.launcher_menu_bar),
-                            tint = buttonColors.contentColor,
-                        )
-                    }
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.symbol_expand_less),
+                        contentDescription = stringResource(R.string.launcher_menu_bar),
+                        tint = appMenuContentColor,
+                    )
                 }
             }
             menuBarMenu(menuBarExpanded)
