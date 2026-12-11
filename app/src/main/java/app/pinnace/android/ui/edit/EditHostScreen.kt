@@ -767,130 +767,132 @@ fun EditHostScreen(
                     SegmentedListItem(
                         shapes = ListItemDefaults.segmentedShapes(1, 2),
                         colors = segmentedColors,
-                        leadingContent = { TonalCircleIcon(Icons.Default.Speed) },
-                        supportingContent = {
-                            Column(
-                                modifier = Modifier.padding(top = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                ExpressiveSingleChoiceGroup(
-                                    options = listOf(true, false),
-                                    selected = automaticPerformance,
-                                    onSelect = { automaticPerformance = it },
-                                    label = { automatic ->
-                                        stringResource(
-                                            if (automatic) {
-                                                R.string.performance_automatic
+                                TonalCircleIcon(Icons.Default.Speed)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(R.string.connection_performance))
+                                    Text(
+                                        text = stringResource(
+                                            if (automaticPerformance) {
+                                                R.string.performance_automatic_body
                                             } else {
-                                                R.string.performance_custom
+                                                R.string.performance_custom_body
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            ExpressiveSingleChoiceGroup(
+                                options = listOf(true, false),
+                                selected = automaticPerformance,
+                                onSelect = { automaticPerformance = it },
+                                label = { automatic ->
+                                    stringResource(
+                                        if (automatic) {
+                                            R.string.performance_automatic
+                                        } else {
+                                            R.string.performance_custom
+                                        },
+                                    )
+                                },
+                            )
+
+                            AnimatedVisibility(
+                                visible = !automaticPerformance,
+                                enter = expandVertically(motion.defaultSpatialSpec()) +
+                                    fadeIn(motion.defaultEffectsSpec()),
+                                exit = shrinkVertically(motion.fastSpatialSpec()) +
+                                    fadeOut(motion.fastEffectsSpec()),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.max_frame_rate),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        val frameRates = listOf<Int?>(null, 30, 60, 120)
+                                        ExpressiveSingleChoiceGroup(
+                                            options = frameRates,
+                                            selected = maxFps,
+                                            onSelect = { maxFps = it },
+                                            label = { fps ->
+                                                if (fps == null) {
+                                                    stringResource(R.string.frame_rate_host)
+                                                } else {
+                                                    stringResource(R.string.fps_value, fps)
+                                                }
                                             },
                                         )
-                                    },
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (automaticPerformance) {
-                                            R.string.performance_automatic_body
-                                        } else {
-                                            R.string.performance_custom_body
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                    }
 
-                                AnimatedVisibility(
-                                    visible = !automaticPerformance,
-                                    enter = expandVertically(motion.defaultSpatialSpec()) +
-                                        fadeIn(motion.defaultEffectsSpec()),
-                                    exit = shrinkVertically(motion.fastSpatialSpec()) +
-                                        fadeOut(motion.fastEffectsSpec()),
-                                ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Text(
-                                                text = stringResource(R.string.max_frame_rate),
+                                                text = stringResource(R.string.max_bitrate),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
-                                            val frameRates = listOf<Int?>(null, 30, 60, 120)
-                                            ExpressiveSingleChoiceGroup(
-                                                options = frameRates,
-                                                selected = maxFps,
-                                                onSelect = { maxFps = it },
-                                                label = { fps ->
-                                                    if (fps == null) {
-                                                        stringResource(R.string.frame_rate_host)
-                                                    } else {
-                                                        stringResource(R.string.fps_value, fps)
-                                                    }
-                                                },
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.mbps_value,
+                                                    BITRATE_PRESETS_MBPS[bitrateIndex],
+                                                ),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary,
                                             )
                                         }
+                                        Slider(
+                                            value = bitrateIndex.toFloat(),
+                                            onValueChange = { bitrateIndex = it.roundToInt() },
+                                            valueRange = 0f..BITRATE_PRESETS_MBPS.lastIndex.toFloat(),
+                                            steps = BITRATE_PRESETS_MBPS.size - 2,
+                                        )
+                                    }
 
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.max_bitrate),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string.mbps_value,
-                                                        BITRATE_PRESETS_MBPS[bitrateIndex],
-                                                    ),
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                            }
-                                            Slider(
-                                                value = bitrateIndex.toFloat(),
-                                                onValueChange = { bitrateIndex = it.roundToInt() },
-                                                valueRange = 0f..BITRATE_PRESETS_MBPS.lastIndex.toFloat(),
-                                                steps = BITRATE_PRESETS_MBPS.size - 2,
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.HdrOn,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.hdr),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.hdr_body),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            Icon(
-                                                Icons.Default.HdrOn,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = stringResource(R.string.hdr),
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.hdr_body),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Switch(
-                                                checked = hdrEnabled,
-                                                onCheckedChange = { hdrEnabled = it },
-                                            )
-                                        }
+                                        Switch(
+                                            checked = hdrEnabled,
+                                            onCheckedChange = { hdrEnabled = it },
+                                        )
                                     }
                                 }
                             }
-                        },
-                    ) {
-                        Text(stringResource(R.string.connection_performance))
+                        }
                     }
                 }
             }

@@ -130,6 +130,8 @@ internal fun <T> ExpressiveSingleChoiceGroup(
     }
 }
 
+internal val TonalCircleIconSize = 40.dp
+
 /** Leading icon inside a 40 dp tonal circle matching AddDeviceScreen's Expressive rows. */
 @Composable
 internal fun TonalCircleIcon(
@@ -140,7 +142,7 @@ internal fun TonalCircleIcon(
 ) {
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(TonalCircleIconSize)
             .background(containerColor, CircleShape),
         contentAlignment = Alignment.Center,
     ) {

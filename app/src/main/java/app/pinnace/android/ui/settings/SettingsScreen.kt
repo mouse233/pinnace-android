@@ -85,6 +85,7 @@ import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
+import app.pinnace.android.ui.components.TonalCircleIconSize
 import app.pinnace.android.ui.components.TrailingChevron
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
 import app.pinnace.android.ui.navigation.LegalDocumentKind
@@ -302,37 +303,46 @@ fun SettingsScreen(
                     SegmentedListItem(
                         shapes = ListItemDefaults.segmentedShapes(0, 2),
                         colors = segmentedColors,
-                        leadingContent = { TonalCircleIcon(Icons.Default.Key) },
-                        supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = stringResource(R.string.identity_body),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            exportPass = ""
-                                            exportRepeat = ""
-                                            exportError = null
-                                            exportOpen = true
-                                        },
-                                        enabled = !identityBusy && !resetting,
-                                    ) {
-                                        Text(stringResource(R.string.identity_export))
-                                    }
-                                    OutlinedButton(
-                                        onClick = { openArchive.launch(arrayOf("*/*")) },
-                                        enabled = !identityBusy && !resetting,
-                                    ) {
-                                        Text(stringResource(R.string.identity_import))
-                                    }
+                    ) {
+                        val iconGap = 12.dp
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(iconGap),
+                            ) {
+                                TonalCircleIcon(Icons.Default.Key)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(R.string.identity_title))
+                                    Text(
+                                        text = stringResource(R.string.identity_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
-                        },
-                    ) {
-                        Text(stringResource(R.string.identity_title))
+                            Row(
+                                modifier = Modifier.padding(start = TonalCircleIconSize + iconGap),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        exportPass = ""
+                                        exportRepeat = ""
+                                        exportError = null
+                                        exportOpen = true
+                                    },
+                                    enabled = !identityBusy && !resetting,
+                                ) {
+                                    Text(stringResource(R.string.identity_export))
+                                }
+                                OutlinedButton(
+                                    onClick = { openArchive.launch(arrayOf("*/*")) },
+                                    enabled = !identityBusy && !resetting,
+                                ) {
+                                    Text(stringResource(R.string.identity_import))
+                                }
+                            }
+                        }
                     }
 
                     SegmentedListItem(
