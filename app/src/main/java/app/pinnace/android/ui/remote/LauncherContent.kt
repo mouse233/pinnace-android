@@ -94,6 +94,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -178,22 +179,21 @@ internal val WINDOW_COLUMN_GAP = 22.dp
 /** The vertical gap between the two window rows. */
 internal val WINDOW_ROW_GAP = 26.dp
 
-internal val DRAG_HANDLE_HEIGHT = 30.dp
-
 /** One row of a section title; fixed so the compact detent can be sized without measuring. */
-internal val SECTION_HEADER_HEIGHT = 32.dp
+internal val SECTION_HEADER_HEIGHT = 28.dp
 
 /** The Dock's tray: 44 dp icons with 8 dp of padding above and below. */
 internal val DOCK_ROW_HEIGHT = 60.dp
 
-private val GRID_VERTICAL_PADDING = 8.dp
-private val GRID_ITEM_GAP = 10.dp
+private val GRID_TOP_PADDING = 12.dp
+private val GRID_BOTTOM_PADDING = 8.dp
+private val GRID_ITEM_GAP = 8.dp
 
 /** How many app icons past the last visible tile are decoded before the finger reaches them. */
 private const val PREFETCH_AHEAD = 48
 
 /** The air between the window strip and the Dock's tray. */
-private val DOCK_TOP_GAP = 8.dp
+private val DOCK_TOP_GAP = 4.dp
 
 /**
  * The two things the launcher can show. The stage is frozen for the whole drag and only changes
@@ -210,7 +210,7 @@ internal val LauncherStage.fraction: Float
  * below the Dock; the top group (host header, search, banners) is collapsed to nothing there.
  */
 internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
-    GRID_VERTICAL_PADDING +
+    GRID_TOP_PADDING +
         GRID_ITEM_GAP +
         SECTION_HEADER_HEIGHT +
         GRID_ITEM_GAP +
@@ -221,11 +221,11 @@ internal fun launcherCompactContentHeight(cardHeight: Dp): Dp =
         SECTION_HEADER_HEIGHT +
         GRID_ITEM_GAP +
         DOCK_ROW_HEIGHT +
-        GRID_VERTICAL_PADDING
+        GRID_BOTTOM_PADDING
 
-/** The surface height that shows the compact content, its handle and the navigation inset. */
+/** The surface height that shows the compact content and the navigation inset. */
 internal fun launcherCompactHeight(cardHeight: Dp, bottomInset: Dp = 0.dp): Dp =
-    DRAG_HANDLE_HEIGHT + launcherCompactContentHeight(cardHeight) + bottomInset
+    launcherCompactContentHeight(cardHeight) + bottomInset
 
 private val WindowPreviewShape = RoundedCornerShape(16.dp)
 private const val AVATAR_CORNER_RATIO = 0.24f
@@ -424,7 +424,12 @@ private fun LauncherBody(
                 columns = GridCells.Adaptive(80.dp),
                 state = gridState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = GRID_VERTICAL_PADDING),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = GRID_TOP_PADDING,
+                    end = 16.dp,
+                    bottom = GRID_BOTTOM_PADDING,
+                ),
                 verticalArrangement = Arrangement.spacedBy(GRID_ITEM_GAP),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 userScrollEnabled = scrollEnabled,
@@ -953,7 +958,11 @@ private fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            // Quiet labels: the previews and icons are the subject of the launcher, not its
+            // section names.
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         if (count != null) {
@@ -963,8 +972,9 @@ private fun SectionHeader(
             ) {
                 Text(
                     text = count.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
