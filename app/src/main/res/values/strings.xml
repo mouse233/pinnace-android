@@ -36,7 +36,7 @@
     <string name="status_checking">Checking…</string>
     <string name="status_online">Online</string>
     <string name="status_online_via">Online · %1$s · %2$d ms</string>
-    <string name="status_reachable">%1$d ms, identity not verified</string>
+    <string name="status_unverified">Unverified</string>
     <string name="status_offline">Offline</string>
     <string name="status_identity_changed">Different device</string>
     <string name="status_check_failed">Check failed</string>

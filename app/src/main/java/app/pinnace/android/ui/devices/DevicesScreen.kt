@@ -554,6 +554,11 @@ private fun HostMenu(
 /**
  * The single status marker on a device card. Pairing, transport and latency stay in the device
  * details, so one dot and one label describe the host's current reachability.
+ *
+ * Only [HostReachability.Online] is "Online": the pinned key proved itself in a handshake. An
+ * unpaired host can get no further than a TCP answer, which a proxy or a different service on the
+ * same network may also produce, so [HostReachability.Reachable] says exactly that instead of
+ * claiming the device is online.
  */
 @Composable
 private fun HostStatus(
@@ -573,9 +578,14 @@ private fun HostStatus(
             color = MaterialTheme.colorScheme.outline
         }
 
-        is HostReachability.Online, is HostReachability.Reachable -> {
+        is HostReachability.Online -> {
             label = stringResource(R.string.status_online)
             color = MaterialTheme.colorScheme.primary
+        }
+
+        is HostReachability.Reachable -> {
+            label = stringResource(R.string.status_unverified)
+            color = MaterialTheme.colorScheme.tertiary
         }
 
         HostReachability.Unreachable,

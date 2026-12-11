@@ -35,7 +35,7 @@
     <string name="status_checking">正在检查…</string>
     <string name="status_online">在线</string>
     <string name="status_online_via">在线 · %1$s · %2$d 毫秒</string>
-    <string name="status_reachable">%1$d 毫秒，身份未验证</string>
+    <string name="status_unverified">未验证</string>
     <string name="status_offline">离线</string>
     <string name="status_identity_changed">另一台设备</string>
     <string name="status_check_failed">检查失败</string>
