@@ -139,6 +139,9 @@ generated in `THIRD_PARTY_NOTICES.md` and bundled into Settings → About).
 | WireGuard Android library load/parse/start | Passed on an emulator | `WireGuardNativeTest` ran on Android 37 arm64 16 KB (`Pixel_10_Pro`): 4 tests, 0 failures; it loads the Go library, parses, rejects unsupported directives, starts/stops a userspace tunnel, and binds the loopback forwarder. |
 | Real WireGuard peer/Mac session | **Not tested** | The route hands the Rust core a loopback address; admission, pairing and media over that path still need a real PinnaceHost reachable through a real tunnel. |
 | WireGuard performance/power/handover | **Not tested** | No hardware measurement; the extra loopback hop and userspace stack cost are not quantified. |
+| Tailscale client route | Implemented, **not remote interop** | `TailnetManager` resumes/signs in one embedded node and `Tailnet.join` adds a way to the host's `PathGroup`; state and machine key are Keystore-sealed. Building and JVM tests pass. A real Tailnet/Headscale sign-in, peer discovery, pairing and media are **Not tested**. |
+| Cloudflare OAuth / PKCE | Verified (JVM) | `CloudflarePkceTest` covers the RFC 7636 vector and verifier shape. A real Cloudflare OAuth client, loopback redirect, token refresh and revocation are **Not tested**. |
+| Cloudflare mailbox / ICE | Implemented, **not remote interop** | `CloudflareManager` reads the D1 `host` row, sends one punch attempt and one TURN attempt, validates the answer, and calls `IceAgent.join`. `SignalCodecTest` covers signal JSON and rejection. A real D1 mailbox, STUN/TURN allocation, punch, relay and Mac admission are **Not tested**. |
 
 ## Known limitations
 
@@ -156,9 +159,13 @@ generated in `THIRD_PARTY_NOTICES.md` and bundled into Settings → About).
   PinnaceHost address inside the tunnel must be an IP literal covered by `AllowedIPs`.
   `PostUp`/`PostDown`/`Table` and similar directives are rejected. QR import decodes an image
   chosen from the photo picker (ZXing, on device); there is no live camera scanner and no camera
-  permission. No Tailscale, relay, ICE or
-  accounts; direct hosts are reached by IP literal or DNS-SD. WireGuard identity is separate from
-  Pinnace identity and host-key pinning.
+  permission. WireGuard identity is separate from Pinnace identity and host-key pinning.
+- Tailscale and Cloudflare remote routes are implemented (ADR 0006). Tailscale runs an embedded
+  userspace node; Cloudflare uses OAuth/PKCE, the D1 mailbox and Realtime TURN in the person's own
+  account. Neither uses `VpnService`, a system VPN slot or a Pinnace-operated relay. The vendored
+  ICE supports only `turn:` over UDP, so Cloudflare cannot relay on a UDP-blocked network. The
+  client does not poll the mailbox in the background, and the device list does not probe remote
+  routes on every foreground visit. Real Tailnet/Cloudflare interoperability is **Not tested**.
 - Single session. A streaming display can continue in a native PiP window, but there is no
   background service or persistent notification; leaving without PiP is left to the OS.
 - The remote screen requests the safe viewport size and sends `resizeDisplay` when it changes

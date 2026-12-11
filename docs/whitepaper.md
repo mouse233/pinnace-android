@@ -19,15 +19,22 @@ Pinnace for Android 是面向 Android 手机、平板和折叠屏的 macOS 远�
 
 - **Native first**：Kotlin、Jetpack Compose、Material 3 Expressive、Android 系统媒体与输入 API。
 - **Protocol first**：使用上游 Pinnace Protocol v1 和 Rust Core，不发明另一套 wire protocol，不使用 VNC/RDP/WebRTC 替代 Pinnace 协议。
-- **Direct connection first**：MVP 仅允许用户显式输入 IP 地址直连；不内置 Tailscale、WireGuard、ICE/TURN、Cloudflare 或其他远程网络服务。v0.3 的 WireGuard 扩展已按后文单独实现，仍不使用 `VpnService` 或系统 VPN 槽位。
+- **Direct connection first**：MVP 仅允许用户显式输入 IP 地址直连；后续由产品负责人明确授权的 WireGuard、Tailscale 与 Cloudflare 路由按 ADR 单独实现。它们都不使用 `VpnService`、不占用系统 VPN 槽位，也不经过开发者运营的中继或账号。
 - **Low latency first**：实时画面直接进入硬件解码 Surface；优先保证交互延迟与稳定性，而不是追求所有高级功能。
 - **Privacy first**：无账号体系、无广告、无遥测、无开发者中继；所有网络活动与用户配置的主机、必要的会话操作有关。
 - **Tablet first, not tablet only**：充分利用横屏和平板空间，同时提供手机竖屏布局；不能锁定单一方向或假设固定屏幕比例。
 
-> **扩展状态（2026-12-09）**：本仓库在 MVP 之后实现了内嵌用户态 WireGuard 路由。它使用官方
-> wireguard-go 与 gVisor，通过 gomobile 打包，不使用 `VpnService`、系统 TUN、Root 或系统路由；
-> Rust Core 与 Pinnace 协议未修改。实现细节、限制与未验证项见
-> [ADR 0005](adr/0005-embedded-wireguard.md) 与 [release.md](release.md)。
+> **扩展状态（2026-12-12）**：本仓库在 MVP 之后实现了三条扩展路由：
+>
+> - **WireGuard**：内嵌用户态隧道（wireguard-go + gVisor），不使用 `VpnService`、系统 TUN、Root
+>   或系统路由，详见 [ADR 0005](adr/0005-embedded-wireguard.md)。
+> - **Tailscale**：复用上游 Rust `tailnet` 模块的客户端角色，通过 `Tailnet.join` 把一条 way
+>   加入现有 `PathGroup`；不使用 `VpnService`，不占用系统 VPN 槽位。
+> - **Cloudflare**：在 Kotlin 中实现 OAuth/PKCE、D1 信箱与 TURN 凭据消费，ICE 由上游
+>   `IceAgent` 完成；使用用户自己的 Cloudflare 账号，不经过 Pinnace 服务。
+>
+> 三条路由都不修改 Rust Core 的协议、QUIC/TLS、host key pinning、配对或 admission。实现细节与
+> 未验证项见 [ADR 0006](adr/0006-remote-routes.md) 与 [release.md](release.md)。
 
 ## 2. MVP 范围与非目标
 
@@ -46,9 +53,10 @@ Pinnace for Android 是面向 Android 手机、平板和折叠屏的 macOS 远�
 
 以下功能明确不属于 MVP，不得作为占位按钮或假实现对外展示：
 
-- 内置 Tailscale、VpnService、Cloudflare、ICE/STUN/TURN、NAT 穿透、自动端口映射和中继。
-- WireGuard 不在 MVP 内；v0.3 扩展以用户态 wireguard-go + gVisor 实现，不使用 `VpnService`，
-  仅承载 Pinnace 自身流量，可与其他系统 VPN 共存。
+- 内置 `VpnService`、系统级 TUN、Root、系统路由、自动端口映射，以及任何开发者运营的中继或账号。
+- WireGuard、Tailscale 与 Cloudflare **不在原始 MVP 内**；三者都已由产品负责人在 MVP 后明确授权，
+  分别按 [ADR 0005](adr/0005-embedded-wireguard.md) 与 [ADR 0006](adr/0006-remote-routes.md)
+  实现。它们只承载 Pinnace 自身流量，可与其他系统 VPN 共存。
 - mDNS / NSD 自动发现、任意网段扫描；以后可作为独立发现模块加入。
 - Conversations（结构化 Agent/终端会话）、跨设备全局搜索、账号同步、iCloud 自动信任。
 - 原生 Mac Dock、窗口缩略图列表、菜单栏、Touch Bar、摄像头回传、远程解锁快捷功能、HDR、4:4:4、高级自适应质量 UI。
@@ -130,7 +138,7 @@ pinnace-android/
 - 首次工作记录 Host release、Git commit、协议版本、Rust toolchain、生成绑定版本；用 `git submodule` 固定上游。禁止从每次构建的最新 `main` 下载源码。
 - 先读 `Protocol/v1.md`、`Core/README.md`、`Core/ffi/`、Host Trust/Relay/Session 实现和 `Protocol/vectors/v1.json`。协议规范优先；发现实现与规范不一致时记录并验证，不能盲目假设。
 - 编译 workspace 中实际 FFI crate，生成 Kotlin bindings，再通过 Gradle task 按 ABI 构建/打包 `.so`。以真实 crate 名称、导出类型和生成代码为准，不能手写假 FFI API。生成物不得人工修改。
-- 优先禁用不需要的上游网络 feature（如果上游提供）；如果 Rust crate 当前将 tailnet/ICE 无条件编入，MVP 不调用、不初始化、不暴露入口、不请求 VPN 权限。仅在确有必要时做最小 feature gating patch，记录残留依赖；不得声称未打包未验证的功能。
+- 上游将 tailnet/ICE 无条件编入 Rust crate；远程路由功能使用这些 FFI，但不请求 VPN 权限、不建立 `VpnService`。只有实际调用与真机验证过的能力才能出现在 UI 中；未验证的路径不得显示为可用。
 - 不修改官方 Host 作为连接成功的前提。上游修复若必要，应提交单独 patch/issue；保留 stock Host 测试记录。
 
 ## 5. 网络架构：直连优先，未来可扩展
@@ -142,6 +150,13 @@ pinnace-android/
 系统层已经配置好的 VPN（例如独立 Tailscale App 或 WireGuard App）可正常按 OS 路由访问其 IP，这仍然只是 IP 直连。直连路由不得自行建立 VPN 或绕过用户系统路由。私有地址不可路由时明确提示，不暗示可以自动穿透 NAT。
 
 v0.3 的 WireGuard 路由是应用进程内的用户态隧道，不是系统 VPN：不建立 `VpnService`、不占用 VPN 槽位、不接管其他应用流量。它通过 loopback TCP/UDP forwarder 把隧道内固定目标交给现有 `PathGroup.addAddress`，因此 QUIC/TLS、host key pinning、配对与认证仍由未修改的 Rust Core 完成。WireGuard 路由失败时绝不回退到直连地址。
+
+**Tailscale 与 Cloudflare 是两条独立的“远程 way”**，不是在直连上包一层代理：
+
+- Tailscale 使用上游 Rust `tailnet` 模块的客户端角色。`Tailnet.resume` 恢复内嵌节点，`Tailnet.join(group, hostKey, ip, label)` 把该 peer 作为一条 way 加入现有 `PathGroup`；路径确认、排序与迁移仍由 Rust 完成。登录可用浏览器授权或 auth key，state 与 machine key 分别用 Keystore 加密保存。主机的 `same_tailnet_user` 只在 host 运行内嵌节点时有意义：同一 tailnet 用户可跳过配对码，但仍需 Mac 登录密码。
+- Cloudflare 使用用户自己的 Cloudflare 账号：OAuth Authorization Code + PKCE（loopback redirect）、D1 中的 `signal`/`host` 表、以及 Cloudflare Realtime TURN。客户端只读取 host 行、写入 offer、取走自己的 answer；不创建 D1、TURN key 或 host 行。打洞与中继是两个独立 `IceAgent` attempt，`IceAgent.join(group, ...)` 把选中的 pair 作为 way 加入 `PathGroup`。D1/TURN 只承载信令与加密后的 QUIC/TLS，TLS 固定公钥仍决定对端身份；“出现在信箱里”不等于被准入。
+- 两条路都按主机单独选择（`ConnectionMode.Tailscale` / `Cloudflare`），不与 WireGuard 或直连静默回退。Cloudflare 路由可在同一 attempt 中先尝试 host 行列出的局域网地址，这是协议允许的同路由提示，不是切换到另一条信任路径。
+- 上游 vendored ICE 目前只支持 `turn:` over UDP；UDP 被封的网络无法用 Cloudflare 中继，Tailscale 的 DERP（TCP 443）覆盖更好。这是已记录的能力边界，不得在 UI 中承诺“必定打洞成功”。
 
 ### 5.1 扩展接口（概念 API，实际名称可调整）
 
@@ -159,7 +174,7 @@ interface RouteConnector {
 }
 ```
 
-`HostProfile`、`PeerTrust`、`TransportSession` 为本项目抽象而非声称上游已有的 API。MVP 只实现 `DirectIpRouteProvider` 和直连 adapter；实际实现另有 `ConnectionRoute.WireGuard(localAddress, tunnelName, target)`，其 `localAddress` 是 Go forwarder 的 loopback 端点。`RouteProvider.acquire()` 返回带引用计数的 `RouteLease`，统一管理隧道与 forwarder 生命周期。未来仍可扩展 Tailscale route。路由与身份分离，同一已配对 Host 在换 IP 后仍须通过固定公钥验证。
+`HostProfile`、`PeerTrust`、`TransportSession` 为本项目抽象而非声称上游已有的 API。实际实现包括 `ConnectionRoute.Direct`、`WireGuard(localAddress, tunnelName, target)`、`Tailscale(ip, name)` 与 `Cloudflare(name)`。`RouteProvider.acquire()` 返回带引用计数的 `RouteLease`；`RouteLease.prepare(group)` 对直连/WireGuard 只添加地址，对 Tailscale/Cloudflare 调用各自的 join 并把 way 加入同一个 `PathGroup`。路由与身份分离，同一已配对 Host 在换 IP 后仍须通过固定公钥验证；Cloudflare 从 D1 学到的 host key 只用于寻址信令，配对证明后才写入 `hostKey` 作为 pin。
 
 ### 5.2 连接状态与探测
 
@@ -287,7 +302,7 @@ PinnaceHost → upstream Rust transport / frame decoder
 | Shortcuts | MVP 仅在实际支持的远程会话工具栏提供基础快捷键；若暂未实现，不显示原版 Above/Below 设置（Android 不复制 Dynamic Island 逻辑） |
 | Danger zone | Delete Device，独立确认对话框，清楚说明删除本地记录和信任 |
 
-使用 M3 TextField、ListItem、Switch、Slider、DropdownMenu 或稳定的 segmented control、supporting text、必要 divider。不要照抄 iOS 表单胶囊背景。网络地址是 IP。未实现的 Tailscale 不得显示图标或虚假状态；已实现的 WireGuard 路由可以显示隧道名、真实隧道内目标与实际 carrier，但不得把 loopback 地址显示为 Host 地址。系统 VPN 已开启时也不要误判其类型。
+使用 M3 TextField、ListItem、Switch、Slider、DropdownMenu 或稳定的 segmented control、supporting text、必要 divider。不要照抄 iOS 表单胶囊背景。网络地址是 IP。已实现的 WireGuard/Tailscale/Cloudflare 路由可以显示真实隧道名、Tailnet 地址、Cloudflare 主机名与实际 carrier，但不得把 loopback、中继地址或 TURN 地址显示为 Host 地址。Tailscale/Cloudflare 的“已配置”不等于“在线”：设备列表对远程 route 不做后台探测，只有真实握手/join 成功后才显示可达。系统 VPN 已开启时也不要误判其类型。
 
 ### 8.4 Pairing / Connecting
 
@@ -304,7 +319,7 @@ PinnaceHost → upstream Rust transport / frame decoder
 
 ### 8.6 Settings
 
-仅包含真正生效的全局选项：Appearance、默认连接偏好（如果已经实现）、WireGuard 隧道管理（已实现）、Diagnostics、About、版本、上游链接、许可证和非官方声明。不新增 Tailscale/Cloudflare 配置项，不加登录页面。隧道按需启动，不默认常驻后台。隐私说明明确预览缓存策略与无后台探测策略。
+仅包含真正生效的全局选项：Appearance、默认连接偏好（如果已经实现）、WireGuard 隧道管理（已实现）、远程接入（Tailscale/Cloudflare 登录与主机发现，已实现）、Diagnostics、About、版本、上游链接、许可证和非官方声明。远程接入页只展示真实状态：未登录不显示节点 IP，未验证不显示“在线”，Cloudflare 未配置 client ID 时明确说明。隧道与内嵌节点按需启动，不默认在后台常驻或轮询；Cloudflare 只在连接尝试期间读取信箱。隐私说明明确预览缓存策略、无后台探测策略，以及 Cloudflare 使用用户自有账号、TURN 仅转发加密流量的边界。
 
 ## 9. 数据与生命周期
 
@@ -361,19 +376,20 @@ PinnaceHost → upstream Rust transport / frame decoder
 2. 优先完成 M0–M2，再进入媒体和 UI。禁止先提交大批未连接真实协议的漂亮页面来宣称 MVP 完成。可用 fake 数据做 Preview/UI tests，但生产构建不得把 mock 当真实 Host。
 3. 每个里程碑独立、小而完整的 commit，附验证命令和结果；native patch 独立记录。不要未经授权 push、发布、创建付费服务或修改用户设备网络配置。
 4. 遇到 Android 交叉编译阻碍、FFI 缺口、Host 实际 codec 限制、许可证问题，先检查真实源码并提出最小修复；若无法完成，保留可工作的部分并报告 blocker。不要降级 TLS、安全校验或伪造结果。
-5. 禁止把 Tailscale、Cloudflare、mDNS、Conversations 等后续功能顺手做进 MVP。WireGuard 已由产品负责人在 MVP 后明确授权，按 [ADR 0005](adr/0005-embedded-wireguard.md) 实现；其余后续功能仍不得顺手加入。只保留未来扩展所需的明确抽象，不引入空泛的插件框架。
+5. 禁止把 mDNS、Conversations 等后续功能顺手做进 MVP。WireGuard、Tailscale 与 Cloudflare 已由产品负责人在 MVP 后明确授权，分别按 [ADR 0005](adr/0005-embedded-wireguard.md) 与 [ADR 0006](adr/0006-remote-routes.md) 实现；其余后续功能仍不得顺手加入。只保留未来扩展所需的明确抽象，不引入空泛的插件框架。
 6. UI 只使用 Android 原生 Compose + M3 Expressive；视频 Surface 属必要平台互操作例外。禁止 WebView / HTML UI、Flutter、React Native、iOS 视觉复刻与无意义占位页面。
 7. 代码实现结束后输出：实际实现范围、未实现范围、架构或版本偏差、测试与真实设备证据、构建命令、已知问题、下一步建议。任何尚未验证的声明必须标注。
 
 ## 13. 后续路线（MVP 完成后另行批准）
 
 - v0.2：局域网发现、丰富的 Mac 原生 Dock/窗口/菜单、原生快捷键设置、改进多语言 IME。
-- v0.3：WireGuard 用户态路由已在本分支实现（wireguard-go + gVisor，无 `VpnService`）；内置 Tailscale（优先评估上游已有 Rust tailnet 模块）仍待评估。Cloudflare/ICE/TURN 独立评估。不得提前承诺无需 VPN 或必定打洞成功。
-- v0.4：HDR、摄像头回传、Touch Bar、Conversations（上游结构化 agent/terminal threads）、搜索与其他进阶交互。版本编号仅为建议，不代表交付承诺。
+- v0.3：WireGuard 用户态路由已实现（wireguard-go + gVisor，无 `VpnService`）。
+- v0.4：Tailscale 与 Cloudflare 路由已实现（Tailnet 复用上游 Rust 客户端；Cloudflare 使用 D1 + Realtime TURN）。仍需真实 Mac 与真实网络（含 CGNAT、UDP 封锁、网络切换）联调；不得提前承诺无需 VPN、必定打洞成功或所有网络都可用。
+- v0.5：HDR、摄像头回传、Touch Bar、Conversations（上游结构化 agent/terminal threads）、搜索与其他进阶交互。版本编号仅为建议，不代表交付承诺。
 
 ## 14. 规范参考与证据边界
 
-上游文档与官方 Android/Kotlin 文档已于 2026-12-07 核对；WireGuard 扩展的依赖与 API 于 2026-12-09 按固定 Go module 版本核对。本白皮书不是已经完成的移植报告。Rust Android Core、UniFFI bindings、Gradle/KGP 组合和用户态 WireGuard 已实际编译，Go 测试已完成真实 wireguard-go 双端 loopback 互通；但仍未连接真实 Mac/WireGuard Peer，未测量真机性能。Agent 必须以固定 commit 的实测结果更新文档，不得把模拟测试描述为真实互操作测试。
+上游文档与官方 Android/Kotlin 文档已于 2026-12-07 核对；WireGuard 扩展的依赖与 API 于 2026-12-09 按固定 Go module 版本核对；Tailscale/Cloudflare 路由于 2026-12-12 按 pinned PinnaceHost `v0.1.6` 的 FFI 核对。本白皮书不是已经完成的移植报告。Rust Android Core、UniFFI bindings、Gradle/KGP 组合、用户态 WireGuard、Tailscale 客户端与 Cloudflare 信令代码已实际编译，JVM 单元测试覆盖 PKCE 与信令 JSON；但尚未在真实 Mac 上与真实 Tailnet、Cloudflare 账号及多种 NAT 完成端到端联调，未测量真机性能。Agent 必须以固定 commit 的实测结果更新文档，不得把模拟测试描述为真实互操作测试。
 
 - PinnaceHost: https://github.com/hiouttime/PinnaceHost
 - Protocol v1: https://github.com/hiouttime/PinnaceHost/blob/main/Protocol/v1.md
