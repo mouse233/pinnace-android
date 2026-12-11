@@ -476,7 +476,12 @@ fun EditHostScreen(
                         )
                     }
 
-                    val routeOptions = listOf(ConnectionMode.Direct, ConnectionMode.WireGuard)
+                    val routeOptions = buildList {
+                        add(ConnectionMode.Direct)
+                        add(ConnectionMode.WireGuard)
+                        if (connectionMode == ConnectionMode.Tailscale) add(ConnectionMode.Tailscale)
+                        if (connectionMode == ConnectionMode.Cloudflare) add(ConnectionMode.Cloudflare)
+                    }
                     ExpressiveSingleChoiceGroup(
                         options = routeOptions,
                         selected = connectionMode,
@@ -491,6 +496,8 @@ fun EditHostScreen(
                                 when (mode) {
                                     ConnectionMode.Direct -> R.string.route_direct
                                     ConnectionMode.WireGuard -> R.string.route_wireguard
+                                    ConnectionMode.Tailscale -> R.string.route_tailscale
+                                    ConnectionMode.Cloudflare -> R.string.route_cloudflare
                                 },
                             )
                         },
@@ -588,7 +595,7 @@ fun EditHostScreen(
                                     Text(stringResource(R.string.add_address))
                                 }
                             }
-                        } else {
+                        } else if (mode == ConnectionMode.WireGuard) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val selectedName = tunnels
                                     .firstOrNull { it.id == selectedTunnelId }
@@ -698,6 +705,20 @@ fun EditHostScreen(
                                         modifier = Modifier.weight(0.9f),
                                     )
                                 }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(
+                                        if (mode == ConnectionMode.Tailscale) {
+                                            R.string.route_tailscale_body
+                                        } else {
+                                            R.string.route_cloudflare_body
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

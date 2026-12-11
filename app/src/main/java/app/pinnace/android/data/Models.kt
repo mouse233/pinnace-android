@@ -23,6 +23,15 @@ enum class ConnectionMode {
 
     /** A saved WireGuard tunnel and the PinnaceHost address inside it. */
     WireGuard,
+
+    /** A Pinnace host reached over the embedded userspace Tailnet node. */
+    Tailscale,
+
+    /**
+     * A Pinnace host found through the person's Cloudflare account: the D1 mailbox for ICE
+     * signaling, then a punched pair or Cloudflare's TURN relay.
+     */
+    Cloudflare,
 }
 
 /**
@@ -51,6 +60,13 @@ data class HostProfile(
     val connectionMode: ConnectionMode = ConnectionMode.Direct,
     /** Set when [connectionMode] is [ConnectionMode.WireGuard]. */
     val wireGuard: WireGuardBinding? = null,
+    /** The peer's Tailnet address when [connectionMode] is [ConnectionMode.Tailscale]. */
+    val tailnetIp: String? = null,
+    /**
+     * The key a Cloudflare mailbox row names for this host, used to address signals. It is not
+     * trust: only [hostKey], written after a proven admission, pins the host's identity.
+     */
+    val cloudflareTargetKey: String? = null,
     /** The host's device key, saved only after admission succeeds. Null means "not paired". */
     val hostKey: String? = null,
     val audioEnabled: Boolean = true,
@@ -71,6 +87,14 @@ data class HostProfile(
     val lastSeenEpochMs: Long? = null,
 ) {
     val isPaired: Boolean get() = hostKey != null
+
+    /** A short route name for the device list when the profile has no direct address. */
+    val remoteRouteLabel: String?
+        get() = when (connectionMode) {
+            ConnectionMode.Tailscale -> tailnetIp?.let { "Tailscale · $it" } ?: "Tailscale"
+            ConnectionMode.Cloudflare -> "Cloudflare"
+            else -> null
+        }
 
     /** A stable display name: the alias, else the verified host name, else the first address. */
     val displayName: String

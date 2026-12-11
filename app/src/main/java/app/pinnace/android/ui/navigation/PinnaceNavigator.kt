@@ -43,6 +43,11 @@ class PinnaceNavigator(
         backStack.add(Route.WireGuardTunnels)
     }
 
+    fun openRemoteAccess() {
+        if (backStack.lastOrNull() !is Route.Settings) return
+        backStack.add(Route.RemoteAccess)
+    }
+
     fun editWireGuardTunnel(tunnelId: String?) {
         if (backStack.lastOrNull() !is Route.WireGuardTunnels) return
         backStack.add(Route.WireGuardEdit(tunnelId))

@@ -18,6 +18,9 @@ sealed interface SessionFailure {
     /** The chosen WireGuard tunnel is missing, misconfigured or could not start. */
     data class WireGuardUnavailable(val detail: String) : SessionFailure
 
+    /** Tailscale or Cloudflare could not start or name the host. */
+    data class RemoteRouteUnavailable(val detail: String) : SessionFailure
+
     /** A device with a different key answered where the saved address points. */
     data object HostIdentityMismatch : SessionFailure
 

@@ -137,7 +137,15 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                                 onWireGuard = { navigator.openWireGuard() },
+                                onRemoteAccess = { navigator.openRemoteAccess() },
                                 onLegalDocument = { navigator.openLegalDocument(it) },
+                            )
+                        }
+
+                        entry<Route.RemoteAccess>(metadata = routeDepthMetadata(DepthDetail)) {
+                            app.pinnace.android.ui.remote.RemoteAccessScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
                             )
                         }
 
@@ -270,6 +278,9 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     is SessionFailure.Unreachable -> stringResource(R.string.failure_unreachable)
     is SessionFailure.WireGuardUnavailable ->
         stringResource(R.string.failure_wireguard, failure.detail)
+
+    is SessionFailure.RemoteRouteUnavailable ->
+        stringResource(R.string.failure_remote_route, failure.detail)
 
     SessionFailure.HostIdentityMismatch -> stringResource(R.string.failure_host_changed)
     SessionFailure.Cancelled -> stringResource(R.string.cancelled)

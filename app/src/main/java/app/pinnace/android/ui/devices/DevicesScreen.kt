@@ -180,11 +180,20 @@ fun DevicesScreen(
         statuses = hosts.associate { profile ->
             val blocked = !canReachLan &&
                 profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct
-            profile.id to if (blocked) HostReachability.Unknown else HostReachability.Checking
+            val remote = profile.connectionMode == app.pinnace.android.data.ConnectionMode.Tailscale ||
+                profile.connectionMode == app.pinnace.android.data.ConnectionMode.Cloudflare
+            profile.id to if (blocked || remote) HostReachability.Unknown else HostReachability.Checking
         }
         val results = coroutineScope {
             hosts.map { profile ->
                 async {
+                    // A remote route can spend a mailbox round trip and an ICE attempt before it
+                    // answers, so the device list does not probe it on every foreground visit.
+                    if (profile.connectionMode == app.pinnace.android.data.ConnectionMode.Tailscale ||
+                        profile.connectionMode == app.pinnace.android.data.ConnectionMode.Cloudflare
+                    ) {
+                        return@async profile.id to HostReachability.Unknown
+                    }
                     // A cold WireGuard handshake may need longer than a LAN one;
                     // the timeout must not mark a reachable host offline.
                     val budget = if (
@@ -505,9 +514,9 @@ private fun ListHostCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 HostStatus(status, style = MaterialTheme.typography.bodyMedium)
-                profile.addresses.firstOrNull()?.let { address ->
+                (profile.addresses.firstOrNull()?.host ?: profile.remoteRouteLabel)?.let { subtitle ->
                     Text(
-                        text = address.host,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

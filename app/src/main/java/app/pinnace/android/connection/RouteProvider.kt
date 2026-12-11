@@ -3,6 +3,9 @@ package app.pinnace.android.connection
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.WireGuardRepository
+import app.pinnace.android.remote.CloudflareAttempt
+import app.pinnace.android.remote.CloudflareManager
+import app.pinnace.android.remote.TailnetManager
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.wireguard.WireGuardConfig
 import app.pinnace.wireguard.WireGuardNative
@@ -36,6 +39,16 @@ sealed interface ConnectionRoute {
     ) : ConnectionRoute {
         override val label: String get() = "WireGuard · ${Addresses.display(target)}"
     }
+
+    /** A way the embedded Tailnet node adds to the path group. */
+    data class Tailscale(val ip: String?, val name: String) : ConnectionRoute {
+        override val label: String get() = "Tailscale · ${ip ?: name}"
+    }
+
+    /** A punched or relayed pair a Cloudflare ICE attempt adds to the path group. */
+    data class Cloudflare(val name: String) : ConnectionRoute {
+        override val label: String get() = "Cloudflare · $name"
+    }
 }
 
 /** The routes resolved for one profile, plus whatever must be released with them. */
@@ -44,8 +57,32 @@ class RouteLease internal constructor(
     private val release: () -> Unit,
     private val refreshAction: () -> Unit = {},
     private val probeRemote: (suspend (timeoutMs: Int) -> WireGuardTcpProbe?)? = null,
+    /** How long [prepare] may take before the route is declared unavailable. */
+    val prepareBudgetMs: Long = 20_000,
+    private val prepareAction: (suspend (PathGroup) -> Boolean)? = null,
 ) {
     fun close() = release()
+
+    /**
+     * Adds this route to [group]. Direct and WireGuard routes only add their address; Tailscale
+     * and Cloudflare routes run their own join here. Returns whether a host answered, which an
+     * unpaired remote probe uses as its reachability answer.
+     */
+    suspend fun prepare(group: PathGroup): Boolean {
+        prepareAction?.let { return it(group) }
+        for (route in routes) {
+            when (route) {
+                is ConnectionRoute.Direct ->
+                    group.addAddress(route.address.host, route.address.port.toUShort())
+
+                is ConnectionRoute.WireGuard ->
+                    group.addAddress(route.localAddress.host, route.localAddress.port.toUShort())
+
+                is ConnectionRoute.Tailscale, is ConnectionRoute.Cloudflare -> Unit
+            }
+        }
+        return true
+    }
 
     /** Re-binds the carrier after Android changed networks. */
     fun refresh() = refreshAction()
@@ -81,6 +118,8 @@ object DirectRouteProvider : RouteProvider {
 class SavedRouteProvider(
     private val tunnels: WireGuardTunnelManager,
     private val repository: WireGuardRepository,
+    private val tailnet: TailnetManager,
+    private val cloudflare: CloudflareManager,
 ) : RouteProvider {
 
     override suspend fun acquire(profile: HostProfile): RouteLease = when (profile.connectionMode) {
@@ -88,6 +127,48 @@ class SavedRouteProvider(
             RouteLease(profile.addresses.map(ConnectionRoute::Direct), release = {})
 
         app.pinnace.android.data.ConnectionMode.WireGuard -> acquireWireGuard(profile)
+        app.pinnace.android.data.ConnectionMode.Tailscale -> acquireTailscale(profile)
+        app.pinnace.android.data.ConnectionMode.Cloudflare -> acquireCloudflare(profile)
+    }
+
+    private suspend fun acquireTailscale(profile: HostProfile): RouteLease {
+        tailnet.ensureStarted()
+        if (!tailnet.state.value.signedIn) {
+            throw RouteUnavailable("Sign in to Tailscale first.")
+        }
+        val ip = profile.tailnetIp
+        val hostKey = profile.hostKey
+        if (ip == null && hostKey == null) {
+            throw RouteUnavailable("Choose a Tailscale host first.")
+        }
+        val label = "Tailscale · ${ip ?: profile.displayName}"
+        return RouteLease(
+            routes = listOf(ConnectionRoute.Tailscale(ip, profile.displayName)),
+            release = {},
+            prepareBudgetMs = 40_000,
+            prepareAction = { group -> tailnet.join(group, hostKey, ip, label) },
+        )
+    }
+
+    private fun acquireCloudflare(profile: HostProfile): RouteLease {
+        if (!cloudflare.state.value.signedIn) {
+            throw RouteUnavailable("Sign in to Cloudflare first.")
+        }
+        // The pinned key, when there is one, is the authoritative mailbox address; the
+        // discovered key only stands in before the first pairing.
+        val target = profile.hostKey ?: profile.cloudflareTargetKey
+            ?: throw RouteUnavailable("Choose a Cloudflare host first.")
+        var attempt: CloudflareAttempt? = null
+        return RouteLease(
+            routes = listOf(ConnectionRoute.Cloudflare(profile.displayName)),
+            release = { attempt?.cancel() },
+            prepareBudgetMs = 120_000,
+            prepareAction = { group ->
+                val started = cloudflare.begin(group, profile, target)
+                attempt = started
+                started.await()
+            },
+        )
     }
 
     private suspend fun acquireWireGuard(profile: HostProfile): RouteLease {
@@ -127,29 +208,6 @@ class SavedRouteProvider(
     private companion object {
         const val LOOPBACK = "127.0.0.1"
     }
-}
-
-/**
- * Adds every route to [group]. Returns the labels added, for diagnostics. The
- * path group's own ICE work is unchanged; for WireGuard it simply sees another
- * address, so QUIC/TCP fallback, key pinning and path recovery are untouched.
- */
-internal suspend fun RouteLease.addTo(group: PathGroup): List<String> {
-    val added = mutableListOf<String>()
-    for (route in routes) {
-        when (route) {
-            is ConnectionRoute.Direct -> {
-                group.addAddress(route.address.host, route.address.port.toUShort())
-                added += route.label
-            }
-
-            is ConnectionRoute.WireGuard -> {
-                group.addAddress(route.localAddress.host, route.localAddress.port.toUShort())
-                added += route.label
-            }
-        }
-    }
-    return added
 }
 
 /** Prefix matching for the UI and for the route provider's own guard. */

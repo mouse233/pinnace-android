@@ -82,6 +82,9 @@ class HostProbe(
                     is ConnectionRoute.Direct -> probeDirectTcp(route)
                     is ConnectionRoute.WireGuard ->
                         probeRemoteTcp(lease, route, wireGuardProbeTimeout(timeoutMs))
+
+                    is ConnectionRoute.Tailscale, is ConnectionRoute.Cloudflare ->
+                        probeRemoteWay(lease, route, timeoutMs)
                 }
             }
             probeAuthenticated(profile, lease, route, hostKey, timeoutMs)
@@ -114,13 +117,24 @@ class HostProbe(
             identity.destroy()
             return HostReachability.Failed(error.message ?: "Path group failed.")
         }
-        val wait = if (profile.connectionMode == ConnectionMode.WireGuard) {
-            maxOf(timeoutMs, 10_000u)
-        } else {
-            maxOf(timeoutMs, 5_000u)
+        val wait = when (profile.connectionMode) {
+            ConnectionMode.WireGuard -> maxOf(timeoutMs, 10_000u)
+            ConnectionMode.Tailscale, ConnectionMode.Cloudflare ->
+                maxOf(timeoutMs, lease.prepareBudgetMs.toUInt() + 15_000u)
+
+            ConnectionMode.Direct -> maxOf(timeoutMs, 5_000u)
         }
         try {
-            lease.addTo(group)
+            val prepared = try {
+                withTimeout(lease.prepareBudgetMs) { lease.prepare(group) }
+            } catch (_: TimeoutCancellationException) {
+                false
+            } catch (error: Exception) {
+                return HostReachability.Failed(error.message ?: "The route failed.")
+            }
+            if (!prepared) {
+                return HostReachability.TimedOut(lease.prepareBudgetMs.toInt(), route.label)
+            }
             val started = System.nanoTime()
             val connection = try {
                 withTimeout(wait.toLong()) { group.connect() }
@@ -153,6 +167,54 @@ class HostProbe(
                 // route's own label names the real target.
                 label = route.label,
             )
+        } finally {
+            try {
+                group.destroy()
+            } catch (_: Exception) {
+            }
+            try {
+                identity.destroy()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * An unpaired Tailscale/Cloudflare host: the route's own join confirms that some host answered
+     * over the way. It is reachability, not identity; pairing still proves the key.
+     */
+    private suspend fun probeRemoteWay(
+        lease: RouteLease,
+        route: ConnectionRoute,
+        timeoutMs: UInt,
+    ): HostReachability {
+        val identity = try {
+            identityStorage.loadOrCreate()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return HostReachability.Failed(error.message ?: error.javaClass.simpleName)
+        }
+        val group = try {
+            PathGroup(identity, null)
+        } catch (error: PinnaceException) {
+            identity.destroy()
+            return HostReachability.Failed(error.message ?: "Path group failed.")
+        }
+        val budget = maxOf(timeoutMs.toLong(), lease.prepareBudgetMs)
+        val started = System.nanoTime()
+        return try {
+            val prepared = withTimeout(budget) { lease.prepare(group) }
+            val millis = (System.nanoTime() - started) / 1_000_000
+            if (prepared) {
+                HostReachability.Reachable(millis, route.label)
+            } else {
+                HostReachability.TimedOut(budget.toInt(), route.label)
+            }
+        } catch (_: TimeoutCancellationException) {
+            HostReachability.TimedOut(budget.toInt(), route.label)
+        } catch (error: Exception) {
+            HostReachability.Failed(error.message ?: "The probe failed.")
         } finally {
             try {
                 group.destroy()

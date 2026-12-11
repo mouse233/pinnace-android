@@ -87,6 +87,7 @@ fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onWireGuard: () -> Unit,
+    onRemoteAccess: () -> Unit,
     onLegalDocument: (LegalDocumentKind) -> Unit,
 ) {
     val settings by container.settings.settings.collectAsState(AppSettings())
@@ -335,8 +336,21 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(stringResource(R.string.settings_network))
                 SegmentedListItem(
+                    onClick = onRemoteAccess,
+                    shapes = ListItemDefaults.segmentedShapes(0, 2),
+                    colors = segmentedColors,
+                    verticalAlignment = Alignment.CenterVertically,
+                    leadingContent = { TonalCircleIcon(R.drawable.symbol_route) },
+                    supportingContent = {
+                        Text(stringResource(R.string.settings_remote_access_body))
+                    },
+                    trailingContent = { TrailingChevron() },
+                ) {
+                    Text(stringResource(R.string.settings_remote_access))
+                }
+                SegmentedListItem(
                     onClick = onWireGuard,
-                    shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    shapes = ListItemDefaults.segmentedShapes(1, 2),
                     colors = segmentedColors,
                     verticalAlignment = Alignment.CenterVertically,
                     leadingContent = { TonalCircleIcon(R.drawable.symbol_wireguard) },

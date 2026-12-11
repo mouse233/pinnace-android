@@ -5,7 +5,6 @@ import app.pinnace.android.connection.DirectRouteProvider
 import app.pinnace.android.connection.RouteLease
 import app.pinnace.android.connection.RouteProvider
 import app.pinnace.android.connection.RouteUnavailable
-import app.pinnace.android.connection.addTo
 import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
@@ -47,10 +46,14 @@ class HostConnector(
         val lease = try {
             routeProvider.acquire(profile)
         } catch (error: RouteUnavailable) {
-            val failure = if (profile.connectionMode == ConnectionMode.WireGuard) {
-                SessionFailure.WireGuardUnavailable(error.message ?: "The WireGuard tunnel is unavailable.")
-            } else {
-                SessionFailure.NoAddresses
+            val failure = when (profile.connectionMode) {
+                ConnectionMode.WireGuard ->
+                    SessionFailure.WireGuardUnavailable(error.message ?: "The WireGuard tunnel is unavailable.")
+
+                ConnectionMode.Tailscale, ConnectionMode.Cloudflare ->
+                    SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route is unavailable.")
+
+                ConnectionMode.Direct -> SessionFailure.NoAddresses
             }
             throw SessionException(failure, error)
         }
@@ -75,7 +78,35 @@ class HostConnector(
 
         var connection: Connection? = null
         try {
-            lease.addTo(group)
+            // Tailscale and Cloudflare add their own way here; a direct lease only adds its
+            // addresses. The budget covers a mailbox round trip and the ICE attempts, not the
+            // QUIC/TCP race that follows.
+            val prepared = try {
+                withTimeout(lease.prepareBudgetMs) {
+                    withContext(Dispatchers.IO) { lease.prepare(group) }
+                }
+            } catch (timedOut: TimeoutCancellationException) {
+                throw SessionException(
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName)),
+                    timedOut,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val failure = if (profile.connectionMode == ConnectionMode.Tailscale ||
+                    profile.connectionMode == ConnectionMode.Cloudflare
+                ) {
+                    SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route failed.")
+                } else {
+                    SessionFailure.Unreachable(error.message ?: unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure, error)
+            }
+            if (!prepared) {
+                throw SessionException(
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName)),
+                )
+            }
 
             // connect() owns the upstream QUIC/TCP race: it starts a TLS/TCP
             // handshake beside the QUIC one and uses TCP if QUIC has not finished
@@ -117,6 +148,13 @@ class HostConnector(
                 ).admit()
             } catch (error: PinnaceException) {
                 throw SessionException(error.asSessionFailure(), error)
+            }
+
+            if (profile.connectionMode == ConnectionMode.Cloudflare) {
+                val target = profile.cloudflareTargetKey
+                if (target != null && outcome.hostKey != target) {
+                    throw SessionException(SessionFailure.HostIdentityMismatch)
+                }
             }
 
             val now = clock()
