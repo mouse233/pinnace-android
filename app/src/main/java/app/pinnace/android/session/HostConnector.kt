@@ -7,6 +7,7 @@ import app.pinnace.android.connection.RouteProvider
 import app.pinnace.android.connection.RouteUnavailable
 import app.pinnace.android.connection.addTo
 import app.pinnace.android.data.ConnectionMode
+import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
 import app.pinnace.core.ffi.ActivePath
@@ -137,6 +138,7 @@ class HostConnector(
                 maxBitrate = profile.maxBitrate,
                 maxFps = profile.maxFps,
                 hdrEnabled = profile.hdrEnabled,
+                desktopSize = profile.desktopSize,
                 fitsContent = profile.fitsContent,
                 observeOnly = profile.observeOnly,
                 route = lease.routes.first(),
@@ -208,7 +210,9 @@ class ConnectedHost internal constructor(
     /** The saved profile's custom frame-rate ceiling, when the person set one. */
     val maxFps: Int? = null,
     /** The saved profile's HDR preference, before the decoder's capability is considered. */
-    val hdrEnabled: Boolean = true,
+    val hdrEnabled: Boolean = false,
+    /** The saved profile's logical desktop size preference. */
+    val desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
     /** The saved profile's layout preference; `beginSession` seeds `SessionOptions.fitsContent`. */
     val fitsContent: Boolean = true,
     /** Start as `SessionRole.OBSERVE` so this phone watches until it sends `takeControl`. */
