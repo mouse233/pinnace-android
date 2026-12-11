@@ -65,6 +65,18 @@ class PinnaceNavigator(
         backStack.add(Route.EditHost())
     }
 
+    /**
+     * Leaves the manual form for the device list once its new profile is saved. The scan page
+     * behind the form has nothing left to offer at that point, so both leave the stack together
+     * instead of revealing a stale scan on back.
+     */
+    fun finishAddingManually() {
+        if (backStack.lastOrNull() !is Route.EditHost) return
+        while (backStack.size > 1 && backStack.lastOrNull() !is Route.Devices) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+    }
+
     /** Opens the host editor prefilled with a discovered host's name and address. */
     fun configureDiscovered(name: String, host: String, port: Int) {
         if (backStack.lastOrNull() !is Route.AddDevice) return
