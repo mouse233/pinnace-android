@@ -81,6 +81,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -139,7 +141,6 @@ import app.pinnace.android.connection.ConnectionRoute
 import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
-import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.RemoteSkin
@@ -227,8 +228,6 @@ fun RemoteScreen(
     wireGuard: WireGuardRepository,
     probe: HostProbe,
     onLeave: () -> Unit,
-    /** How large a logical desktop this session asks the host for. */
-    desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
     /** How the remote bar and the launcher are painted. */
     remoteSkin: RemoteSkin = RemoteSkin.MatchAppearance,
     pip: PipController? = null,
@@ -256,7 +255,6 @@ fun RemoteScreen(
             automatic = connected.automaticPerformance,
             customMaxBitrateBps = connected.maxBitrate,
             customMaxFps = connected.maxFps,
-            hdrPreferred = connected.hdrEnabled,
             metered = metered,
         )
     }
@@ -265,12 +263,12 @@ fun RemoteScreen(
             connected = connected,
             scope = scope,
             // The host's stage is measured in points; the phone measures in pixels.
-            display = viewportOf(initialWidth, initialHeight, density.density, desktopSize),
+            display = viewportOf(initialWidth, initialHeight, density.density, connected.desktopSize),
             audioEnabled = connected.audioEnabled &&
                 HostFeature.AUDIO in connected.host.features,
             initialMaxBitrate = limits.maxBitrateBps,
             maxFps = limits.maxFps,
-            hdrAllowed = limits.hdrAllowed,
+            hdrAllowed = connected.hdrEnabled,
             initialFitsContent = connected.fitsContent,
             role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
             reconnect = reconnect,
@@ -350,6 +348,7 @@ fun RemoteScreen(
     var moreAnchor by remember { mutableStateOf(MoreAnchor.Bar) }
     var bitrateOpen by remember { mutableStateOf(false) }
     var editingHost by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
     var menuOpen by remember { mutableStateOf(false) }
     var touchBarOpen by remember { mutableStateOf(false) }
     var selectedMenu by remember { mutableStateOf<Int?>(null) }
@@ -476,7 +475,6 @@ fun RemoteScreen(
                         automatic = true,
                         customMaxBitrateBps = null,
                         customMaxFps = null,
-                        hdrPreferred = connected.hdrEnabled,
                         metered = isMeteredNetwork(context),
                     )
                     session.setMaxBitrate(next.maxBitrateBps)
@@ -688,7 +686,7 @@ fun RemoteScreen(
                 val size = latestViewport.value ?: return@LaunchedEffect
                 if (currentInPip.value || currentKeyboard.value) return@LaunchedEffect
                 session.resizeDisplay(
-                    viewportOf(size.width, size.height, density.density, desktopSize),
+                    viewportOf(size.width, size.height, density.density, connected.desktopSize),
                 )
             }
 
@@ -1440,8 +1438,25 @@ fun RemoteScreen(
                     profileId = connected.profileId,
                     onBack = { editingHost = false },
                     onSaved = { editingHost = false },
+                    onSessionSettingsChanged = {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                resources.getString(R.string.edit_next_connection_snackbar),
+                            )
+                        }
+                    },
                 )
             }
+        }
+
+        if (!inPip) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .safeDrawingPadding()
+                    .padding(bottom = barSurfaceHeight + 8.dp),
+            )
         }
     }
 }

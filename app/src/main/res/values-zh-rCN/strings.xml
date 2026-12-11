@@ -175,6 +175,7 @@
     <string name="original_size">原始尺寸</string>
     <string name="fit_body">选择让 Mac 按此手机的视口排版窗口，还是保持原始尺寸。</string>
     <string name="remote_edit_host">编辑设备</string>
+    <string name="edit_next_connection_snackbar">已保存，新设置将在下次连接时生效。</string>
     <string name="connection_section">连接</string>
     <string name="sound_default">声音</string>
     <string name="sound_default_body">会话开始时播放 Mac 的声音。Mac 端也需允许声音。</string>
@@ -190,7 +191,12 @@
     <string name="mbps_value">%1$d Mbps</string>
     <string name="hdr">HDR</string>
     <string name="hdr_body">当此手机的解码器支持时使用 HDR。关闭后始终使用 SDR。</string>
-    <string name="session_section">会话</string>
+    <string name="session_section">显示与会话</string>
+    <string name="desktop_size_title">逻辑桌面</string>
+    <string name="desktop_size_body">选择向 Mac 申请多大的逻辑桌面。原生让 Mac 的文字按 1:1 显示；1:1 按宿主 2× 像素输出，让串流与屏幕对齐；大桌面至少 660 点宽，减少窗口被整体放大，但文字会更小。</string>
+    <string name="desktop_size_native">原生</string>
+    <string name="desktop_size_pixel_perfect">1:1</string>
+    <string name="desktop_size_large">大桌面</string>
     <string name="fit_content">内容适配屏幕</string>
     <string name="fit_content_body">Mac 会按手机视口重新排版窗口。关闭后保持 Mac 的原始尺寸。</string>
     <string name="observe_only">默认仅观看</string>
@@ -250,11 +256,6 @@
     <string name="remote_skin_oled">OLED</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
-    <string name="settings_display">远程桌面</string>
-    <string name="desktop_size_body">选择向 Mac 申请多大的逻辑桌面。原生让 Mac 的文字按 1:1 显示；1:1 按宿主 2× 像素输出，让串流与屏幕对齐；大桌面至少 660 点宽，减少窗口被整体放大，但文字会更小。</string>
-    <string name="desktop_size_native">原生</string>
-    <string name="desktop_size_pixel_perfect">1:1</string>
-    <string name="desktop_size_large">大桌面</string>
     <string name="settings_security">安全</string>
     <string name="identity_title">设备身份</string>
     <string name="identity_body">配对时，Mac 通过设备身份记住此手机。你可以用口令备份身份，让重装或更换手机后仍保留这些配对。只有文件没有口令无法使用；同时拿到两者的人可以冒充此设备。</string>

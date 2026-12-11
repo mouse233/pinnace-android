@@ -61,7 +61,9 @@ data class HostProfile(
     /** Custom-mode frame-rate ceiling; null lets the host decide. */
     val maxFps: Int? = null,
     /** Allow HDR when this device's decoder supports it. */
-    val hdrEnabled: Boolean = true,
+    val hdrEnabled: Boolean = false,
+    /** How large a logical Mac desktop this phone asks the host for. */
+    val desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
     /** Ask the host to lay the Mac's content out for this phone's viewport (`fitsContent`). */
     val fitsContent: Boolean = true,
     /** Start sessions as a watcher (`SessionRole.OBSERVE`) until the person takes control. */
@@ -143,6 +145,5 @@ enum class RemoteSkin {
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
-    val desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
     val remoteSkin: RemoteSkin = RemoteSkin.MatchAppearance,
 )
