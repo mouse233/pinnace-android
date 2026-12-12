@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -150,6 +151,13 @@ class ThemeTypographyTest {
             firstFontFamilyDescriptorName(typography.titleMediumEmphasized, FontWeight.SemiBold)
                 .contains("variable-title-medium-emphasized"),
         )
+        assertEquals(0.sp, typography.bodyLarge.letterSpacing)
+        assertEquals(0.sp, typography.bodyMedium.letterSpacing)
+        assertEquals(0.sp, typography.titleMedium.letterSpacing)
+        assertEquals(0.sp, typography.labelLarge.letterSpacing)
+        assertEquals(0.1.sp, typography.bodySmall.letterSpacing)
+        assertEquals(0.1.sp, typography.labelMedium.letterSpacing)
+        assertEquals(0.1.sp, typography.labelSmall.letterSpacing)
     }
 
     @Test
@@ -173,6 +181,9 @@ class ThemeTypographyTest {
         )
         assertEquals(deviceFontFamilyOrDefault("google-sans-text"), configOnly.bodyLarge.fontFamily)
         assertEquals(deviceFontFamilyOrDefault("google-sans"), configOnly.headlineSmall.fontFamily)
+        assertEquals(0.5.sp, configOnly.bodyLarge.letterSpacing)
+        assertEquals(0.25.sp, configOnly.bodyMedium.letterSpacing)
+        assertEquals(0.15.sp, configOnly.titleMedium.letterSpacing)
     }
 
     @Test
