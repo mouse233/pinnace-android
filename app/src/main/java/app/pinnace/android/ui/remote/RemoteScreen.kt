@@ -25,7 +25,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +36,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -787,13 +788,12 @@ fun RemoteScreen(
             // the display again even when the size did not change. Values are read after the
             // delay because the effect captures the composition that started it.
             val currentInPip = rememberUpdatedState(inPip)
-            val currentKeyboard = rememberUpdatedState(keyboardOpen)
             val latestViewport = rememberUpdatedState(remoteViewport)
-            LaunchedEffect(inPip, keyboardOpen, remoteViewport) {
-                if (currentInPip.value || currentKeyboard.value) return@LaunchedEffect
+            LaunchedEffect(inPip, remoteViewport) {
+                if (currentInPip.value) return@LaunchedEffect
                 delay(VIEWPORT_SETTLE_MS)
                 val size = latestViewport.value ?: return@LaunchedEffect
-                if (currentInPip.value || currentKeyboard.value) return@LaunchedEffect
+                if (currentInPip.value) return@LaunchedEffect
                 session.resizeDisplay(
                     viewportOf(size.width, size.height, density.density, connected.desktopSize),
                 )
@@ -936,7 +936,13 @@ fun RemoteScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (inPip) Modifier else Modifier.safeDrawingPadding()),
+                    .then(
+                        if (inPip) {
+                            Modifier
+                        } else {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
+                        },
+                    ),
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
@@ -1048,6 +1054,7 @@ fun RemoteScreen(
                                     var magnifyBegun = false
                                     var twoFingerPanBegun = false
                                     var previousCentroid: Offset? = null
+                                    var previousSpread: Float? = null
                                     var previousPosition = first.position
                                     var travel = Offset.Zero
                                     var panSinceStart = Offset.Zero
@@ -1087,18 +1094,28 @@ fun RemoteScreen(
                                             if (!multi) {
                                                 multi = true
                                                 previousCentroid = null
+                                                previousSpread = null
                                                 velocity.resetTracking()
                                             }
                                             val centroid = event.calculateCentroid(useCurrent = true)
+                                            val spread = pressed.sumOf {
+                                                (it.position - centroid).getDistance().toDouble()
+                                            }.toFloat() / pressed.size * 2f
                                             velocity.addPosition(
                                                 event.changes.first().uptimeMillis,
                                                 centroid,
                                             )
                                             val previous = previousCentroid
-                                            if (previous != null) {
+                                            val prevSpread = previousSpread
+                                            if (previous != null && prevSpread != null) {
                                                 val pan = centroid - previous
                                                 panSinceStart += pan
-                                                val zoom = event.calculateZoom()
+                                                val spreadDelta = spread - prevSpread
+                                                val zoom = if (prevSpread > 1f && spread > 1f) {
+                                                    spread / prevSpread
+                                                } else {
+                                                    1f
+                                                }
                                                 // The gesture becomes a pan or a pinch once it is
                                                 // unambiguous; sending both at once made AppKit
                                                 // keep the scroll and drop the zoom.
@@ -1106,6 +1123,8 @@ fun RemoteScreen(
                                                     zoom = zoom,
                                                     centroidTravel = pan.getDistance(),
                                                     slop = twoFingerPanSlop,
+                                                    spreadDelta = spreadDelta,
+                                                    spreadSlop = slop,
                                                 )
                                                 when (twoFinger.intent) {
                                                     TwoFingerIntent.Pending -> Unit
@@ -1177,6 +1196,7 @@ fun RemoteScreen(
                                                 }
                                             }
                                             previousCentroid = centroid
+                                            previousSpread = spread
                                             last = centroid
                                             pressed.forEach { it.consume() }
                                         } else if (!multi) {
@@ -1310,9 +1330,9 @@ fun RemoteScreen(
                     }
                 }
 
-                if (!keyboardOpen && !inPip) {
+                if (!inPip) {
                     // Reserve the bar's height in the picture's column so its viewport, and the
-                    // host's display, stay exactly where they were. The sheet draws the visible
+                    // host's display, stay exactly where they were even when the keyboard opens.
                     // bar over this measurement; it is kept out of the way and out of semantics.
                     // The top is flush with the picture: the floating drag pill lives in the
                     // gap the sheet leaves above the bar's container.

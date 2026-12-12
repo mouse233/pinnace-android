@@ -29,17 +29,31 @@ internal class TwoFingerIntentTracker(
     var pendingZoom = 0f
         private set
 
+    /** Spread change accumulated before the gesture was recognised, in pixels. */
+    var pendingSpreadPx = 0f
+        private set
+
     /** Centroid travel accumulated before the gesture was recognised, in pixels. */
     var pendingPan = 0f
         private set
 
-    fun observe(zoom: Float, centroidTravel: Float, slop: Float): TwoFingerIntent {
+    fun observe(
+        zoom: Float,
+        centroidTravel: Float,
+        slop: Float,
+        spreadDelta: Float = 0f,
+        spreadSlop: Float = 0f,
+    ): TwoFingerIntent {
         if (intent != TwoFingerIntent.Pending) return intent
         if (zoom.isFinite()) pendingZoom += zoom - 1f
+        if (spreadDelta.isFinite()) pendingSpreadPx += spreadDelta
         pendingPan += centroidTravel
+        val pinchByRatio = abs(pendingZoom) >= pinchThreshold
+        val pinchByPixels = spreadSlop > 0f && abs(pendingSpreadPx) >= spreadSlop
         intent = when {
-            abs(pendingZoom) >= pinchThreshold -> TwoFingerIntent.Pinch
-            pendingPan >= slop -> TwoFingerIntent.Pan
+            pinchByRatio || pinchByPixels -> TwoFingerIntent.Pinch
+            pendingPan >= slop && (spreadSlop <= 0f || pendingPan > abs(pendingSpreadPx)) ->
+                TwoFingerIntent.Pan
             else -> TwoFingerIntent.Pending
         }
         return intent
