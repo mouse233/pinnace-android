@@ -165,6 +165,7 @@ import app.pinnace.android.session.streamLimits
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.android.ui.theme.PinnaceRemoteTheme
+import app.pinnace.android.ui.theme.pinnacePageBackground
 import app.pinnace.android.ui.theme.remoteControlIconButtonColors
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.CgRect
@@ -1542,7 +1543,7 @@ fun RemoteScreen(
         if (editingHost) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background,
+                color = pinnacePageBackground(),
             ) {
                 EditHostScreen(
                     hosts = hosts,

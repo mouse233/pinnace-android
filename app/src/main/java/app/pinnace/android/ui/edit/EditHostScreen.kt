@@ -9,6 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +67,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -101,6 +104,9 @@ import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
+import app.pinnace.android.ui.theme.pinnaceNestedSurface
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.core.ffi.PathKind
 import java.util.UUID
 import kotlin.math.abs
@@ -150,6 +156,7 @@ fun EditHostScreen(
     val addresses = remember { mutableStateListOf(AddressField()) }
     val tunnels by wireGuard.tunnels.collectAsState(emptyList())
     var wireGuardEnabled by remember { mutableStateOf(false) }
+    var wireGuardExpanded by remember { mutableStateOf(false) }
     var wireGuardOnly by remember { mutableStateOf(false) }
     var selectedTunnelId by remember { mutableStateOf<String?>(null) }
     var targetHost by remember { mutableStateOf("") }
@@ -334,7 +341,10 @@ fun EditHostScreen(
         }
         scope.launch {
             val binding = if (wireGuardEnabled) resolveBinding() else null
-            if (wireGuardEnabled && binding == null) return@launch
+            if (wireGuardEnabled && binding == null) {
+                wireGuardExpanded = true
+                return@launch
+            }
             val fallback = name.trim().ifBlank {
                 parsed.firstOrNull()?.host
                     ?: binding?.targetHost
@@ -420,6 +430,7 @@ fun EditHostScreen(
                 }
                 val binding = if (wireGuardEnabled) resolveBinding() else null
                 if (wireGuardEnabled && binding == null) {
+                    wireGuardExpanded = true
                     testResult = resources.getString(R.string.test_no_tunnel)
                     return@launch
                 }
@@ -575,6 +586,7 @@ fun EditHostScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = {
@@ -601,6 +613,7 @@ fun EditHostScreen(
                         Text(stringResource(R.string.save))
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -742,7 +755,6 @@ fun EditHostScreen(
                                 AutoRemoteRouteRow(
                                     icon = R.drawable.symbol_tailscale,
                                     title = stringResource(R.string.edit_tailscale_reachable),
-                                    body = stringResource(R.string.edit_tailscale_reachable_body),
                                     status = tailscaleStatus,
                                     checking = tailscaleChecking,
                                 )
@@ -751,7 +763,6 @@ fun EditHostScreen(
                                 AutoRemoteRouteRow(
                                     icon = R.drawable.symbol_cloudflare,
                                     title = stringResource(R.string.edit_cloudflare_reachable),
-                                    body = stringResource(R.string.edit_cloudflare_reachable_body),
                                     status = cloudflareStatus,
                                     checking = cloudflareChecking,
                                 )
@@ -763,37 +774,46 @@ fun EditHostScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .then(
+                                    if (wireGuardEnabled) {
+                                        Modifier.clickable { wireGuardExpanded = !wireGuardExpanded }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.symbol_route),
+                                painter = painterResource(R.drawable.symbol_wireguard),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.edit_wireguard_section),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                if (!wireGuardEnabled) {
+                            if (!wireGuardEnabled) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.edit_wireguard_section),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
                                     Text(
                                         text = stringResource(R.string.edit_wireguard_none),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            }
-                            if (!wireGuardEnabled) {
                                 TextButton(
                                     onClick = {
                                         wireGuardEnabled = true
+                                        wireGuardExpanded = true
                                         noAddress = false
                                         if (selectedTunnelId == null && tunnels.size == 1) {
                                             selectedTunnelId = tunnels.first().id
@@ -803,6 +823,29 @@ fun EditHostScreen(
                                     Text(stringResource(R.string.edit_wireguard_configure))
                                 }
                             } else {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.edit_wireguard_section),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Icon(
+                                        painter = painterResource(
+                                            if (wireGuardExpanded) {
+                                                R.drawable.symbol_expand_less
+                                            } else {
+                                                R.drawable.symbol_keyboard_arrow_down
+                                            },
+                                        ),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                                 if (wireGuardChecking) {
                                     LoadingIndicator(modifier = Modifier.size(18.dp))
                                 } else if (wireGuardStatus != null) {
@@ -832,26 +875,11 @@ fun EditHostScreen(
                                         }
                                     }
                                 }
-                                TextButton(
-                                    onClick = {
-                                        wireGuardEnabled = false
-                                        wireGuardOnly = false
-                                        wireGuardStatus = null
-                                        noTunnel = false
-                                        invalidTarget = false
-                                        targetOutsideTunnel = false
-                                        if (addresses.isEmpty() && !hasRemoteIdentity) {
-                                            addresses.add(AddressField())
-                                        }
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.edit_wireguard_remove))
-                                }
                             }
                         }
 
                         AnimatedVisibility(
-                            visible = wireGuardEnabled,
+                            visible = wireGuardEnabled && wireGuardExpanded,
                             enter = expandVertically(motion.defaultSpatialSpec()) +
                                 fadeIn(motion.defaultEffectsSpec()),
                             exit = shrinkVertically(motion.fastSpatialSpec()) +
@@ -939,9 +967,7 @@ fun EditHostScreen(
                                             targetOutsideTunnel -> {
                                                 { Text(stringResource(R.string.tunnel_target_outside)) }
                                             }
-                                            else -> {
-                                                { Text(stringResource(R.string.tunnel_target_help)) }
-                                            }
+                                            else -> null
                                         },
                                         keyboardOptions = KeyboardOptions(
                                             keyboardType = KeyboardType.Ascii,
@@ -974,24 +1000,37 @@ fun EditHostScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Column(
+                                    Text(
+                                        text = stringResource(R.string.edit_wireguard_only),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.edit_wireguard_only),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.edit_wireguard_only_body),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                    )
                                     Switch(
                                         checked = wireGuardOnly,
                                         onCheckedChange = { wireGuardOnly = it },
                                     )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        wireGuardEnabled = false
+                                        wireGuardExpanded = false
+                                        wireGuardOnly = false
+                                        wireGuardStatus = null
+                                        noTunnel = false
+                                        invalidTarget = false
+                                        targetOutsideTunnel = false
+                                        if (addresses.isEmpty() && !hasRemoteIdentity) {
+                                            addresses.add(AddressField())
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(R.string.edit_wireguard_remove))
                                 }
                             }
                         }
@@ -1032,7 +1071,7 @@ fun EditHostScreen(
                         testResult?.let { feedback ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                color = pinnaceNestedSurface(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
@@ -1045,14 +1084,6 @@ fun EditHostScreen(
                         }
                     }
                 }
-                if (!isolatedWireGuard) {
-                    Text(
-                        text = stringResource(R.string.edit_routes_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1060,7 +1091,6 @@ fun EditHostScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     ToggleableSettingItem(
                         title = stringResource(R.string.sound_default),
-                        body = stringResource(R.string.sound_default_body),
                         icon = R.drawable.symbol_volume_up,
                         checked = soundEnabled,
                         onCheckedChange = { soundEnabled = it },
@@ -1077,20 +1107,7 @@ fun EditHostScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 TonalCircleIcon(R.drawable.symbol_speed)
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(stringResource(R.string.connection_performance))
-                                    Text(
-                                        text = stringResource(
-                                            if (automaticPerformance) {
-                                                R.string.performance_automatic_body
-                                            } else {
-                                                R.string.performance_custom_body
-                                            },
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                Text(stringResource(R.string.connection_performance))
                             }
                             ExpressiveSingleChoiceGroup(
                                 options = listOf(true, false),
@@ -1180,18 +1197,11 @@ fun EditHostScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         TonalCircleIcon(R.drawable.symbol_desktop_mac)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.desktop_size_title),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(R.string.desktop_size_body),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.desktop_size_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                     ExpressiveSingleChoiceGroup(
                         options = DesktopSizeMode.entries,
@@ -1203,7 +1213,6 @@ fun EditHostScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     ToggleableSettingItem(
                         title = stringResource(R.string.fit_content),
-                        body = stringResource(R.string.fit_content_body),
                         icon = R.drawable.symbol_fit_screen,
                         checked = fitsContent,
                         onCheckedChange = { fitsContent = it },
@@ -1211,7 +1220,6 @@ fun EditHostScreen(
                     )
                     ToggleableSettingItem(
                         title = stringResource(R.string.hdr),
-                        body = stringResource(R.string.hdr_body),
                         icon = R.drawable.symbol_hdr_on,
                         checked = hdrEnabled,
                         onCheckedChange = { hdrEnabled = it },
@@ -1219,7 +1227,6 @@ fun EditHostScreen(
                     )
                     ToggleableSettingItem(
                         title = stringResource(R.string.observe_only),
-                        body = stringResource(R.string.observe_only_body),
                         icon = R.drawable.symbol_visibility,
                         checked = observeOnly,
                         onCheckedChange = { observeOnly = it },
@@ -1245,7 +1252,7 @@ fun EditHostScreen(
                             containerColor = if (current?.isPaired == true) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
+                                pinnaceNestedSurface()
                             },
                             contentColor = if (current?.isPaired == true) {
                                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -1331,11 +1338,11 @@ fun EditHostScreen(
 @Composable
 private fun ToggleableSettingItem(
     title: String,
-    body: String,
     @DrawableRes icon: Int,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     shapes: ListItemShapes,
+    body: String? = null,
 ) {
     SegmentedListItem(
         onClick = { onCheckedChange(!checked) },
@@ -1347,7 +1354,7 @@ private fun ToggleableSettingItem(
         colors = expressiveSegmentedListColors(),
         verticalAlignment = Alignment.CenterVertically,
         leadingContent = { TonalCircleIcon(icon) },
-        supportingContent = { Text(body) },
+        supportingContent = body?.let { { Text(it) } },
         trailingContent = {
             Switch(
                 checked = checked,
@@ -1392,7 +1399,6 @@ internal fun hasSessionChanges(previous: HostProfile, updated: HostProfile): Boo
 private fun AutoRemoteRouteRow(
     @DrawableRes icon: Int,
     title: String,
-    body: String,
     status: RemoteRouteStatus?,
     checking: Boolean,
 ) {
@@ -1410,21 +1416,12 @@ private fun AutoRemoteRouteRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp),
         )
-        Column(
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        )
         if (checking) {
             LoadingIndicator(modifier = Modifier.size(18.dp))
         } else if (status != null) {

@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
+import app.pinnace.android.ui.theme.pinnaceCardBackground
+import app.pinnace.android.ui.theme.pinnaceNestedSurface
 
 /** Section eyebrow above a grouped card or segmented list, using the primary accent color. */
 @Composable
@@ -57,7 +59,7 @@ internal fun SectionHeader(
 @Composable
 internal fun ExpressiveGroupCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = pinnaceCardBackground(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -100,7 +102,7 @@ internal fun <T> ExpressiveSingleChoiceGroup(
             PaddingValues(horizontal = 12.dp, vertical = 10.dp)
         }
         val colors = ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = pinnaceNestedSurface(),
         )
         options.forEachIndexed { index, option ->
             val shapes = when {
@@ -165,10 +167,10 @@ internal fun TrailingChevron(modifier: Modifier = Modifier) {
     )
 }
 
-/** Segmented list colors tuned for a default surface backdrop. */
+/** Segmented list colors paired with the expressive page background. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun expressiveSegmentedListColors(): ListItemColors =
     ListItemDefaults.segmentedColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = pinnaceCardBackground(),
     )

@@ -57,6 +57,8 @@ import app.pinnace.android.session.SessionException
 import app.pinnace.android.session.SessionFailure
 import app.pinnace.android.ui.MacUserAvatar
 import app.pinnace.android.ui.sessionFailureText
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.pinnace.core.ffi.CodeRejection
@@ -269,6 +271,7 @@ fun ConnectScreen(
     var passwordText by remember { mutableStateOf("") }
 
     Scaffold(
+        containerColor = pinnacePageBackground(),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.connect_title)) },
@@ -280,6 +283,7 @@ fun ConnectScreen(
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
             )
         },
     ) { insets ->
