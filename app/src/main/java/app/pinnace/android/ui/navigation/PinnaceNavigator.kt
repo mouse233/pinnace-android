@@ -15,6 +15,7 @@ internal const val DepthRoot = 0
 internal const val DepthChild = 1
 internal const val DepthDetail = 2
 internal const val DepthSession = 2
+internal const val DepthLeaf = 3
 
 /**
  * A live session prepared during [Route.Connect] and handed off to [Route.Remote] so starting the

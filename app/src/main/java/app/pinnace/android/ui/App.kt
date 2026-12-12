@@ -41,6 +41,7 @@ import app.pinnace.android.ui.devices.DevicesScreen
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.navigation.DepthChild
 import app.pinnace.android.ui.navigation.DepthDetail
+import app.pinnace.android.ui.navigation.DepthLeaf
 import app.pinnace.android.ui.navigation.DepthRoot
 import app.pinnace.android.ui.navigation.DepthSession
 import app.pinnace.android.ui.navigation.PinnaceNavigationTransitions
@@ -192,7 +193,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             )
                         }
 
-                        entry<Route.WireGuardTunnels>(metadata = routeDepthMetadata(DepthChild)) {
+                        entry<Route.WireGuardTunnels>(metadata = routeDepthMetadata(DepthDetail)) {
                             app.pinnace.android.ui.wireguard.WireGuardTunnelsScreen(
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
@@ -200,7 +201,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             )
                         }
 
-                        entry<Route.WireGuardEdit>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                        entry<Route.WireGuardEdit>(metadata = routeDepthMetadata(DepthLeaf)) { route ->
                             app.pinnace.android.ui.wireguard.WireGuardEditScreen(
                                 container = container,
                                 tunnelId = route.tunnelId,
@@ -209,7 +210,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             )
                         }
 
-                        entry<Route.EditHost>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                        entry<Route.EditHost>(metadata = routeDepthMetadata(DepthDetail)) { route ->
                             EditHostScreen(
                                 hosts = container.hosts,
                                 wireGuard = container.wireGuard,
