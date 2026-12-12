@@ -527,6 +527,7 @@ class RemoteSession(
 
     fun fetchMenuBar() {
         if (terminal.get() || HostFeature.MENU_BAR !in connected.host.features) return
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
         menuFailedFlow.value = false
         sendControl(ControlRequest.FetchMenuBar)
     }
@@ -546,6 +547,7 @@ class RemoteSession(
     /** Asks for the frontmost app's Touch Bar; the host pushes a new one when the app changes. */
     fun fetchTouchBar() {
         if (terminal.get() || HostFeature.TOUCH_BAR !in connected.host.features) return
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
         touchBarFailedFlow.value = false
         sendControl(ControlRequest.FetchTouchBar)
     }
