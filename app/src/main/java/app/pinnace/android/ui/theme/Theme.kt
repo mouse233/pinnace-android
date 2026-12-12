@@ -43,8 +43,8 @@ fun PinnaceTheme(
 
 /**
  * Page backdrop for Material 3 Expressive screens: light mode uses the soft tinted
- * `surfaceContainer` canvas so `surfaceContainerLowest` cards stand forward rather than appearing
- * darker than the page; dark mode keeps `background` darker than elevated cards.
+ * `surfaceContainer` canvas so `surfaceBright` cards stand forward rather than appearing darker
+ * than the page; dark mode keeps `background` darker than elevated cards.
  */
 @Composable
 internal fun pinnacePageBackground(): Color =
@@ -60,7 +60,7 @@ internal fun pinnaceCardBackground(): Color =
     if (LocalRemoteBlackSkin.current || LocalPinnaceDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainerLow
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surfaceBright
     }
 
 /** Recessed container color for nested controls and status/log boxes inside cards. */
@@ -69,7 +69,7 @@ internal fun pinnaceNestedSurface(): Color =
     if (LocalRemoteBlackSkin.current || LocalPinnaceDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceContainer
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
