@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
@@ -74,11 +75,18 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
     var controlUrl by remember { mutableStateOf("") }
     var authKey by remember { mutableStateOf("") }
 
+    fun openBrowser(url: String) {
+        try {
+            uriHandler.openUri(url)
+        } catch (_: Exception) {
+        }
+    }
+
     LaunchedEffect(tailnet.authUrl) {
-        tailnet.authUrl?.let { runCatching { uriHandler.openUri(it) } }
+        tailnet.authUrl?.let(::openBrowser)
     }
     LaunchedEffect(cloudflare.authUrl) {
-        cloudflare.authUrl?.let { runCatching { uriHandler.openUri(it) } }
+        cloudflare.authUrl?.let(::openBrowser)
     }
     LaunchedEffect(Unit) {
         container.tailnet.ensureStarted()
@@ -108,17 +116,18 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
             val existing = hosts.firstOrNull {
                 it.connectionMode == ConnectionMode.Tailscale && it.tailnetIp == peer.ip
             }
+            val addedName = peer.name.ifBlank { peer.ip }
             if (existing == null) {
                 container.hosts.upsert(
                     HostProfile(
                         id = UUID.randomUUID().toString(),
-                        name = peer.name.ifBlank { peer.ip },
+                        name = addedName,
                         connectionMode = ConnectionMode.Tailscale,
                         tailnetIp = peer.ip,
                     ),
                 )
             }
-            notify(resources.getString(R.string.remote_added, peer.name))
+            notify(resources.getString(R.string.remote_added, addedName))
         }
     }
 
@@ -129,18 +138,25 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
                 it.cloudflareTargetKey == host.key ||
                     (it.connectionMode == ConnectionMode.Cloudflare && it.hostKey == host.key)
             }
-            val profile = HostProfile(
-                id = existing?.id ?: UUID.randomUUID().toString(),
-                name = host.name.ifBlank { host.addresses.firstOrNull() ?: "Pinnace host" },
-                addresses = host.addresses.map { HostAddress(it) },
-                connectionMode = ConnectionMode.Cloudflare,
-                cloudflareTargetKey = host.key,
-                hostKey = existing?.hostKey,
-                hostName = existing?.hostName,
-                lastSeenEpochMs = existing?.lastSeenEpochMs,
-            )
+            val fallbackName = host.name.ifBlank { host.addresses.firstOrNull() ?: "Pinnace host" }
+            val profile = if (existing != null) {
+                existing.copy(
+                    name = existing.name.ifBlank { fallbackName },
+                    addresses = host.addresses.map { HostAddress(it) },
+                    connectionMode = ConnectionMode.Cloudflare,
+                    cloudflareTargetKey = host.key,
+                )
+            } else {
+                HostProfile(
+                    id = UUID.randomUUID().toString(),
+                    name = fallbackName,
+                    addresses = host.addresses.map { HostAddress(it) },
+                    connectionMode = ConnectionMode.Cloudflare,
+                    cloudflareTargetKey = host.key,
+                )
+            }
             container.hosts.upsert(profile)
-            notify(resources.getString(R.string.remote_added, host.name))
+            notify(resources.getString(R.string.remote_added, profile.name))
         }
     }
 
@@ -180,9 +196,9 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
                     )
                     TailscaleControls(
                         state = tailnet,
-                        onSignIn = {
-                            scope.launch { container.tailnet.signIn(null, null) }
-                        },
+                        onSignIn = { container.tailnet.startSignIn(null, null) },
+                        onReopenBrowser = ::openBrowser,
+                        onCancelSignIn = { container.tailnet.cancelSignIn() },
                         onAdvanced = { advancedOpen = true },
                         onSignOut = { scope.launch { container.tailnet.signOut() } },
                     )
@@ -211,12 +227,10 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
                             TextButton(
                                 onClick = {
                                     advancedOpen = false
-                                    scope.launch {
-                                        container.tailnet.signIn(
-                                            controlUrl.takeIf { it.isNotBlank() },
-                                            authKey.takeIf { it.isNotBlank() },
-                                        )
-                                    }
+                                    container.tailnet.startSignIn(
+                                        controlUrl.takeIf { it.isNotBlank() },
+                                        authKey.takeIf { it.isNotBlank() },
+                                    )
                                 },
                             ) {
                                 Text(stringResource(R.string.remote_sign_in))
@@ -272,15 +286,26 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        !cloudflare.signedIn -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        !cloudflare.signedIn -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             if (cloudflare.busy) {
                                 Text(
                                     text = stringResource(R.string.remote_signing_in),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                cloudflare.authUrl?.let { url ->
+                                    TextButton(onClick = { openBrowser(url) }) {
+                                        Text(stringResource(R.string.remote_open_browser))
+                                    }
+                                }
+                                TextButton(onClick = { container.cloudflare.cancelSignIn() }) {
+                                    Text(stringResource(R.string.remote_cancel))
+                                }
                             } else {
-                                TextButton(onClick = { scope.launch { container.cloudflare.signIn() } }) {
+                                TextButton(onClick = { container.cloudflare.startSignIn() }) {
                                     Text(stringResource(R.string.remote_sign_in))
                                 }
                             }
@@ -352,17 +377,30 @@ fun RemoteAccessScreen(container: AppContainer, onBack: () -> Unit) {
 private fun TailscaleControls(
     state: TailnetState,
     onSignIn: () -> Unit,
+    onReopenBrowser: (String) -> Unit,
+    onCancelSignIn: () -> Unit,
     onAdvanced: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     if (!state.signedIn) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (state.busy) {
                 Text(
                     text = stringResource(R.string.remote_signing_in),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                state.authUrl?.let { url ->
+                    TextButton(onClick = { onReopenBrowser(url) }) {
+                        Text(stringResource(R.string.remote_open_browser))
+                    }
+                }
+                TextButton(onClick = onCancelSignIn) {
+                    Text(stringResource(R.string.remote_cancel))
+                }
             } else {
                 TextButton(onClick = onSignIn) { Text(stringResource(R.string.remote_sign_in)) }
                 TextButton(onClick = onAdvanced) { Text(stringResource(R.string.remote_advanced)) }

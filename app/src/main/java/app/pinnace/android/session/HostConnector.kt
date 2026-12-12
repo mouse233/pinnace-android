@@ -9,6 +9,7 @@ import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
+import app.pinnace.android.remote.CloudflareException
 import app.pinnace.core.ffi.ActivePath
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.Connection
@@ -78,34 +79,50 @@ class HostConnector(
 
         var connection: Connection? = null
         try {
+            val ownKey = identity.key()
             // Tailscale and Cloudflare add their own way here; a direct lease only adds its
             // addresses. The budget covers a mailbox round trip and the ICE attempts, not the
             // QUIC/TCP race that follows.
             val prepared = try {
                 withTimeout(lease.prepareBudgetMs) {
-                    withContext(Dispatchers.IO) { lease.prepare(group) }
+                    withContext(Dispatchers.IO) { lease.prepare(group, ownKey) }
                 }
             } catch (timedOut: TimeoutCancellationException) {
-                throw SessionException(
-                    SessionFailure.Unreachable(unreachableDetail(profile.displayName)),
-                    timedOut,
-                )
+                val failure = if (group.refusedKey()) {
+                    SessionFailure.HostIdentityMismatch
+                } else {
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure, timedOut)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                val failure = if (profile.connectionMode == ConnectionMode.Tailscale ||
-                    profile.connectionMode == ConnectionMode.Cloudflare
-                ) {
-                    SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route failed.")
-                } else {
-                    SessionFailure.Unreachable(error.message ?: unreachableDetail(profile.displayName))
+                if (group.refusedKey() || (error is PinnaceException && error.indicatesKeyMismatch())) {
+                    throw SessionException(SessionFailure.HostIdentityMismatch, error)
+                }
+                val failure = when {
+                    error is RouteUnavailable ||
+                        (error is CloudflareException && error.signInExpired) ||
+                        error is IllegalStateException ->
+                        SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route failed.")
+
+                    error is PinnaceException -> error.asSessionFailure()
+                    profile.connectionMode == ConnectionMode.Tailscale ||
+                        profile.connectionMode == ConnectionMode.Cloudflare ->
+                        SessionFailure.Network(error.message ?: "The remote route failed.")
+
+                    else ->
+                        SessionFailure.Unreachable(error.message ?: unreachableDetail(profile.displayName))
                 }
                 throw SessionException(failure, error)
             }
             if (!prepared) {
-                throw SessionException(
-                    SessionFailure.Unreachable(unreachableDetail(profile.displayName)),
-                )
+                val failure = if (group.refusedKey()) {
+                    SessionFailure.HostIdentityMismatch
+                } else {
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure)
             }
 
             // connect() owns the upstream QUIC/TCP race: it starts a TLS/TCP
@@ -134,6 +151,13 @@ class HostConnector(
                 throw SessionException(error.asSessionFailure(), error)
             }
             connection = live
+            if (profile.connectionMode == ConnectionMode.Cloudflare) {
+                val target = profile.cloudflareTargetKey
+                val peerKey = runCatching { live.peerKey() }.getOrNull()
+                if (target != null && peerKey != null && peerKey != target) {
+                    throw SessionException(SessionFailure.HostIdentityMismatch)
+                }
+            }
             onState(AdmissionState.Connecting)
 
             val outcome = try {
@@ -141,7 +165,7 @@ class HostConnector(
                     channel = ConnectionAdmissionChannel(live),
                     hostName = profile.displayName,
                     clientName = clientName,
-                    ownKey = identity.key(),
+                    ownKey = ownKey,
                     trustedKey = profile.hostKey,
                     prompts = prompts,
                     listener = onState,

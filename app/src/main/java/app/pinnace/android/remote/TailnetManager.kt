@@ -3,6 +3,7 @@ package app.pinnace.android.remote
 import android.content.Context
 import android.os.Build
 import app.pinnace.core.ffi.PathGroup
+import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.core.ffi.Tailnet
 import app.pinnace.core.ffi.TailnetLogin
 import app.pinnace.core.ffi.TailnetPeer
@@ -10,6 +11,7 @@ import app.pinnace.core.ffi.TailnetProblem
 import app.pinnace.core.ffi.TailnetStatus
 import app.pinnace.core.ffi.tailnetGenerateMachineKey
 import app.pinnace.core.ffi.tailnetLoginWithAuthKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,8 +50,11 @@ class TailnetManager(context: Context) {
     private var node: Tailnet? = null
     private var login: TailnetLogin? = null
     private var watcher: Job? = null
+    private var signInJob: Job? = null
+    @Volatile private var signInCancelled = false
     private var started = false
     private val startMutex = Mutex()
+    private val signInMutex = Mutex()
 
     val state: StateFlow<TailnetState> = _state.asStateFlow()
 
@@ -57,8 +63,8 @@ class TailnetManager(context: Context) {
         withContext(Dispatchers.IO) {
             startMutex.withLock {
                 if (started) return@withLock
-                started = true
                 restore()
+                started = true
             }
         }
     }
@@ -67,45 +73,83 @@ class TailnetManager(context: Context) {
         val saved = stateStore.read() ?: return
         try {
             resume(saved)
-        } catch (error: Exception) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: PinnaceException.Tailnet) {
             stateStore.delete()
+            node?.close()
+            node = null
+            _state.update {
+                it.copy(
+                    signedIn = false,
+                    error = if (error.problem is TailnetProblem.BadState) null else error.problem.message(),
+                )
+            }
+        } catch (error: Exception) {
             node?.close()
             node = null
             _state.update { it.copy(signedIn = false, error = error.message) }
         }
     }
 
+    fun startSignIn(controlUrl: String?, authKey: String?) {
+        if (signInJob?.isActive == true) return
+        signInJob = scope.launch { signIn(controlUrl, authKey) }
+    }
+
+    fun cancelSignIn() {
+        signInCancelled = true
+        login?.cancel()
+        login = null
+        signInJob?.cancel()
+        signInJob = null
+        _state.update { it.copy(busy = false, authUrl = null, error = null) }
+    }
+
     suspend fun signIn(controlUrl: String?, authKey: String?) = withContext(Dispatchers.IO) {
         ensureStarted()
-        _state.update { it.copy(busy = true, error = null, authUrl = null) }
-        val control = controlUrl?.trim()?.takeIf { it.isNotEmpty() }
-        try {
-            val machineKey = machineStore.read() ?: tailnetGenerateMachineKey().also {
-                machineStore.write(it)
-            }
-            val saved = if (authKey.isNullOrBlank()) {
-                val pending = TailnetLogin.start(control, hostname(), machineKey)
-                login = pending
-                val url = pending.authUrl()
-                if (url.isNotEmpty()) _state.update { it.copy(authUrl = url) }
-                val json = pending.waitAuthorized()
+        signInMutex.withLock {
+            signInCancelled = false
+            _state.update { it.copy(busy = true, error = null, authUrl = null) }
+            val control = controlUrl?.trim()?.takeIf { it.isNotEmpty() }
+            try {
+                val machineKey = machineStore.read() ?: tailnetGenerateMachineKey().also {
+                    machineStore.write(it)
+                }
+                val saved = if (authKey.isNullOrBlank()) {
+                    val pending = TailnetLogin.start(control, hostname(), machineKey)
+                    login = pending
+                    val url = pending.authUrl()
+                    if (url.isNotEmpty()) _state.update { it.copy(authUrl = url) }
+                    val json = pending.waitAuthorized()
+                    login = null
+                    json
+                } else {
+                    tailnetLoginWithAuthKey(control, hostname(), authKey.trim(), machineKey)
+                }
+                stateStore.write(saved)
+                resume(saved)
+                _state.update { it.copy(busy = false, authUrl = null, signedIn = true, error = null) }
+            } catch (cancelled: CancellationException) {
+                login?.cancel()
                 login = null
-                json
-            } else {
-                tailnetLoginWithAuthKey(control, hostname(), authKey.trim(), machineKey)
-            }
-            stateStore.write(saved)
-            resume(saved)
-            _state.update { it.copy(busy = false, authUrl = null, signedIn = true, error = null) }
-        } catch (error: Exception) {
-            login?.cancel()
-            login = null
-            if (error is kotlinx.coroutines.CancellationException) {
                 _state.update { it.copy(busy = false, authUrl = null) }
-                throw error
-            }
-            _state.update {
-                it.copy(busy = false, authUrl = null, error = error.message ?: "Tailscale sign-in failed.")
+                throw cancelled
+            } catch (error: Exception) {
+                login?.cancel()
+                login = null
+                if (signInCancelled || !isActive) {
+                    _state.update { it.copy(busy = false, authUrl = null) }
+                    return@withLock
+                }
+                val detail = if (error is PinnaceException.Tailnet) {
+                    error.problem.message()
+                } else {
+                    error.message ?: "Tailscale sign-in failed."
+                }
+                _state.update {
+                    it.copy(busy = false, authUrl = null, error = detail)
+                }
             }
         }
     }
@@ -155,14 +199,20 @@ class TailnetManager(context: Context) {
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
+        signInCancelled = true
         watcher?.cancel()
         watcher = null
         login?.cancel()
         login = null
+        signInJob?.cancel()
+        signInJob = null
         val current = node
         node = null
         current?.close()
-        runCatching { current?.logout() }
+        try {
+            current?.logout()
+        } catch (_: Exception) {
+        }
         stateStore.delete()
         _state.value = TailnetState(signedIn = false)
     }

@@ -117,23 +117,34 @@ class HostProbe(
             identity.destroy()
             return HostReachability.Failed(error.message ?: "Path group failed.")
         }
+        val prepareBudget = minOf(lease.prepareBudgetMs, MAX_REMOTE_PROBE_PREPARE_MS)
         val wait = when (profile.connectionMode) {
             ConnectionMode.WireGuard -> maxOf(timeoutMs, 10_000u)
             ConnectionMode.Tailscale, ConnectionMode.Cloudflare ->
-                maxOf(timeoutMs, lease.prepareBudgetMs.toUInt() + 15_000u)
+                maxOf(timeoutMs, prepareBudget.toUInt() + 15_000u)
 
             ConnectionMode.Direct -> maxOf(timeoutMs, 5_000u)
         }
         try {
             val prepared = try {
-                withTimeout(lease.prepareBudgetMs) { lease.prepare(group) }
+                withTimeout(prepareBudget) { lease.prepare(group, identity.key()) }
             } catch (_: TimeoutCancellationException) {
-                false
+                if (group.refusedKey()) return HostReachability.IdentityChanged
+                return HostReachability.TimedOut(prepareBudget.toInt(), route.label)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
+                if (group.refusedKey() || (error is PinnaceException && error.indicatesKeyMismatch())) {
+                    return HostReachability.IdentityChanged
+                }
                 return HostReachability.Failed(error.message ?: "The route failed.")
             }
             if (!prepared) {
-                return HostReachability.TimedOut(lease.prepareBudgetMs.toInt(), route.label)
+                return if (group.refusedKey()) {
+                    HostReachability.IdentityChanged
+                } else {
+                    HostReachability.TimedOut(prepareBudget.toInt(), route.label)
+                }
             }
             val started = System.nanoTime()
             val connection = try {
@@ -201,10 +212,10 @@ class HostProbe(
             identity.destroy()
             return HostReachability.Failed(error.message ?: "Path group failed.")
         }
-        val budget = maxOf(timeoutMs.toLong(), lease.prepareBudgetMs)
+        val budget = maxOf(timeoutMs.toLong(), minOf(lease.prepareBudgetMs, MAX_REMOTE_PROBE_PREPARE_MS))
         val started = System.nanoTime()
         return try {
-            val prepared = withTimeout(budget) { lease.prepare(group) }
+            val prepared = withTimeout(budget) { lease.prepare(group, identity.key()) }
             val millis = (System.nanoTime() - started) / 1_000_000
             if (prepared) {
                 HostReachability.Reachable(millis, route.label)
@@ -213,6 +224,8 @@ class HostProbe(
             }
         } catch (_: TimeoutCancellationException) {
             HostReachability.TimedOut(budget.toInt(), route.label)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             HostReachability.Failed(error.message ?: "The probe failed.")
         } finally {
@@ -286,5 +299,9 @@ class HostProbe(
         if (this !is PinnaceException.Network) return false
         return detail.contains("ApplicationVerificationFailure", ignoreCase = true) ||
             detail.contains("InvalidCertificate", ignoreCase = true)
+    }
+
+    private companion object {
+        const val MAX_REMOTE_PROBE_PREPARE_MS = 65_000L
     }
 }

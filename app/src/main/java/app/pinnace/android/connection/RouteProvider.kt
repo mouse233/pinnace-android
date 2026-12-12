@@ -12,6 +12,8 @@ import app.pinnace.wireguard.WireGuardNative
 import app.pinnace.wireguard.WireGuardTcpProbe
 import app.pinnace.wireguard.WireGuardTunnelManager
 import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * One way of reaching a host. The address handed to the Rust path group is
@@ -59,7 +61,7 @@ class RouteLease internal constructor(
     private val probeRemote: (suspend (timeoutMs: Int) -> WireGuardTcpProbe?)? = null,
     /** How long [prepare] may take before the route is declared unavailable. */
     val prepareBudgetMs: Long = 20_000,
-    private val prepareAction: (suspend (PathGroup) -> Boolean)? = null,
+    private val prepareAction: (suspend (PathGroup, String?) -> Boolean)? = null,
 ) {
     fun close() = release()
 
@@ -68,8 +70,8 @@ class RouteLease internal constructor(
      * and Cloudflare routes run their own join here. Returns whether a host answered, which an
      * unpaired remote probe uses as its reachability answer.
      */
-    suspend fun prepare(group: PathGroup): Boolean {
-        prepareAction?.let { return it(group) }
+    suspend fun prepare(group: PathGroup, ownKey: String? = null): Boolean {
+        prepareAction?.let { return it(group, ownKey) }
         for (route in routes) {
             when (route) {
                 is ConnectionRoute.Direct ->
@@ -146,11 +148,12 @@ class SavedRouteProvider(
             routes = listOf(ConnectionRoute.Tailscale(ip, profile.displayName)),
             release = {},
             prepareBudgetMs = 40_000,
-            prepareAction = { group -> tailnet.join(group, hostKey, ip, label) },
+            prepareAction = { group, _ -> tailnet.join(group, hostKey, ip, label) },
         )
     }
 
-    private fun acquireCloudflare(profile: HostProfile): RouteLease {
+    private suspend fun acquireCloudflare(profile: HostProfile): RouteLease {
+        cloudflare.ensureRestored()
         if (!cloudflare.state.value.signedIn) {
             throw RouteUnavailable("Sign in to Cloudflare first.")
         }
@@ -158,15 +161,24 @@ class SavedRouteProvider(
         // discovered key only stands in before the first pairing.
         val target = profile.hostKey ?: profile.cloudflareTargetKey
             ?: throw RouteUnavailable("Choose a Cloudflare host first.")
-        var attempt: CloudflareAttempt? = null
+        val attempt = AtomicReference<CloudflareAttempt?>(null)
+        val released = AtomicBoolean(false)
         return RouteLease(
             routes = listOf(ConnectionRoute.Cloudflare(profile.displayName)),
-            release = { attempt?.cancel() },
+            release = {
+                released.set(true)
+                attempt.getAndSet(null)?.cancel()
+            },
             prepareBudgetMs = 120_000,
-            prepareAction = { group ->
-                val started = cloudflare.begin(group, profile, target)
-                attempt = started
-                started.await()
+            prepareAction = { group, ownKey ->
+                val started = cloudflare.begin(group, profile, target, ownKey)
+                attempt.set(started)
+                if (released.get()) {
+                    attempt.getAndSet(null)?.cancel()
+                    false
+                } else {
+                    started.await()
+                }
             },
         )
     }

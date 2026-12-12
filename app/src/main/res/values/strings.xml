@@ -386,6 +386,7 @@
     <string name="remote_sign_in">Sign in</string>
     <string name="remote_sign_out">Sign out</string>
     <string name="remote_signing_in">Waiting for the browser…</string>
+    <string name="remote_open_browser">Open browser</string>
     <string name="remote_tailnet_ip">Tailnet address</string>
     <string name="remote_peers">Hosts on this tailnet</string>
     <string name="remote_no_peers">No other devices are online on this tailnet.</string>
