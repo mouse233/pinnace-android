@@ -19,6 +19,10 @@ wire protocol.
 > - This is an early alpha release and may still contain many bugs. [Issues](https://github.com/mouse233/pinnace-android/issues) and [Pull Requests](https://github.com/mouse233/pinnace-android/pulls) are welcome.
 > - Prebuilt releases do not currently configure a Cloudflare OAuth client; built-in Cloudflare support is still under evaluation.
 
+<p align="center">
+  <img src="docs/assets/screenshots.jpg" width="600" alt="Pinnace for Android device list, remote desktop, app launcher, data usage, connection settings, and app settings">
+</p>
+
 ## Status
 
 Built against `PinnaceHost v0.1.6` (`2b45092`, protocol v1). Upstream Rust core and vector tests,

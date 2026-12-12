@@ -15,8 +15,8 @@ plugins {
 }
 
 val splitAbiEnabled = providers.gradleProperty("splitAbi").orNull?.toBoolean() == true
-val baseVersionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 2
-val resolvedVersionName = providers.gradleProperty("versionName").orNull ?: "0.1.0-alpha"
+val baseVersionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 3
+val resolvedVersionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
