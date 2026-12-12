@@ -428,6 +428,9 @@
     <string name="remote_control_hint">留空使用 Tailscale；Headscale 请填 URL。</string>
     <string name="remote_auth_key_hint">无需浏览器即可登录。</string>
     <string name="remote_cancel">取消</string>
+    <string name="remote_reset">重置</string>
+    <string name="remote_reset_title">重置此手机上的 Tailscale？</string>
+    <string name="remote_reset_body">这会删除 Tailscale 登录状态、设备密钥，以及保护它们的 Android Keystore 密钥。重新登录后会注册为新设备，旧设备需要在 Tailscale 管理后台手动移除。</string>
     <string name="remote_connected">已连接</string>
     <string name="remote_connecting">正在连接…</string>
     <string name="remote_signed_out">未登录</string>

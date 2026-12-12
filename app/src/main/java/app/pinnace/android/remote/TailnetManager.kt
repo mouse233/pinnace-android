@@ -2,6 +2,7 @@ package app.pinnace.android.remote
 
 import android.content.Context
 import android.os.Build
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.core.ffi.Tailnet
@@ -148,6 +149,8 @@ class TailnetManager(context: Context) {
                 }
                 val detail = if (error is PinnaceException.Tailnet) {
                     error.problem.message()
+                } else if (error is KeyPermanentlyInvalidatedException) {
+                    KEY_INVALIDATED_MESSAGE
                 } else {
                     error.message ?: "Tailscale sign-in failed."
                 }
@@ -221,6 +224,17 @@ class TailnetManager(context: Context) {
         _state.value = TailnetState(signedIn = false)
     }
 
+    /**
+     * Forgets everything this phone stored for Tailscale: the node state, the machine key and the
+     * Keystore keys that protect them. The next sign-in registers a new device, so the old one
+     * stays in the Tailscale admin console until it is removed there.
+     */
+    suspend fun reset() = withContext(Dispatchers.IO) {
+        signOut()
+        stateStore.reset()
+        machineStore.reset()
+    }
+
     /** Adds the host to `group` as one more way, or returns false when the Tailnet has no such peer. */
     suspend fun join(group: PathGroup, hostKey: String?, ip: String?, label: String): Boolean {
         val node = node ?: throw IllegalStateException("Tailscale is not signed in.")
@@ -236,6 +250,15 @@ class TailnetManager(context: Context) {
         is TailnetProblem.BadState -> "The saved Tailscale state can't be read; sign in again."
         is TailnetProblem.Refused -> this.message
         is TailnetProblem.Other -> this.detail
+    }
+
+    private companion object {
+        /** Android refused the Keystore key that protects the saved sign-in; nothing is reset for the person. */
+        const val KEY_INVALIDATED_MESSAGE =
+            "Android's key store can no longer use the key that protects this Tailscale sign-in " +
+                "(key permanently invalidated). This is usually caused by a Keystore-spoofing module " +
+                "such as TEESimulator. Exclude Pinnace from it; if the error stays, clear Pinnace's " +
+                "storage in system settings and sign in again."
     }
 
     private fun hostname(): String {
