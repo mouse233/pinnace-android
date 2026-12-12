@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -16,6 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+
+// Material 3's default Typography() falls back to FontFamily.SansSerif ("sans-serif") rather than
+// FontFamily.Default (Typeface.DEFAULT), which skips OEM/user system fonts on some Android devices.
+internal val PinnaceTypography = Typography(fontFamily = FontFamily.Default)
 
 /**
  * Material 3 theme. The minimum SDK is 31, so Android 12+ dynamic color is always available;
@@ -32,6 +38,7 @@ fun PinnaceTheme(
     // Expressive motion is the single source of truth for component and navigation motion.
     MaterialTheme(
         colorScheme = colorScheme,
+        typography = PinnaceTypography,
         motionScheme = MotionScheme.expressive(),
         content = content,
     )
