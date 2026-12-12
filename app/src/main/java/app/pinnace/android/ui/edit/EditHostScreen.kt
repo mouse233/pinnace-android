@@ -106,6 +106,7 @@ import app.pinnace.android.session.streamLimits
 import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
 import app.pinnace.android.ui.components.SectionFooter
+import app.pinnace.android.ui.components.SectionFooterBullet
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
@@ -1312,13 +1313,25 @@ fun EditHostScreen(
                         )
                         Text(
                             text = stringResource(
-                                R.string.performance_footer_automatic,
-                                formatTrafficVolume(unmeteredEstimate.bytesPerMinute),
-                                formatTrafficVolume(meteredEstimate.bytesPerMinute),
+                                R.string.performance_footer_automatic_intro,
                                 audioNote,
                             ),
                         )
+                        SectionFooterBullet(
+                            text = stringResource(
+                                R.string.performance_footer_automatic_unmetered,
+                                formatTrafficVolume(unmeteredEstimate.bytesPerMinute),
+                            ),
+                        )
+                        SectionFooterBullet(
+                            text = stringResource(
+                                R.string.performance_footer_automatic_metered,
+                                formatTrafficVolume(meteredEstimate.bytesPerMinute),
+                            ),
+                        )
                     } else {
+                        val fpsLabel = maxFps?.let { stringResource(R.string.fps_value, it) }
+                            ?: stringResource(R.string.frame_rate_host)
                         val customEstimate = estimateStreamTraffic(
                             limits = streamLimits(
                                 automatic = false,
@@ -1328,16 +1341,32 @@ fun EditHostScreen(
                             ),
                             audioEnabled = soundEnabled,
                         )
+                        val perMinute = formatTrafficVolume(customEstimate.bytesPerMinute)
+                        val perHour = formatTrafficVolume(customEstimate.bytesPerHour)
                         Text(
                             text = stringResource(
-                                R.string.performance_footer_custom,
+                                R.string.performance_footer_custom_intro,
                                 selectedBitrateMbps,
+                                fpsLabel,
                                 audioNote,
-                                formatTrafficVolume(customEstimate.bytesPerMinute),
-                                formatTrafficVolume(customEstimate.bytesPerHour),
+                            ),
+                        )
+                        SectionFooterBullet(
+                            text = stringResource(
+                                R.string.performance_footer_custom_unmetered,
+                                perMinute,
+                                perHour,
+                            ),
+                        )
+                        SectionFooterBullet(
+                            text = stringResource(
+                                R.string.performance_footer_custom_metered,
+                                perMinute,
+                                perHour,
                             ),
                         )
                     }
+                    Text(text = stringResource(R.string.performance_footer_note))
                 }
             }
 
@@ -1363,9 +1392,9 @@ fun EditHostScreen(
                     )
                 }
                 SectionFooter(modifier = Modifier.padding(bottom = 4.dp)) {
-                    Text(text = stringResource(R.string.desktop_size_footer_native))
-                    Text(text = stringResource(R.string.desktop_size_footer_pixel_perfect))
-                    Text(text = stringResource(R.string.desktop_size_footer_large))
+                    SectionFooterBullet(text = stringResource(R.string.desktop_size_footer_native))
+                    SectionFooterBullet(text = stringResource(R.string.desktop_size_footer_pixel_perfect))
+                    SectionFooterBullet(text = stringResource(R.string.desktop_size_footer_large))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     ToggleableSettingItem(

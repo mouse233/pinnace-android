@@ -191,17 +191,22 @@
     <string name="mbps_value">%1$d Mbps</string>
     <string name="performance_footer_audio_on">with sound</string>
     <string name="performance_footer_audio_off">video only</string>
-    <string name="performance_footer_automatic">Automatic mode raises quality on unmetered networks (up to 100 Mbps, host-chosen frame rate; max ~%1$s/min, %3$s) and caps metered networks at 5 Mbps and 30 fps (max ~%2$s/min). Static screens and text use much less.</string>
-    <string name="performance_footer_custom">Custom limits apply to both unmetered and metered networks without automatic cellular throttling. At %1$d Mbps (%2$s), maximum data usage is ~%3$s/min (~%4$s/hr); static screens use significantly less.</string>
+    <string name="performance_footer_automatic_intro">On unmetered networks, quality goes up to the protocol maximum; on metered ones it stays capped to save data. Maximum data per minute (%1$s):</string>
+    <string name="performance_footer_automatic_unmetered">Unmetered networks: %1$s (up to 100 Mbps, host frame rate)</string>
+    <string name="performance_footer_automatic_metered">Cellular or metered networks: %1$s (5 Mbps, up to 30 fps)</string>
+    <string name="performance_footer_custom_intro">Custom limits apply across both unmetered and metered networks without automatic cellular throttling. Maximum data per minute (%1$d Mbps · %2$s · %3$s):</string>
+    <string name="performance_footer_custom_unmetered">Unmetered networks: %1$s (~%2$s/hr)</string>
+    <string name="performance_footer_custom_metered">Cellular or metered networks: %1$s (~%2$s/hr, same as unmetered)</string>
+    <string name="performance_footer_note">Text and still images are sent only as sharp as needed, so typical usage is much lower.</string>
     <string name="hdr">HDR</string>
     <string name="session_section">Display &amp; session</string>
     <string name="desktop_size_title">Logical desktop</string>
     <string name="desktop_size_native">Native</string>
     <string name="desktop_size_pixel_perfect">1:1</string>
     <string name="desktop_size_large">Large</string>
-    <string name="desktop_size_footer_native">• Native: Matches this screen’s dp size (1 Mac point = 1 dp) for natural text sizing. If Native has display or clipping issues on a small-screen phone, try switching to 1:1.</string>
-    <string name="desktop_size_footer_pixel_perfect">• 1:1: Maps one stream pixel to one physical screen pixel (HiDPI @2x, never smaller than Native), giving sharper text and slightly more room on &gt;2× density phones.</string>
-    <string name="desktop_size_footer_large">• Large: Keeps the logical desktop at least 660 pt wide so larger windows fit without stage scaling, at the cost of smaller text and controls.</string>
+    <string name="desktop_size_footer_native">Native: Matches this screen’s dp size (1 Mac point = 1 dp) for natural text sizing. If Native has display or clipping issues on a small-screen phone, try switching to 1:1.</string>
+    <string name="desktop_size_footer_pixel_perfect">1:1: Maps one stream pixel to one physical screen pixel (HiDPI @2x, never smaller than Native), giving sharper text and slightly more room on &gt;2× density phones.</string>
+    <string name="desktop_size_footer_large">Large: Keeps the logical desktop at least 660 pt wide so larger windows fit without stage scaling, at the cost of smaller text and controls.</string>
     <string name="fit_content">Fit content to this screen</string>
     <string name="observe_only">Watch only by default</string>
 
@@ -289,8 +294,7 @@
     <string name="settings_core_log_refresh">Refresh</string>
     <string name="settings_core_log_clear">Clear</string>
     <string name="settings_about">About</string>
-    <string name="about_version">Pinnace %1$s</string>
-    <string name="about_unofficial">Unofficial client for PinnaceHost. Direct IP and WireGuard connections.</string>
+    <string name="about_version">Version %1$s</string>
     <string name="about_repository">Repository</string>
     <string name="about_license">License</string>
     <string name="about_license_name" translatable="false">Apache License 2.0</string>
