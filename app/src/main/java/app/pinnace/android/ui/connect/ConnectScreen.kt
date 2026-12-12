@@ -539,16 +539,19 @@ fun ConnectScreen(
                         text = stringResource(R.string.phase_pairing),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Text(
-                        text = when (prompt.previous) {
-                            null -> stringResource(R.string.phase_pairing)
-                            CodeRejection.WRONG -> stringResource(R.string.code_wrong)
-                            CodeRejection.TOO_SOON -> stringResource(R.string.code_too_soon)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                    // This line explains a rejection; the first prompt has none to explain, and
+                    // repeating the "Pairing" title here would show it twice.
+                    prompt.previous?.let { rejection ->
+                        Text(
+                            text = when (rejection) {
+                                CodeRejection.WRONG -> stringResource(R.string.code_wrong)
+                                CodeRejection.TOO_SOON -> stringResource(R.string.code_too_soon)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     OutlinedTextField(
                         value = codeText,
                         onValueChange = { value ->
