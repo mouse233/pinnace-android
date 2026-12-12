@@ -53,7 +53,8 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 3. 在 App 中输入 Mac 的 IPv4/IPv6 地址与端口（`5988`），或使用 **查找附近主机** 选择局域网内广播 `_pinnace._tcp` 的设备。Android 17+ 直连局域网时会请求本地网络权限。
 4. 连接并输入 Mac 显示的 6 位配对码；若主机要求 Mac 登录密码则按提示输入。
 5. 如需通过 WireGuard 连接，先在 **设置 → WireGuard 隧道** 中导入 `.conf` 或二维码图片，再在设备 **编辑** 页将 **连接路由** 选为 **WireGuard** 并填写隧道内 Mac 的 IP 和端口。隧道按需启动，闲置 1 分钟后自动停止，不会接管其他应用的流量。
-6. 如需远程路由，打开 **设置 → 远程接入**。登录 Tailscale（或 Headscale 控制服务器）后从 peer 列表添加 Mac；或登录 Cloudflare 后添加 Mac 在你账号 D1 信箱中列出的主机。首次连接仍会配对（或要求 Mac 登录密码），与直连完全一致。
+6. 如需远程路由，可以在 **设置 → Tailscale** 登录后从节点列表添加 Mac，或按
+   [Cloudflare 手动配置](#cloudflare-手动配置)操作。首次连接沿用直连的配对流程。
 
 ## 常见问题
 
@@ -78,17 +79,8 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleRelease -PsplitAbi=true
 
 Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。`core/protocol/` 中的 UniFFI Kotlin 绑定已提交至仓库，仅在更新 `native/PinnaceHost` 后需要执行 `scripts/generate-bindings.sh`。
 
-Cloudflare 远程接入只有在构建时提供 OAuth client ID 才会启用。该值是公开的（原生应用没有 client
-secret），Cloudflare OAuth client 需要允许 `http://127.0.0.1:<port>` loopback redirect 与
-`refresh_token` grant：
-
-```sh
-scripts/build-native.sh release
-PINNACE_CLOUDFLARE_CLIENT_ID=... JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
-# 或 -PpinnaceCloudflareClientId=...
-```
-
-Tailscale 无需构建时配置：内嵌节点在运行时登录。
+内嵌 Tailscale 节点在运行时登录。要在构建的 APK 中启用 Cloudflare，请按
+[Cloudflare 手动配置](#cloudflare-手动配置)操作。
 
 测试命令：
 
@@ -98,6 +90,65 @@ scripts/verify-native.sh
 JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug
 JAVA_HOME=/path/to/jdk21 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+## Cloudflare 手动配置
+
+创建 OAuth 客户端由 APK 构建者完成一次。安装了已启用 Cloudflare 的 APK 后，可以直接从
+[登录并添加 Mac](#3-登录并添加-mac)开始。
+
+### 1. 创建 Cloudflare OAuth 客户端
+
+在 Cloudflare Dashboard 选中账号，打开 **Manage Account → OAuth clients → Create client**。
+创建者需要该账号的 **Super Administrator**、**Administrator** 或 **OAuth Client Write** 角色。
+[Cloudflare 官方配置说明](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)
+
+| 设置 | 填写值 |
+| --- | --- |
+| Client name | 自定，例如 `Pinnace Android` |
+| Response type | `code` |
+| Grant types | 同时启用 `authorization_code` 和 `refresh_token` |
+| Token authentication method | `none`，Pinnace 使用 PKCE（`S256`） |
+| Redirect URL | `http://127.0.0.1` |
+
+回调地址按表中原样填写，省略端口、路径和末尾斜杠。Android 会用 Custom Tabs 打开授权页，
+再通过手机上的临时回环端口接收回调。
+
+将以下权限设为必选。
+
+- `account-settings.read` 用于列出本次登录可访问的 Cloudflare 账号。
+- `d1.read` 和 `d1.write` 用于发现 Mac，并通过 D1 交换连接请求和应答。
+- `offline_access` 用于刷新会话，Cloudflare 会在启用 `refresh_token` 后自动添加。
+
+Android 从 D1 读取由 Mac 发布的短期 TURN 凭据。[Cloudflare 权限和授权类型说明](https://developers.cloudflare.com/api/iam/oauth-clients/methods/create/)
+
+只供自己或创建该 OAuth 客户端的账号成员使用时，保留 **Private** 即可。这个配置可以将
+**Client URL** 留空，无需域名。如果要让其他 Cloudflare 账号的用户也能授权，需先验证
+**Client URL** 所用的域名，再将客户端改为 **Public**。OAuth 回调仍可使用表里的回环地址。
+[Cloudflare 可见性和域名验证规则](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/#client-url-domain-ownership-verification)
+
+### 2. 带 Client ID 构建
+
+完成[构建与测试](#构建与测试)中的原生库构建步骤，再把 OAuth **Client ID** 传给 Gradle。
+这是会编进 APK 的公开标识。
+
+```sh
+JAVA_HOME=/path/to/jdk21 PINNACE_CLOUDFLARE_CLIENT_ID='your-client-id' \
+  ./gradlew :app:assembleDebug
+```
+
+也可以给 Gradle 传入 `-PpinnaceCloudflareClientId=your-client-id`。如需发布启用了 Cloudflare 的
+APK，Release 构建也要传入该 ID。
+
+### 3. 登录并添加 Mac
+
+1. 在 Mac 的 Pinnace Host 中启用 Cloudflare 远程接入。Host 会配置 `pinnace` D1 数据库，
+   并在其中登记 Mac 和 TURN 凭据。
+2. 在 Android 打开 **设置 → Cloudflare → 登录**，授权访问 Mac 的 `pinnace` 数据库所在的
+   **同一个 Cloudflare 账号**。浏览器提示后，关闭页面返回 Pinnace。
+3. 在 Cloudflare 主机列表中选择 Mac，连接并按提示配对。两端可以使用各自的 OAuth Client ID。
+
+如果你管理多个 Cloudflare 账号却找不到 Mac，先检查授权时选中的账号。Android 会在
+Cloudflare API 返回的第一个账号中查找 `pinnace` 数据库。
 
 ## 不在范围内
 

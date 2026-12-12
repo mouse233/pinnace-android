@@ -83,10 +83,9 @@ and [docs/release.md](docs/release.md) for the test matrix and open items.
    tunnels**, then set the device's **Connection route** to **WireGuard** and enter the
    PinnaceHost IP and port inside that tunnel. The tunnel starts on demand and stops after an idle
    minute without capturing other apps' traffic.
-6. For a remote route, open **Settings → Remote access**. Sign in to Tailscale (or a Headscale
-   control server) and add a Mac from the peer list, or sign in to Cloudflare and add a Mac the
-   host listed in your account's D1 mailbox. The first connection pairs (or asks for the Mac's
-   login password) exactly as a direct one does.
+6. For a remote route, sign in under **Settings → Tailscale** and add a Mac from the peer list,
+   or follow the [Cloudflare setup](#cloudflare-setup). The first connection uses the same pairing
+   flow as a direct connection.
 
 ## Troubleshooting
 
@@ -118,17 +117,8 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. UniFFI 
 `core/protocol/` are committed; only run `scripts/generate-bindings.sh` after updating
 `native/PinnaceHost`.
 
-Cloudflare remote access is compiled in only when an OAuth client ID is supplied. The value is
-public (native apps have no client secret), and the Cloudflare OAuth client must allow the
-`http://127.0.0.1:<port>` loopback redirect and the `refresh_token` grant:
-
-```sh
-scripts/build-native.sh release
-PINNACE_CLOUDFLARE_CLIENT_ID=... JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
-# or -PpinnaceCloudflareClientId=...
-```
-
-Tailscale needs no build-time configuration: the embedded node signs in at runtime.
+The embedded Tailscale node signs in at runtime. To enable Cloudflare in your APK, follow the
+[Cloudflare setup](#cloudflare-setup).
 
 Tests:
 
@@ -138,6 +128,67 @@ scripts/verify-native.sh
 JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :core:wireguard:testDebugUnitTest :app:lintDebug
 JAVA_HOME=/path/to/jdk21 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+## Cloudflare setup
+
+Creating an OAuth client is a one-time step for the APK builder. If your APK already has Cloudflare
+enabled, start at [Sign in and add your Mac](#3-sign-in-and-add-your-mac).
+
+### 1. Create a Cloudflare OAuth client
+
+Select your account in the Cloudflare dashboard and open **Manage Account → OAuth clients →
+Create client**. Creating an OAuth client requires the **Super Administrator**, **Administrator**,
+or **OAuth Client Write** role on that account. [Cloudflare OAuth client guide](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)
+
+| Setting | Value |
+| --- | --- |
+| Client name | Any name, for example `Pinnace Android` |
+| Response type | `code` |
+| Grant types | `authorization_code` and `refresh_token` |
+| Token authentication method | `none`. Pinnace uses PKCE (`S256`). |
+| Redirect URL | `http://127.0.0.1` |
+
+Enter the redirect URL exactly as shown, with no port, path, or trailing slash. Android opens
+Cloudflare in a Custom Tab, then receives the callback on a temporary loopback port on the phone.
+
+Select these required scopes.
+
+- `account-settings.read` to list the Cloudflare accounts available to the sign-in.
+- `d1.read` and `d1.write` to find the Mac and exchange offers and answers through D1.
+- `offline_access` to refresh the session. Cloudflare adds it when you enable `refresh_token`.
+
+The Android app reads the short-lived TURN credentials published by the Mac in D1. [Cloudflare scope and grant reference](https://developers.cloudflare.com/api/iam/oauth-clients/methods/create/)
+
+Keep **Private** for yourself or members of the account that owns the OAuth client. This setup can
+leave **Client URL** empty and needs no domain. To distribute an APK that users from other Cloudflare
+accounts can authorize, make the OAuth client **Public** after verifying the **Client URL** domain.
+The loopback redirect still uses the value in the table. [Cloudflare visibility and domain verification](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/#client-url-domain-ownership-verification)
+
+### 2. Build with the Client ID
+
+Complete the native build steps under [Building and tests](#building-and-tests), then pass the OAuth
+**Client ID** to Gradle. This is a public identifier that is embedded in the APK.
+
+```sh
+JAVA_HOME=/path/to/jdk21 PINNACE_CLOUDFLARE_CLIENT_ID='your-client-id' \
+  ./gradlew :app:assembleDebug
+```
+
+You can also pass `-PpinnaceCloudflareClientId=your-client-id` to Gradle. Supply the ID to the
+release build as well if you distribute an APK with Cloudflare enabled.
+
+### 3. Sign in and add your Mac
+
+1. On the Mac, enable Cloudflare remote access in Pinnace Host. The Host sets up the `pinnace`
+   D1 database and publishes the Mac and its TURN credentials there.
+2. On Android, open **Settings → Cloudflare → Sign in** and authorize access to the same
+   **Cloudflare account** that holds the Mac's `pinnace` database. Close the browser page when
+   prompted to return to Pinnace.
+3. Select the Mac from the Cloudflare host list, connect, and pair when prompted. Both apps can use
+   different OAuth Client IDs.
+
+If the Mac is missing and you manage several Cloudflare accounts, check which account was authorized.
+The Android app looks for `pinnace` in the first account returned by the Cloudflare API.
 
 ## Out of scope
 
