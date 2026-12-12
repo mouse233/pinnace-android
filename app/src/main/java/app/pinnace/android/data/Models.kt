@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 /** The default Pinnace host port. */
 const val DEFAULT_HOST_PORT: Int = 5988
 
+private const val DEFAULT_DEVICE_NAME: String = "Pinnace host"
+
 /**
  * One address the person entered. `host` is always a canonical IPv4 or IPv6 literal; the MVP
  * does not perform name resolution in the UI.
@@ -104,24 +106,43 @@ data class HostProfile(
             else -> null
         }
 
-    /** A stable display name: the alias, else the verified host name, else the first address. */
-    val displayName: String
-        get() = name.ifBlank {
-            hostName?.takeIf { it.isNotBlank() }
-                ?: addresses.firstOrNull()?.host
-                ?: "Pinnace host"
+    /**
+     * True when [name] is blank or only an auto-filled address/default placeholder from before
+     * pairing, so a known [hostName] can take over automatically.
+     */
+    internal val hasAutoFallbackName: Boolean
+        get() {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return true
+            if (trimmed == DEFAULT_DEVICE_NAME) return true
+            if (trimmed == wireGuard?.targetHost || trimmed == tailnetIp) return true
+            return addresses.any { it.host == trimmed }
         }
 
     /**
-     * The name the device list shows: the Mac's own computer name once it is known, else the
-     * local alias, else an address. The computer name wins so a profile whose alias was filled in
-     * with the IP address still shows the real device name after pairing.
+     * A stable display name: the user's local alias when set (and not just an auto-filled
+     * address/default placeholder), else the verified host computer name, else an address.
+     */
+    val displayName: String
+        get() {
+            val alias = name.trim()
+            val computerName = hostName?.trim()?.takeIf { it.isNotEmpty() }
+            if (computerName != null && hasAutoFallbackName) return computerName
+            return alias.ifEmpty {
+                computerName
+                    ?: addresses.firstOrNull()?.host
+                    ?: wireGuard?.targetHost
+                    ?: tailnetIp
+                    ?: DEFAULT_DEVICE_NAME
+            }
+        }
+
+    /**
+     * The name the device list shows; matches [displayName] so editing a device's Name updates
+     * the card immediately even after pairing has populated [hostName].
      */
     val deviceName: String
-        get() = hostName?.takeIf { it.isNotBlank() }
-            ?: name.takeIf { it.isNotBlank() }
-            ?: addresses.firstOrNull()?.host
-            ?: "Pinnace host"
+        get() = displayName
 
     fun withTrustedKey(key: String, computerName: String?, seenEpochMs: Long): HostProfile =
         copy(

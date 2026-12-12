@@ -19,9 +19,39 @@ class HostProfileNameTest {
     )
 
     @Test
-    fun `the server computer name wins over a local alias`() {
+    fun `a custom local alias wins over the server computer name`() {
         val host = profile(name = "Studio", hostName = "Zoë's Mac mini")
-        assertEquals("Zoë's Mac mini", host.deviceName)
+        assertEquals("Studio", host.deviceName)
+        assertEquals("Studio", host.displayName)
+    }
+
+    @Test
+    fun `the server computer name wins when the alias was only an auto-filled fallback`() {
+        val ipAlias = profile(name = "192.168.1.20", hostName = "Zoë's Mac mini")
+        assertEquals("Zoë's Mac mini", ipAlias.deviceName)
+        assertEquals("Zoë's Mac mini", ipAlias.displayName)
+
+        val defaultAlias = profile(name = "Pinnace host", hostName = "Zoë's Mac mini")
+        assertEquals("Zoë's Mac mini", defaultAlias.deviceName)
+
+        val blankAlias = profile(name = "", hostName = "Zoë's Mac mini")
+        assertEquals("Zoë's Mac mini", blankAlias.deviceName)
+
+        val wgIpAlias = HostProfile(
+            id = "wg",
+            name = "10.8.0.5",
+            hostName = "Zoë's Mac mini",
+            wireGuard = WireGuardBinding("wg-1", "10.8.0.5"),
+        )
+        assertEquals("Zoë's Mac mini", wgIpAlias.deviceName)
+
+        val tailnetIpAlias = HostProfile(
+            id = "ts",
+            name = "100.116.137.0",
+            hostName = "Zoë's Mac mini",
+            tailnetIp = "100.116.137.0",
+        )
+        assertEquals("Zoë's Mac mini", tailnetIpAlias.deviceName)
     }
 
     @Test
@@ -34,6 +64,20 @@ class HostProfileNameTest {
     fun `an address is the fallback when no name is saved`() {
         val host = profile(name = "")
         assertEquals("192.168.1.20", host.deviceName)
+
+        val wgOnly = HostProfile(
+            id = "wg",
+            name = "",
+            wireGuard = WireGuardBinding("wg-1", "10.8.0.5"),
+        )
+        assertEquals("10.8.0.5", wgOnly.deviceName)
+
+        val tailnet = HostProfile(
+            id = "ts",
+            name = "",
+            tailnetIp = "100.116.137.0",
+        )
+        assertEquals("100.116.137.0", tailnet.deviceName)
     }
 
     @Test

@@ -215,7 +215,11 @@ fun EditHostScreen(
         }
         val profile = hosts.get(profileId) ?: return@LaunchedEffect
         existing = profile
-        name = profile.name
+        name = if (profile.hostName?.isNotBlank() == true && profile.hasAutoFallbackName) {
+            ""
+        } else {
+            profile.name
+        }
         desktopSize = profile.desktopSize
         fitsContent = profile.fitsContent
         observeOnly = profile.observeOnly
@@ -375,18 +379,13 @@ fun EditHostScreen(
                 wireGuardExpanded = true
                 return@launch
             }
-            val fallback = name.trim().ifBlank {
-                parsed.firstOrNull()?.host
-                    ?: binding?.targetHost
-                    ?: existing?.tailnetIp
-                    ?: "Pinnace host"
-            }
+            val trimmedName = name.trim()
             val current = existing
             if (current == null) {
                 hosts.upsert(
                     HostProfile(
                         id = UUID.randomUUID().toString(),
-                        name = fallback,
+                        name = trimmedName,
                         addresses = parsed,
                         connectionMode = ConnectionMode.Direct,
                         wireGuard = binding,
@@ -403,7 +402,7 @@ fun EditHostScreen(
                 )
             } else {
                 val updated = current.copy(
-                    name = fallback,
+                    name = trimmedName,
                     addresses = parsed,
                     connectionMode = ConnectionMode.Direct,
                     wireGuard = binding,
