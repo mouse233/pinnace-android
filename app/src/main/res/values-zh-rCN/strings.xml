@@ -321,6 +321,9 @@
     <string name="wireguard_experimental">实验性</string>
     <string name="settings_network">远程连接</string>
     <string name="settings_wireguard">WireGuard 隧道</string>
+    <plurals name="wireguard_tunnels_count">
+        <item quantity="other">%1$d 个隧道</item>
+    </plurals>
     <string name="wireguard_title">WireGuard 隧道</string>
     <string name="wireguard_empty">还没有 WireGuard 隧道</string>
     <string name="wireguard_empty_body">导入 .conf 文件、导入二维码图片，或手动创建隧道。</string>

@@ -323,6 +323,10 @@
     <string name="wireguard_experimental">Experimental</string>
     <string name="settings_network">Remote connections</string>
     <string name="settings_wireguard">WireGuard tunnels</string>
+    <plurals name="wireguard_tunnels_count">
+        <item quantity="one">%1$d tunnel</item>
+        <item quantity="other">%1$d tunnels</item>
+    </plurals>
     <string name="wireguard_title">WireGuard tunnels</string>
     <string name="wireguard_empty">No WireGuard tunnels yet</string>
     <string name="wireguard_empty_body">Import a .conf file, import a QR image, or create a tunnel by hand.</string>
