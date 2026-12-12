@@ -99,7 +99,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -113,7 +112,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -253,8 +251,7 @@ fun RemoteScreen(
     val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
     // the same frame as the sheet instead of chasing it with a second animation. The value is kept
-    // as a state object and read only from layout and draw, so a drag resizes the picture without
-    // recomposing this screen (and the launcher tree inside it) on every frame.
+    // as a state object and read by the graphics layer and scrim without recomposing the screen.
     val launcherFraction = remember(session) {
         mutableFloatStateOf(
             if (mode == RemoteMode.LAUNCHER && (!launcherSupported || initialLauncherPrepared)) {
@@ -329,8 +326,8 @@ fun RemoteScreen(
     // Bumped after a path refresh and on the 1 s stats tick so non-state connection getters stay current.
     var statsRefresh by remember { mutableIntStateOf(0) }
     var soundOn by remember { mutableStateOf(audioSupported) }
-    // Where the fitted picture sits for the PiP transition (window).
-    var videoWindowBounds by remember { mutableStateOf(Rect.Zero) }
+    // The fitted picture before the launcher applies its scale, in window coordinates.
+    var fittedPictureBounds by remember { mutableStateOf(Rect.Zero) }
     // The remote viewport before the PiP window shrank it; the Mac's display keeps its size while
     // the phone is a small PiP window, and returns to this size afterwards.
     var remoteViewport by remember { mutableStateOf<IntSize?>(null) }
@@ -630,14 +627,16 @@ fun RemoteScreen(
 
     val streaming = state as? RemoteSessionState.Streaming
 
+    val showLauncherDrawer = !inPip && (!keyboardOpen || mode == RemoteMode.LAUNCHER)
+    val readBackdrop = { launcherBackdrop(if (showLauncherDrawer) launcherFraction.floatValue else 0f) }
+
     // A streaming display can become a PiP window when the person swipes home. The launcher is
     // drawn by this client and has no video to keep, a locked Mac needs the unlock overlay, and no
     // session means nothing to watch.
     val pipWanted = streaming != null && mode == RemoteMode.REMOTE && launching == null && lockedUser == null
     // The picture's bounds feed the PiP source rect. They are observed from this coroutine instead
-    // of read in composition: the launcher's drag resizes the picture every frame, and a
-    // composition read here would recompose the whole screen with it.
-    LaunchedEffect(pip, pipWanted, inPip) {
+    // of read in composition, so the hint tracks the picture's scale without invalidating composition.
+    LaunchedEffect(pip, pipWanted, inPip, showLauncherDrawer) {
         when {
             !pipWanted -> {
                 pip?.setPictureInPicture(false, null)
@@ -647,7 +646,7 @@ fun RemoteScreen(
             // system's transition.
             inPip -> return@LaunchedEffect
         }
-        snapshotFlow { videoWindowBounds }.collect { bounds ->
+        snapshotFlow { readBackdrop().pictureBounds(fittedPictureBounds) }.collect { bounds ->
             pip?.setPictureInPicture(
                 enabled = true,
                 sourceRect = bounds.takeIf { it.width >= 1f && it.height >= 1f },
@@ -890,22 +889,11 @@ fun RemoteScreen(
                     val fittedHeight by animateDpAsState(
                         with(density) { fit.height.toDp() }, resizeMotion, label = "Remote window height",
                     )
-                    // The picture keeps the host's viewport (the BoxWithConstraints above) but
-                    // its own bounds shrink behind the launcher. Resizing the surface rather
-                    // than transforming it keeps the decoded picture sharp; the report above is
-                    // unaffected, so the host's display never changes with the launcher. The
-                    // fraction is read in the layout phase, so the drag only re-measures this
-                    // node instead of recomposing the screen.
-                    Box(
-                        modifier = Modifier
-                            .launcherBackdropSize(
-                                width = fittedWidth,
-                                height = fittedHeight,
-                                progress = { launcherFraction.floatValue },
-                            )
-                            .onGloballyPositioned {
-                                videoWindowBounds = it.boundsInWindow()
-                            },
+                    LauncherPicture(
+                        width = fittedWidth,
+                        height = fittedHeight,
+                        backdrop = readBackdrop,
+                        onBounds = { fittedPictureBounds = it },
                     ) {
                         AndroidView(
                             factory = { ctx ->
@@ -1239,9 +1227,7 @@ fun RemoteScreen(
                                 .drawBehind {
                                     drawRect(
                                         Color.Black.copy(
-                                            alpha = launcherBackdrop(
-                                                launcherFraction.floatValue,
-                                            ).dim,
+                                            alpha = readBackdrop().dim,
                                         ),
                                     )
                                 },
@@ -1288,7 +1274,7 @@ fun RemoteScreen(
 
             // One surface for both: at rest it is the bar above, and it grows into the host's
             // launcher without a second sheet appearing behind it.
-            if (!inPip && (!keyboardOpen || mode == RemoteMode.LAUNCHER)) {
+            if (showLauncherDrawer) {
                 val oled = remoteSkin == RemoteSkin.Oled
                 PinnaceRemoteTheme(oled = oled) {
                     CompositionLocalProvider(
@@ -1568,25 +1554,6 @@ fun RemoteScreen(
                     .padding(bottom = barSurfaceHeight + 8.dp),
             )
         }
-    }
-}
-
-/**
- * Measures the picture at [width] x [height] scaled by the launcher's backdrop at [progress], read
- * in the layout phase. A drag then only re-measures this node instead of recomposing the screen
- * around it, and the surface is resized (not transformed) so the decoded frame stays sharp.
- */
-private fun Modifier.launcherBackdropSize(
-    width: Dp,
-    height: Dp,
-    progress: () -> Float,
-): Modifier = layout { measurable, _ ->
-    val scale = launcherBackdrop(progress()).scale
-    val scaledWidth = (width.toPx() * scale).roundToInt().coerceAtLeast(1)
-    val scaledHeight = (height.toPx() * scale).roundToInt().coerceAtLeast(1)
-    val placeable = measurable.measure(Constraints.fixed(scaledWidth, scaledHeight))
-    layout(scaledWidth, scaledHeight) {
-        placeable.place(0, 0)
     }
 }
 

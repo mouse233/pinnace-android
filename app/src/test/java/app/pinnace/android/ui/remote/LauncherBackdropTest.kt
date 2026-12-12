@@ -1,5 +1,6 @@
 package app.pinnace.android.ui.remote
 
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,18 @@ class LauncherBackdropTest {
     fun `progress outside the sheet is clamped`() {
         assertEquals(NoLauncherBackdrop, launcherBackdrop(-1f))
         assertEquals(launcherBackdrop(1f), launcherBackdrop(2f))
+    }
+
+    @Test
+    fun `the PiP source follows the size of the picture around the same center`() {
+        val fitted = Rect(10f, 20f, 2010f, 1020f)
+        assertEquals(fitted, launcherBackdrop(0f).pictureBounds(fitted))
+
+        val source = launcherBackdrop(1f).pictureBounds(fitted)
+        assertEquals(90f, source.left, 0.001f)
+        assertEquals(60f, source.top, 0.001f)
+        assertEquals(1930f, source.right, 0.001f)
+        assertEquals(980f, source.bottom, 0.001f)
     }
 
     @Test
