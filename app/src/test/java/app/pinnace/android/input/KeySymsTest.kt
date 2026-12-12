@@ -23,6 +23,7 @@ class KeySymsTest {
     @Test
     fun nonPrintableKeysUseX11Keysyms() {
         assertEquals(0xFF0Du, KeySyms.keysymFor(KeyEvent.KEYCODE_ENTER, '\n'.code))
+        assertEquals(0x0020u, KeySyms.keysymFor(KeyEvent.KEYCODE_SPACE, 0))
         assertEquals(0xFF08u, KeySyms.keysymFor(KeyEvent.KEYCODE_DEL, 0))
         assertEquals(0xFF51u, KeySyms.keysymFor(KeyEvent.KEYCODE_DPAD_LEFT, 0))
         assertEquals(0xFFE1u, KeySyms.keysymFor(KeyEvent.KEYCODE_SHIFT_LEFT, 0))

@@ -46,7 +46,7 @@ internal class TwoFingerIntentTracker(
     }
 
     private companion object {
-        /** An 8% change in the fingers' spread is a deliberate pinch, not jitter. */
-        const val DefaultPinchThreshold = 0.08f
+        /** A 4.5% change in the fingers' spread is a deliberate pinch, not jitter. */
+        const val DefaultPinchThreshold = 0.045f
     }
 }

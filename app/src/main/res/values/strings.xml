@@ -153,6 +153,7 @@
     <string name="reconnecting">Connection lost. Reconnecting… (%1$d of %2$d)</string>
     <string name="remote_disconnect">Disconnect</string>
     <string name="remote_keyboard">Keyboard</string>
+    <string name="remote_auto_keyboard">Auto keyboard</string>
     <string name="take_control">Take control</string>
     <string name="operating">Operating</string>
     <string name="watching">Watching</string>
@@ -169,9 +170,6 @@
     <string name="host_noun_windows">PC</string>
     <string name="host_noun_linux">computer</string>
     <string name="not_available">N/A</string>
-    <string name="ime_hint">Type text for the Mac</string>
-    <string name="send">Send</string>
-    <string name="close_keyboard">Close keyboard</string>
     <string name="audio_unavailable">Sound is off: %1$s</string>
     <string name="remote_bitrate">Stream quality</string>
     <string name="bitrate_body">Lower the cap on weak Wi-Fi or to save battery. The Mac reconfigures its encoder for the new limit.</string>

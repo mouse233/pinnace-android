@@ -15,7 +15,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
@@ -60,6 +62,7 @@ import app.pinnace.core.ffi.MacUser
 @Composable
 fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
     val settings by container.settings.settings.collectAsState(AppSettings())
+    val scope = rememberCoroutineScope()
     // Edge-to-edge reapplies its system bar defaults on configuration changes. Observe the
     // system configuration even when the app theme is fixed so our status bar policy runs again.
     val systemDark = isSystemInDarkTheme()
@@ -280,6 +283,10 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     editingHost = editingRemoteHost,
                                     onEditingHostChange = { editingRemoteHost = it },
                                     remoteSkin = settings.remoteSkin,
+                                    autoKeyboard = settings.autoKeyboard,
+                                    onAutoKeyboardChange = { enabled ->
+                                        scope.launch { container.settings.setAutoKeyboard(enabled) }
+                                    },
                                     pip = pip,
                                     reconnect = reconnect,
                                     tailnet = container.tailnet,

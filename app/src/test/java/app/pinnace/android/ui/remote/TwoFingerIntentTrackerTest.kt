@@ -44,4 +44,12 @@ class TwoFingerIntentTrackerTest {
             assertEquals(TwoFingerIntent.Pending, tracker.observe(1.001f, 2f, slop))
         }
     }
+
+    @Test
+    fun `asymmetric pinch resolves as pinch before expanded pan slop`() {
+        val tracker = TwoFingerIntentTracker()
+        val expandedPanSlop = slop * 2.5f
+        assertEquals(TwoFingerIntent.Pending, tracker.observe(1.02f, 15f, expandedPanSlop))
+        assertEquals(TwoFingerIntent.Pinch, tracker.observe(1.03f, 15f, expandedPanSlop))
+    }
 }

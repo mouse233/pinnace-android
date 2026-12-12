@@ -3,6 +3,7 @@ package app.pinnace.android.ui.remote
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -55,8 +56,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,11 +70,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -97,8 +96,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -109,7 +106,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -117,7 +113,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -128,7 +123,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -203,6 +197,9 @@ private const val VIEWPORT_SETTLE_MS = 120L
 /** How long the launcher's first frame may wait for the session to send its contents. */
 private const val LAUNCHER_PREPARE_TIMEOUT_MS = 10_000L
 
+/** Factor applied to single-finger touch slop before two-finger travel commits to a pan over a pinch. */
+private const val TWO_FINGER_PAN_SLOP_FACTOR = 2.5f
+
 /**
  * The loading indicator's stages, one step for each thing the session finished. The wavy
  * indicator travels to [progress] when the stage advances.
@@ -215,8 +212,6 @@ private enum class LauncherLoadingStage(val progress: Float) {
     Previews(0.78f),
     Decoding(0.93f),
 }
-private const val IME_ROW_HEIGHT_DP = 72
-private const val IME_ROW_MAX_WIDTH_DP = 420
 
 private val BITRATE_OPTIONS = listOf(
     3_000_000L,
@@ -259,6 +254,9 @@ fun RemoteScreen(
     onEditingHostChange: (Boolean) -> Unit,
     /** How the remote bar and the launcher are painted. */
     remoteSkin: RemoteSkin = RemoteSkin.MatchAppearance,
+    /** Open the soft keyboard automatically when the Mac focuses a text input. */
+    autoKeyboard: Boolean = false,
+    onAutoKeyboardChange: (Boolean) -> Unit = {},
     pip: PipController? = null,
     /** Rebuilds the connection after a transport failure; nil disables reconnection. */
     reconnect: (suspend () -> ConnectedHost)? = null,
@@ -313,6 +311,7 @@ fun RemoteScreen(
     val isController by session.isController.collectAsState()
     val controller by session.controller.collectAsState()
     val textInput by session.textInput.collectAsState()
+    val textInputFocus by session.textInputFocus.collectAsState()
     val audioUnavailable by session.audioUnavailable.collectAsState()
     val reconnecting by session.reconnecting.collectAsState()
     // The connection can be replaced under the session after a reconnect; live path details
@@ -421,8 +420,7 @@ fun RemoteScreen(
     // Bumped after a path refresh and on the 1 s stats tick so non-state connection getters stay current.
     var statsRefresh by remember { mutableIntStateOf(0) }
     var soundOn by remember { mutableStateOf(audioSupported) }
-    // Where the fitted picture sits, for the text row (root) and the PiP transition (window).
-    var videoBounds by remember { mutableStateOf(Rect.Zero) }
+    // Where the fitted picture sits for the PiP transition (window).
     var videoWindowBounds by remember { mutableStateOf(Rect.Zero) }
     // The remote viewport before the PiP window shrank it; the Mac's display keeps its size while
     // the phone is a small PiP window, and returns to this size afterwards.
@@ -430,7 +428,6 @@ fun RemoteScreen(
     // The bar's measured height at rest. The launcher sheet is drawn over the picture, outside
     // this column's safe area; it needs the same height so its closed state is exactly the bar.
     var barSurfaceHeight by remember { mutableStateOf(BAR_REST_HEIGHT) }
-    var draft by remember { mutableStateOf("") }
     var framesPerSecond by remember { mutableLongStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     // Which More button owns the open menu; the other one's DropdownMenu stays collapsed.
@@ -447,8 +444,7 @@ fun RemoteScreen(
     var hasSavedPassword by remember { mutableStateOf(false) }
     var biometricAvailable by remember { mutableStateOf(false) }
     val biometric = remember(context) { BiometricGate(context) }
-    val textField = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
+    var imeView by remember { mutableStateOf<RemoteImeView?>(null) }
 
     fun leave() {
         // Close the connection as part of the person's decision, not with this screen's disposal.
@@ -459,16 +455,10 @@ fun RemoteScreen(
         onLeave()
     }
 
-    fun closeKeyboard() {
+    fun closeKeyboard(leaveHostInput: Boolean = true) {
         keyboardOpen = false
-        draft = ""
-        session.leaveTextInput()
-    }
-
-    fun sendDraft() {
-        if (draft.isEmpty()) return
-        session.text(draft)
-        draft = ""
+        imeView?.hideKeyboard()
+        if (leaveHostInput) session.leaveTextInput()
     }
 
     fun submitUnlock(password: String, target: UnlockTarget = UnlockTarget.SCREEN) {
@@ -514,7 +504,7 @@ fun RemoteScreen(
     // In the PiP window Back belongs to the system, which closes the window and finishes.
     BackHandler(enabled = !inPip) {
         when {
-            keyboardOpen -> closeKeyboard()
+            keyboardOpen -> closeKeyboard(leaveHostInput = false)
             touchBarOpen -> touchBarOpen = false
             menuOpen -> menuOpen = false
             bitrateOpen -> bitrateOpen = false
@@ -652,12 +642,43 @@ fun RemoteScreen(
         }
     }
 
-    LaunchedEffect(keyboardOpen) {
+    LaunchedEffect(keyboardOpen, imeView) {
+        val target = imeView ?: return@LaunchedEffect
         if (keyboardOpen) {
-            textField.requestFocus()
-            keyboard?.show()
+            target.showKeyboard()
         } else {
-            keyboard?.hide()
+            target.hideKeyboard()
+        }
+    }
+
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    var imeWasVisible by remember(keyboardOpen) { mutableStateOf(false) }
+    LaunchedEffect(keyboardOpen, imeBottom) {
+        if (!keyboardOpen) {
+            imeWasVisible = false
+            return@LaunchedEffect
+        }
+        if (imeBottom > 0) {
+            imeWasVisible = true
+        } else if (imeWasVisible) {
+            keyboardOpen = false
+        }
+    }
+
+    val latestAutoKeyboard = rememberUpdatedState(autoKeyboard)
+    val latestCanAutoOpenKeyboard = rememberUpdatedState(
+        isController && mode == RemoteMode.REMOTE && !inPip && lockedUser == null && !launchInProgress,
+    )
+    LaunchedEffect(textInputFocus) {
+        val event = textInputFocus ?: return@LaunchedEffect
+        if (!latestAutoKeyboard.value) return@LaunchedEffect
+        if (event.state != null) {
+            if (latestCanAutoOpenKeyboard.value) {
+                keyboardOpen = true
+                imeView?.showKeyboard()
+            }
+        } else if (keyboardOpen) {
+            keyboardOpen = false
         }
     }
 
@@ -798,6 +819,7 @@ fun RemoteScreen(
                     active = activeWindow,
                     launcherSupported = launcherSupported,
                     textInputSupported = textInputSupported,
+                    autoKeyboard = autoKeyboard,
                     isController = isController,
                     soundSupported = audioSupported,
                     soundOn = soundOn,
@@ -805,7 +827,12 @@ fun RemoteScreen(
                     fitsContent = fitsContent,
                     onLauncher = { moreOpen = false; session.showLauncher() },
                     onCloseWindow = { moreOpen = false; session.closeActiveWindow() },
-                    onKeyboard = { moreOpen = false; keyboardOpen = true },
+                    onKeyboard = {
+                        moreOpen = false
+                        keyboardOpen = true
+                        imeView?.showKeyboard()
+                    },
+                    onAutoKeyboardChange = onAutoKeyboardChange,
                     onSound = {
                         soundOn = !soundOn
                         session.setAudio(soundOn)
@@ -952,7 +979,6 @@ fun RemoteScreen(
                                 height = fittedHeight * backdrop.scale,
                             )
                             .onGloballyPositioned {
-                                videoBounds = it.boundsInRoot()
                                 videoWindowBounds = it.boundsInWindow()
                             },
                     ) {
@@ -996,10 +1022,13 @@ fun RemoteScreen(
 
                                     // A one-finger drag scrolls, as on a touchscreen Mac: it travels
                                     // as a phased trackpad scroll, so AppKit adds the rubber-band
-                                    // bounce at the ends. A tap clicks where it landed, a
-                                    // two-finger tap right-clicks, and two fingers pan or pinch.
-                                    // A flick hands its velocity to the host, which glides it on.
+                                    // bounce at the ends. A tap clicks where it landed, a long
+                                    // press or two-finger tap right-clicks, and two fingers pan or
+                                    // pinch. A flick hands its velocity to the host, which glides it
+                                    // on.
                                     val slop = viewConfiguration.touchSlop
+                                    val twoFingerPanSlop = slop * TWO_FINGER_PAN_SLOP_FACTOR
+                                    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
                                     val velocity = VelocityTracker()
                                     velocity.addPosition(first.uptimeMillis, first.position)
                                     // A new touch catches a glide the previous flick left running.
@@ -1014,6 +1043,7 @@ fun RemoteScreen(
                                     var multi = false
                                     var multiMoved = false
                                     var singleScrolled = false
+                                    var longPressed = false
                                     var scrollBegun = false
                                     var magnifyBegun = false
                                     var twoFingerPanBegun = false
@@ -1024,7 +1054,33 @@ fun RemoteScreen(
                                     val twoFinger = TwoFingerIntentTracker()
 
                                     while (true) {
-                                        val event = awaitPointerEvent()
+                                        val event = if (!multi && !singleScrolled && !longPressed) {
+                                            val elapsed = (SystemClock.uptimeMillis() - first.uptimeMillis)
+                                                .coerceAtLeast(0L)
+                                            val remaining = longPressTimeoutMs - elapsed
+                                            if (remaining <= 0L) {
+                                                null
+                                            } else {
+                                                withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                                            }
+                                        } else {
+                                            awaitPointerEvent()
+                                        }
+                                        if (event == null) {
+                                            longPressed = true
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            session.pointer(
+                                                fx(first.position),
+                                                fy(first.position),
+                                                BUTTON_RIGHT,
+                                            )
+                                            session.pointer(
+                                                fx(first.position),
+                                                fy(first.position),
+                                                0,
+                                            )
+                                            continue
+                                        }
                                         val pressed = event.changes.filter { it.pressed }
                                         if (pressed.isEmpty()) break
                                         if (pressed.size >= 2) {
@@ -1049,7 +1105,7 @@ fun RemoteScreen(
                                                 twoFinger.observe(
                                                     zoom = zoom,
                                                     centroidTravel = pan.getDistance(),
-                                                    slop = slop,
+                                                    slop = twoFingerPanSlop,
                                                 )
                                                 when (twoFinger.intent) {
                                                     TwoFingerIntent.Pending -> Unit
@@ -1108,7 +1164,7 @@ fun RemoteScreen(
                                                                 twoFinger.pendingZoom.toDouble(),
                                                                 MagnifyPhase.CHANGED,
                                                             )
-                                                        } else {
+                                                        } else if (zoom.isFinite() && zoom != 1f) {
                                                             session.magnify(
                                                                 fx(centroid),
                                                                 fy(centroid),
@@ -1125,6 +1181,12 @@ fun RemoteScreen(
                                             pressed.forEach { it.consume() }
                                         } else if (!multi) {
                                             val change = pressed.first()
+                                            if (longPressed) {
+                                                previousPosition = change.position
+                                                last = change.position
+                                                change.consume()
+                                                continue
+                                            }
                                             velocity.addPosition(change.uptimeMillis, change.position)
                                             if (!singleScrolled) {
                                                 travel += change.position - previousPosition
@@ -1201,7 +1263,7 @@ fun RemoteScreen(
                                             session.pointer(fx(last), fy(last), 0)
                                         }
                                         // A tap presses and releases where it landed.
-                                        !multi && !singleScrolled -> {
+                                        !multi && !singleScrolled && !longPressed -> {
                                             session.pointer(
                                                 fx(first.position),
                                                 fy(first.position),
@@ -1366,42 +1428,25 @@ fun RemoteScreen(
             }
 
             if (keyboardOpen && !inPip) {
-                val margin = with(density) { 8.dp.toPx() }
-                // The row follows the host's focused field and the keyboard, instead of sitting at
-                // the bottom of the window where it may cover the field it is typing into.
-                val placement = imeRowPlacement(
-                    frame = textInput?.frame,
-                    caret = textInput?.caret,
-                    videoLeft = videoBounds.left,
-                    videoTop = videoBounds.top,
-                    videoWidth = videoBounds.width,
-                    videoHeight = videoBounds.height,
-                    rootWidth = container.width.toFloat(),
-                    rootHeight = container.height.toFloat(),
-                    imeBottom = WindowInsets.ime.getBottom(density).toFloat(),
-                    rowWidth = with(density) { IME_ROW_MAX_WIDTH_DP.dp.toPx() },
-                    rowHeight = with(density) { IME_ROW_HEIGHT_DP.dp.toPx() },
-                    margin = margin,
-                    safeTop = WindowInsets.safeDrawing.getTop(density).toFloat(),
+                AndroidView(
+                    factory = { ctx ->
+                        RemoteImeView(
+                            context = ctx,
+                            onCommitText = session::text,
+                            onKeyEvent = session::key,
+                        ).also { imeView = it }
+                    },
+                    update = { target ->
+                        target.onCommitText = session::text
+                        target.onKeyEvent = session::key
+                        if (imeView !== target) imeView = target
+                    },
+                    onRelease = { target ->
+                        target.hideKeyboard()
+                        if (imeView === target) imeView = null
+                    },
+                    modifier = Modifier.size(1.dp).alpha(0f),
                 )
-                if (placement != null) {
-                    ImeRow(
-                        draft = draft,
-                        onDraftChange = { draft = it },
-                        onSend = ::sendDraft,
-                        onClose = ::closeKeyboard,
-                        textField = textField,
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    placement.x.roundToInt(),
-                                    placement.y.roundToInt(),
-                                )
-                            }
-                            .width(with(density) { placement.width.toDp() })
-                            .height(with(density) { IME_ROW_HEIGHT_DP.dp }),
-                    )
-                }
             }
         } else if (state is RemoteSessionState.Starting) {
             SessionLoadingOverlay(
@@ -1913,66 +1958,13 @@ private fun RemoteBottomBarContent(
 }
 
 @Composable
-private fun ImeRow(
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onClose: () -> Unit,
-    textField: FocusRequester,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                placeholder = { Text(stringResource(R.string.ime_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(textField),
-            )
-            IconButton(onClick = onSend, enabled = draft.isNotEmpty()) {
-                Icon(
-                    painter = painterResource(R.drawable.symbol_send),
-                    contentDescription = stringResource(R.string.send),
-                )
-            }
-            IconButton(onClick = onClose) {
-                Icon(
-                    painter = painterResource(R.drawable.symbol_close),
-                    contentDescription = stringResource(R.string.close_keyboard),
-                )
-            }
-        }
-    }
-}
-
-/**
- * The one menu both More buttons open: a grid of tiles with every action visible at once, a
- * layout selector and a stream-quality row, and the session's exit actions along the bottom.
- *
- * The Material 3 [DropdownMenu] owns the transition: it fades and scales out of the button it is
- * anchored to and plays the reverse when dismissed, so the menu follows the same expressive motion
- * as every other menu on Android. The grid is only the menu's content.
- */
-@Composable
 private fun MoreMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     active: ActiveWindow?,
     launcherSupported: Boolean,
     textInputSupported: Boolean,
+    autoKeyboard: Boolean,
     isController: Boolean,
     soundSupported: Boolean,
     soundOn: Boolean,
@@ -1981,6 +1973,7 @@ private fun MoreMenu(
     onLauncher: () -> Unit,
     onCloseWindow: () -> Unit,
     onKeyboard: () -> Unit,
+    onAutoKeyboardChange: (Boolean) -> Unit,
     onSound: () -> Unit,
     onBitrate: () -> Unit,
     onFit: (Boolean) -> Unit,
@@ -2055,6 +2048,33 @@ private fun MoreMenu(
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 FitPicker(fitsContent = fitsContent, onSelect = onFit)
+                if (textInputSupported) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onAutoKeyboardChange(!autoKeyboard) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.symbol_keyboard),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.remote_auto_keyboard),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = autoKeyboard,
+                            onCheckedChange = onAutoKeyboardChange,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier

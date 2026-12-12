@@ -82,6 +82,15 @@ data class ReconnectStatus(
 )
 
 /**
+ * Distinct focus transition from the host (`TextInputFocus`), tagged with [sequence] so tapping an
+ * already-focused field again still triggers auto-keyboard even when [state] is unchanged.
+ */
+data class TextInputFocusEvent(
+    val sequence: Long,
+    val state: TextInputState?,
+)
+
+/**
  * Runs [beginSession] on an admitted connection and turns the host's video into a Surface. A
  * [SessionRole.CONTROL] session asks to operate the Mac; a [SessionRole.OBSERVE] one watches until
  * it sends `takeControl`.
@@ -188,6 +197,10 @@ class RemoteSession(
 
     private val textInputFlow = MutableStateFlow<TextInputState?>(null)
     val textInput: StateFlow<TextInputState?> = textInputFlow.asStateFlow()
+
+    private var textInputFocusSeq = 0L
+    private val textInputFocusFlow = MutableStateFlow<TextInputFocusEvent?>(null)
+    val textInputFocus: StateFlow<TextInputFocusEvent?> = textInputFocusFlow.asStateFlow()
 
     private var input = InputSender(connected.connection, scope).apply { enabled = false }
 
@@ -987,6 +1000,7 @@ class RemoteSession(
         isControllerFlow.value = false
         showsWindowFlow.value = null
         textInputFlow.value = null
+        textInputFocusFlow.value = null
         input.close()
         input = InputSender(next.connection, scope).apply { enabled = false }
         reportJob?.cancel()
@@ -1247,7 +1261,10 @@ class RemoteSession(
                 }
             }
 
-            is ControlResponse.TextInputFocus -> textInputFlow.value = response.state
+            is ControlResponse.TextInputFocus -> {
+                textInputFlow.value = response.state
+                textInputFocusFlow.value = TextInputFocusEvent(++textInputFocusSeq, response.state)
+            }
             is ControlResponse.TextInputMoved -> textInputFlow.value = response.state
             is ControlResponse.ScreenLocked -> {
                 lockedUserFlow.value = response.user
