@@ -395,6 +395,7 @@
     <string name="settings_not_connected">未连接</string>
     <string name="settings_not_configured">未配置</string>
     <string name="edit_addresses_title">地址</string>
+    <string name="edit_addresses_none">未配置</string>
     <string name="edit_addresses_optional_hint">通过 Tailscale 或 Cloudflare 可达时可不填。</string>
     <string name="edit_tailscale_reachable">可通过 Tailscale 连接</string>
     <string name="edit_cloudflare_reachable">可通过 Cloudflare 连接</string>

@@ -397,6 +397,7 @@
     <string name="settings_not_connected">Not connected</string>
     <string name="settings_not_configured">Not configured</string>
     <string name="edit_addresses_title">Addresses</string>
+    <string name="edit_addresses_none">Not configured</string>
     <string name="edit_addresses_optional_hint">Optional when reachable via Tailscale or Cloudflare.</string>
     <string name="edit_tailscale_reachable">Reachable via Tailscale</string>
     <string name="edit_cloudflare_reachable">Reachable via Cloudflare</string>
