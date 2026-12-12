@@ -162,7 +162,9 @@ class ThemeFontTest {
     }
 
     private fun expectedDeviceTypeface(familyName: String?, weight: Int): Typeface {
-        val base = if (familyName != null) Typeface.create(familyName, Typeface.NORMAL) else Typeface.DEFAULT
+        val availableName = familyName?.takeIf(::isAvailable)
+        if (availableName == null && weight == 400) return Typeface.DEFAULT
+        val base = if (availableName != null) Typeface.create(availableName, Typeface.NORMAL) else Typeface.DEFAULT
         return Typeface.create(base, weight, false)
     }
 }
