@@ -152,17 +152,29 @@ class CloudflareManager(
         }
     }
 
+    /** Whether [targetKey] currently has a row in this account's D1 `host` table. */
+    suspend fun hasHost(targetKey: String): Boolean {
+        ensureRestored()
+        if (!state.value.signedIn) return false
+        return try {
+            val mailbox = mailbox()
+            runWithApi { api -> mailbox.iceServers(targetKey, api) != null }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Starts a punching attempt and, when the Mac published TURN servers, a relaying attempt.
-     * Any addresses the Mac listed are added concurrently so a local Mac answers without waiting
-     * for ICE, while stale `.local` DNS lookups never stall ICE gathering.
+     * Returns null when the Mac is not listed in the D1 `host` table.
      */
     suspend fun begin(
         group: PathGroup,
         profile: HostProfile,
         targetKey: String,
         ownKey: String? = null,
-    ): CloudflareAttempt {
+        includeProfileAddresses: Boolean = true,
+    ): CloudflareAttempt? {
         val mailbox = mailbox()
         val own = ownKey ?: ownKey()
         val advertised = try {
@@ -172,7 +184,7 @@ class CloudflareManager(
                 mailboxMutex.withLock { cachedMailbox = null }
             }
             throw error
-        }
+        } ?: return null
         val turn = filterTurnServers(advertised)
 
         val plans = buildList {
@@ -186,7 +198,7 @@ class CloudflareManager(
         val attemptHandle = CloudflareAttempt(jobs, agents, result)
         val remaining = AtomicInteger(plans.size)
 
-        if (profile.addresses.isNotEmpty()) {
+        if (includeProfileAddresses && profile.addresses.isNotEmpty()) {
             jobs += scope.launch {
                 val (literals, names) = profile.addresses.partition {
                     Addresses.canonicalIp(it.host) != null

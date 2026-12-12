@@ -88,11 +88,15 @@ data class HostProfile(
 ) {
     val isPaired: Boolean get() = hostKey != null
 
+    /** Whether this profile is isolated inside an explicit WireGuard tunnel. */
+    val usesWireGuardOnly: Boolean get() = connectionMode == ConnectionMode.WireGuard
+
     /** A short route name for the device list when the profile has no direct address. */
     val remoteRouteLabel: String?
-        get() = when (connectionMode) {
-            ConnectionMode.Tailscale -> tailnetIp?.let { "Tailscale · $it" } ?: "Tailscale"
-            ConnectionMode.Cloudflare -> "Cloudflare"
+        get() = when {
+            connectionMode == ConnectionMode.WireGuard -> null
+            tailnetIp != null -> "Tailscale · $tailnetIp"
+            cloudflareTargetKey != null -> "Cloudflare"
             else -> null
         }
 

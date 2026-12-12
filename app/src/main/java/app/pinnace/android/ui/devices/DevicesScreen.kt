@@ -113,8 +113,11 @@ fun DevicesScreen(
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     fun runTest(profile: HostProfile) {
-        if (profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct &&
-            profile.addresses.isEmpty()
+        if (!profile.usesWireGuardOnly &&
+            profile.addresses.isEmpty() &&
+            profile.tailnetIp == null &&
+            profile.cloudflareTargetKey == null &&
+            profile.hostKey == null
         ) {
             scope.launch { snackbar.showSnackbar(resources.getString(R.string.test_no_address)) }
             return
@@ -177,36 +180,39 @@ fun DevicesScreen(
             return@LaunchedEffect
         }
         val canReachLan = LocalNetworkPermission.isGranted(context)
+        val tailnetSignedIn = container.tailnet.state.value.signedIn
         statuses = hosts.associate { profile ->
-            val blocked = !canReachLan &&
-                profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct
-            val remote = profile.connectionMode == app.pinnace.android.data.ConnectionMode.Tailscale ||
-                profile.connectionMode == app.pinnace.android.data.ConnectionMode.Cloudflare
-            profile.id to if (blocked || remote) HostReachability.Unknown else HostReachability.Checking
+            val directOnlyBlocked = !canReachLan &&
+                !profile.usesWireGuardOnly &&
+                !tailnetSignedIn
+            val remoteOnlyWithoutTailscale = !profile.usesWireGuardOnly &&
+                profile.addresses.isEmpty() &&
+                !(tailnetSignedIn && (profile.hostKey != null || profile.tailnetIp != null))
+            profile.id to if (directOnlyBlocked || remoteOnlyWithoutTailscale) {
+                HostReachability.Unknown
+            } else {
+                HostReachability.Checking
+            }
         }
         val results = coroutineScope {
             hosts.map { profile ->
                 async {
-                    // A remote route can spend a mailbox round trip and an ICE attempt before it
-                    // answers, so the device list does not probe it on every foreground visit.
-                    if (profile.connectionMode == app.pinnace.android.data.ConnectionMode.Tailscale ||
-                        profile.connectionMode == app.pinnace.android.data.ConnectionMode.Cloudflare
-                    ) {
+                    val tailscaleEligible = !profile.usesWireGuardOnly &&
+                        tailnetSignedIn &&
+                        (profile.hostKey != null || profile.tailnetIp != null)
+                    // Foreground list never polls Cloudflare D1; only Direct/WireGuard/Tailscale run.
+                    if (!profile.usesWireGuardOnly && profile.addresses.isEmpty() && !tailscaleEligible) {
                         return@async profile.id to HostReachability.Unknown
                     }
-                    // A cold WireGuard handshake may need longer than a LAN one;
+                    // A cold WireGuard or Tailscale handshake may need longer than a LAN one;
                     // the timeout must not mark a reachable host offline.
-                    val budget = if (
-                        profile.connectionMode == app.pinnace.android.data.ConnectionMode.WireGuard
-                    ) {
-                        12_000L
-                    } else {
-                        // HostProbe's authenticated connect includes the TCP
-                        // fallback window; keep the outer guard above it.
-                        8_000L
+                    val budget = when {
+                        profile.usesWireGuardOnly -> 12_000L
+                        tailscaleEligible -> 15_000L
+                        else -> 8_000L
                     }
                     profile.id to withTimeoutOrNull(budget) {
-                        container.probe.probe(profile)
+                        container.probe.probe(profile, allowCloudflare = false)
                     }
                 }
             }.awaitAll()

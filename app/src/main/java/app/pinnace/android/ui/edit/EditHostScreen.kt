@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +38,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -84,6 +86,7 @@ import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.HostReachability
 import app.pinnace.android.connection.LocalNetworkPermission
+import app.pinnace.android.connection.RemoteRouteStatus
 import app.pinnace.android.connection.WireGuardRoutes
 import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.DEFAULT_HOST_PORT
@@ -93,14 +96,19 @@ import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.WireGuardBinding
 import app.pinnace.android.data.WireGuardRepository
+import app.pinnace.android.remote.CloudflareManager
+import app.pinnace.android.remote.TailnetManager
 import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
+import app.pinnace.core.ffi.PathKind
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private class AddressField(host: String = "", port: String = "") {
@@ -122,6 +130,8 @@ fun EditHostScreen(
     draftName: String? = null,
     draftHost: String? = null,
     draftPort: Int? = null,
+    tailnet: TailnetManager? = null,
+    cloudflare: CloudflareManager? = null,
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -155,6 +165,12 @@ fun EditHostScreen(
     var forgetOpen by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    var tailscaleStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
+    var tailscaleChecking by remember { mutableStateOf(false) }
+    var cloudflareStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
+    var cloudflareChecking by remember { mutableStateOf(false) }
+    val tailnetState = tailnet?.state?.collectAsState()
+    val cloudflareState = cloudflare?.state?.collectAsState()
     var permissionRetry by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -189,16 +205,45 @@ fun EditHostScreen(
         maxFps = profile.maxFps
         bitrateIndex = nearestBitrateIndex(profile.maxBitrate)
         hdrEnabled = profile.hdrEnabled
-        connectionMode = profile.connectionMode
+        connectionMode = if (profile.usesWireGuardOnly) ConnectionMode.WireGuard else ConnectionMode.Direct
         selectedTunnelId = profile.wireGuard?.tunnelId
         targetHost = profile.wireGuard?.targetHost.orEmpty()
         targetPort = (profile.wireGuard?.targetPort ?: DEFAULT_HOST_PORT).toString()
         addresses.clear()
         if (profile.addresses.isEmpty()) {
-            addresses.add(AddressField())
+            if (profile.hostKey == null && profile.tailnetIp == null && profile.cloudflareTargetKey == null) {
+                addresses.add(AddressField())
+            }
         } else {
             profile.addresses.forEach { addresses.add(AddressField(it.host, it.port.toString())) }
         }
+    }
+
+    // Automatically check Tailscale & Cloudflare reachability for existing hosts when signed in.
+    LaunchedEffect(existing?.id, tailnetState?.value?.signedIn, connectionMode) {
+        val profile = existing ?: return@LaunchedEffect
+        if (connectionMode != ConnectionMode.Direct || tailnetState?.value?.signedIn != true) {
+            tailscaleStatus = null
+            tailscaleChecking = false
+            return@LaunchedEffect
+        }
+        if (profile.hostKey == null && profile.tailnetIp == null) return@LaunchedEffect
+        tailscaleChecking = true
+        tailscaleStatus = probe.probeTailscale(profile)
+        tailscaleChecking = false
+    }
+
+    LaunchedEffect(existing?.id, cloudflareState?.value?.signedIn, connectionMode) {
+        val profile = existing ?: return@LaunchedEffect
+        if (connectionMode != ConnectionMode.Direct || cloudflareState?.value?.signedIn != true) {
+            cloudflareStatus = null
+            cloudflareChecking = false
+            return@LaunchedEffect
+        }
+        if (profile.hostKey == null && profile.cloudflareTargetKey == null) return@LaunchedEffect
+        cloudflareChecking = true
+        cloudflareStatus = probe.probeCloudflare(profile)
+        cloudflareChecking = false
     }
 
     fun parseAddresses(): List<HostAddress> {
@@ -243,6 +288,10 @@ fun EditHostScreen(
         return WireGuardBinding(tunnelId, target.host, target.port)
     }
 
+    val hasRemoteIdentity = existing?.let {
+        it.hostKey != null || it.tailnetIp != null || it.cloudflareTargetKey != null
+    } == true
+
     fun save() {
         invalidHost = false
         invalidPort = false
@@ -257,7 +306,9 @@ fun EditHostScreen(
         } else {
             existing?.addresses ?: emptyList()
         }
-        if (connectionMode == ConnectionMode.Direct && parsed.isEmpty()) {
+        if (invalidHost || invalidPort) return
+        if (connectionMode == ConnectionMode.Direct && parsed.isEmpty() && !hasRemoteIdentity) {
+            if (addresses.isEmpty()) addresses.add(AddressField())
             noAddress = true
             return
         }
@@ -265,7 +316,10 @@ fun EditHostScreen(
             val binding = if (connectionMode == ConnectionMode.WireGuard) resolveBinding() else null
             if (connectionMode == ConnectionMode.WireGuard && binding == null) return@launch
             val fallback = name.trim().ifBlank {
-                parsed.firstOrNull()?.host ?: binding?.targetHost ?: "Pinnace host"
+                parsed.firstOrNull()?.host
+                    ?: existing?.tailnetIp
+                    ?: binding?.targetHost
+                    ?: "Pinnace host"
             }
             val current = existing
             if (current == null) {
@@ -313,18 +367,17 @@ fun EditHostScreen(
 
     fun test() {
         if (testing) return
-        // A direct test opens a LAN socket; a tunneled test only reaches loopback,
-        // and the tunnel's own UDP socket is ordinary Internet access.
-        if (connectionMode == ConnectionMode.Direct && !LocalNetworkPermission.isGranted(context)) {
-            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-            return
-        }
         invalidHost = false
         invalidPort = false
         noAddress = false
         invalidTarget = false
         noTunnel = false
         targetOutsideTunnel = false
+        val parsedNow = if (connectionMode == ConnectionMode.Direct) parseAddresses() else emptyList()
+        if (connectionMode == ConnectionMode.Direct && parsedNow.isNotEmpty() && !LocalNetworkPermission.isGranted(context) && !hasRemoteIdentity) {
+            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            return
+        }
         scope.launch {
             testing = true
             try {
@@ -333,7 +386,7 @@ fun EditHostScreen(
                 } else {
                     existing?.addresses ?: emptyList()
                 }
-                if (connectionMode == ConnectionMode.Direct && parsed.isEmpty()) {
+                if (connectionMode == ConnectionMode.Direct && parsed.isEmpty() && !hasRemoteIdentity) {
                     testResult = resources.getString(R.string.test_no_address)
                     return@launch
                 }
@@ -348,24 +401,86 @@ fun EditHostScreen(
                     connectionMode = connectionMode,
                     wireGuard = binding,
                 )
-                testResult = when (val result = probe.probe(profile)) {
+                val overall = if (connectionMode == ConnectionMode.Direct) {
+                    coroutineScope {
+                        val directJob = async {
+                            if (parsed.isNotEmpty() && LocalNetworkPermission.isGranted(context)) {
+                                probe.probeDirect(parsed, profile.hostKey)
+                            } else {
+                                null
+                            }
+                        }
+                        val tailJob = async {
+                            if (tailnetState?.value?.signedIn == true &&
+                                (profile.hostKey != null || profile.tailnetIp != null)
+                            ) {
+                                tailscaleChecking = true
+                                try {
+                                    probe.probeTailscale(profile).also { tailscaleStatus = it }
+                                } finally {
+                                    tailscaleChecking = false
+                                }
+                            } else {
+                                null
+                            }
+                        }
+                        val cfJob = async {
+                            if (cloudflareState?.value?.signedIn == true &&
+                                (profile.hostKey != null || profile.cloudflareTargetKey != null)
+                            ) {
+                                cloudflareChecking = true
+                                try {
+                                    probe.probeCloudflare(profile).also { cloudflareStatus = it }
+                                } finally {
+                                    cloudflareChecking = false
+                                }
+                            } else {
+                                null
+                            }
+                        }
+                        val directRes = directJob.await()
+                        val tailRes = tailJob.await()
+                        val cfRes = cfJob.await()
+                        when {
+                            directRes is HostReachability.Online -> directRes
+                            directRes is HostReachability.Reachable -> directRes
+                            tailRes != null -> HostReachability.Online(
+                                millis = tailRes.millis,
+                                kind = tailRes.kind,
+                                label = "Tailscale",
+                            )
+
+                            cfRes != null -> HostReachability.Online(
+                                millis = cfRes.millis,
+                                kind = cfRes.kind,
+                                label = "Cloudflare",
+                            )
+
+                            directRes != null -> directRes
+                            else -> probe.probe(profile, allowCloudflare = true)
+                        }
+                    }
+                } else {
+                    probe.probe(profile)
+                }
+                testResult = when (overall) {
                     is HostReachability.Online -> resources.getString(
                         R.string.test_online,
-                        result.label ?: resources.getString(R.string.status_online),
-                        result.millis,
+                        overall.label ?: resources.getString(R.string.status_online),
+                        overall.millis,
                     )
 
                     is HostReachability.Reachable ->
-                        resources.getString(R.string.test_reachable_unpaired, result.label, result.millis)
+                        resources.getString(R.string.test_reachable_unpaired, overall.label, overall.millis)
 
                     is HostReachability.Refused -> resources.getString(
                         R.string.test_refused,
-                        result.label ?: profile.displayName,
+                        overall.label ?: profile.displayName,
                     )
 
                     is HostReachability.TimedOut -> resources.getString(
                         R.string.test_timeout,
-                        result.label ?: profile.displayName,
+                        overall.label ?: profile.displayName,
                     )
 
                     HostReachability.IdentityChanged ->
@@ -375,7 +490,7 @@ fun EditHostScreen(
                         resources.getString(R.string.test_unreachable)
 
                     is HostReachability.Failed ->
-                        resources.getString(R.string.test_probe_failed, result.detail)
+                        resources.getString(R.string.test_probe_failed, overall.detail)
 
                     HostReachability.Checking, HostReachability.Unknown ->
                         resources.getString(R.string.test_probe_failed, "unexpected state")
@@ -476,18 +591,13 @@ fun EditHostScreen(
                         )
                     }
 
-                    val routeOptions = buildList {
-                        add(ConnectionMode.Direct)
-                        add(ConnectionMode.WireGuard)
-                        if (connectionMode == ConnectionMode.Tailscale) add(ConnectionMode.Tailscale)
-                        if (connectionMode == ConnectionMode.Cloudflare) add(ConnectionMode.Cloudflare)
-                    }
+                    val routeOptions = listOf(ConnectionMode.Direct, ConnectionMode.WireGuard)
                     ExpressiveSingleChoiceGroup(
                         options = routeOptions,
                         selected = connectionMode,
                         onSelect = { mode ->
                             connectionMode = mode
-                            if (mode == ConnectionMode.Direct && addresses.isEmpty()) {
+                            if (mode == ConnectionMode.Direct && addresses.isEmpty() && !hasRemoteIdentity) {
                                 addresses.add(AddressField())
                             }
                         },
@@ -496,8 +606,7 @@ fun EditHostScreen(
                                 when (mode) {
                                     ConnectionMode.Direct -> R.string.route_direct
                                     ConnectionMode.WireGuard -> R.string.route_wireguard
-                                    ConnectionMode.Tailscale -> R.string.route_tailscale
-                                    ConnectionMode.Cloudflare -> R.string.route_cloudflare
+                                    ConnectionMode.Tailscale, ConnectionMode.Cloudflare -> R.string.route_direct
                                 },
                             )
                         },
@@ -513,11 +622,32 @@ fun EditHostScreen(
                     ) { mode ->
                         if (mode == ConnectionMode.Direct) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = stringResource(R.string.address_label),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.edit_addresses_title),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(onClick = { addresses.add(AddressField()) }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.symbol_add),
+                                            contentDescription = null,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.remote_add))
+                                    }
+                                }
+                                if (addresses.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.edit_addresses_optional_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 addresses.forEachIndexed { index, field ->
                                     val hostError = invalidHost && Addresses.canonicalIp(field.host) == null
                                     val portError = invalidPort &&
@@ -576,7 +706,7 @@ fun EditHostScreen(
                                             ),
                                             modifier = Modifier.weight(0.9f),
                                         )
-                                        if (addresses.size > 1) {
+                                        if (addresses.size > 1 || hasRemoteIdentity) {
                                             IconButton(
                                                 onClick = { addresses.removeAt(index) },
                                                 modifier = Modifier.padding(top = 6.dp),
@@ -589,13 +719,26 @@ fun EditHostScreen(
                                         }
                                     }
                                 }
-                                TextButton(onClick = { addresses.add(AddressField()) }) {
-                                    Icon(painter = painterResource(R.drawable.symbol_add), contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.add_address))
+                                if (tailscaleStatus != null || (tailscaleChecking && existing?.tailnetIp != null)) {
+                                    AutoRemoteRouteRow(
+                                        icon = R.drawable.symbol_tailscale,
+                                        title = stringResource(R.string.edit_tailscale_reachable),
+                                        body = stringResource(R.string.edit_tailscale_reachable_body),
+                                        status = tailscaleStatus,
+                                        checking = tailscaleChecking,
+                                    )
+                                }
+                                if (cloudflareStatus != null || (cloudflareChecking && existing?.cloudflareTargetKey != null)) {
+                                    AutoRemoteRouteRow(
+                                        icon = R.drawable.symbol_cloudflare,
+                                        title = stringResource(R.string.edit_cloudflare_reachable),
+                                        body = stringResource(R.string.edit_cloudflare_reachable_body),
+                                        status = cloudflareStatus,
+                                        checking = cloudflareChecking,
+                                    )
                                 }
                             }
-                        } else if (mode == ConnectionMode.WireGuard) {
+                        } else {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val selectedName = tunnels
                                     .firstOrNull { it.id == selectedTunnelId }
@@ -706,20 +849,6 @@ fun EditHostScreen(
                                     )
                                 }
                             }
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = stringResource(
-                                        if (mode == ConnectionMode.Tailscale) {
-                                            R.string.route_tailscale_body
-                                        } else {
-                                            R.string.route_cloudflare_body
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                     }
 
@@ -744,7 +873,7 @@ fun EditHostScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.menu_test))
+                            Text(stringResource(R.string.edit_test_connection))
                         }
                     }
 
@@ -770,6 +899,14 @@ fun EditHostScreen(
                             }
                         }
                     }
+                }
+                if (connectionMode == ConnectionMode.Direct) {
+                    Text(
+                        text = stringResource(R.string.edit_routes_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
             }
 
@@ -1105,6 +1242,82 @@ internal fun hasSessionChanges(previous: HostProfile, updated: HostProfile): Boo
     if (previous.fitsContent != updated.fitsContent) return true
     if (previous.observeOnly != updated.observeOnly) return true
     return false
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AutoRemoteRouteRow(
+    @DrawableRes icon: Int,
+    title: String,
+    body: String,
+    status: RemoteRouteStatus?,
+    checking: Boolean,
+) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (checking) {
+            LoadingIndicator(modifier = Modifier.size(18.dp))
+        } else if (status != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(pathKindLabelRes(status.kind)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.symbol_check),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun pathKindLabelRes(kind: PathKind?): Int = when (kind) {
+    PathKind.LAN -> R.string.route_kind_lan
+    PathKind.DIRECT -> R.string.route_kind_p2p_direct
+    PathKind.PEER_RELAY -> R.string.route_kind_peer_relay
+    PathKind.PUNCHED -> R.string.route_kind_punched
+    PathKind.RELAYED -> R.string.route_kind_relayed
+    PathKind.UNKNOWN, null -> R.string.status_online
 }
 
 private fun desktopSizeLabel(size: DesktopSizeMode): Int = when (size) {

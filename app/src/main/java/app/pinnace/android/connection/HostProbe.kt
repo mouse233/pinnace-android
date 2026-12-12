@@ -1,15 +1,25 @@
 package app.pinnace.android.connection
 
-import app.pinnace.android.data.ConnectionMode
+import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.IdentityStorage
+import app.pinnace.android.remote.CloudflareAttempt
+import app.pinnace.android.remote.CloudflareManager
+import app.pinnace.android.remote.TailnetManager
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.wireguard.WireGuardProbeOutcome
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -42,32 +52,36 @@ sealed interface HostReachability {
     data class Failed(val detail: String) : HostReachability
 }
 
+/** Reachability result for an automatic remote route (Tailscale or Cloudflare) on the Edit screen. */
+data class RemoteRouteStatus(
+    val kind: PathKind?,
+    val millis: Long,
+)
+
 /**
- * Probes a saved host without starting a session, through the route the person chose.
+ * Probes a saved host without starting a session, through all eligible routes.
  *
- * A paired host is confirmed by the Rust core's real transport handshake with the pinned key. This
- * deliberately does not wait on `confirmed()` first: that call observes only QUIC probes, while the
- * QUIC/TCP race lives in `connect()`. Calling `connect()` directly lets a TCP-only network succeed
- * and still rejects a changed host key.
- *
- * An unpaired WireGuard host is probed by dialing the real target through gVisor, never by opening
- * the forwarder's loopback listener, which would prove nothing about the remote side. A direct
- * unpaired host keeps the existing TCP reachability check.
+ * A paired host is confirmed by the Rust core's real transport handshake with the pinned key.
+ * Foreground device-list checks pass `allowCloudflare = false` so the D1 mailbox is never polled
+ * automatically; explicit test actions pass `allowCloudflare = true`.
  */
 class HostProbe(
     private val identityStorage: IdentityStorage,
     private val routeProvider: RouteProvider = DirectRouteProvider,
+    private val tailnet: TailnetManager? = null,
+    private val cloudflare: CloudflareManager? = null,
 ) {
 
     suspend fun probe(
         profile: HostProfile,
         timeoutMs: UInt = 2_000u,
+        allowCloudflare: Boolean = true,
     ): HostReachability = withContext(Dispatchers.IO) {
-        if (profile.connectionMode == ConnectionMode.WireGuard && profile.wireGuard == null) {
+        if (profile.usesWireGuardOnly && profile.wireGuard == null) {
             return@withContext HostReachability.Failed("No WireGuard tunnel is selected for this device.")
         }
         val lease = try {
-            routeProvider.acquire(profile)
+            routeProvider.acquire(profile, allowCloudflare = allowCloudflare)
         } catch (error: RouteUnavailable) {
             return@withContext HostReachability.Failed(
                 error.message ?: "The connection route is unavailable.",
@@ -78,18 +92,140 @@ class HostProbe(
                 ?: return@withContext HostReachability.Failed("No address is saved.")
             val hostKey = profile.hostKey
             if (hostKey == null) {
-                return@withContext when (route) {
-                    is ConnectionRoute.Direct -> probeDirectTcp(route)
-                    is ConnectionRoute.WireGuard ->
+                return@withContext when {
+                    route is ConnectionRoute.WireGuard ->
                         probeRemoteTcp(lease, route, wireGuardProbeTimeout(timeoutMs))
 
-                    is ConnectionRoute.Tailscale, is ConnectionRoute.Cloudflare ->
+                    lease.routes.all { it is ConnectionRoute.Direct } ->
+                        probeFirstDirectTcp(profile.addresses)
+
+                    profile.addresses.isEmpty() ->
                         probeRemoteWay(lease, route, timeoutMs)
+
+                    else -> probeUnpairedMultiRoute(profile.addresses, lease, route, timeoutMs)
                 }
             }
             probeAuthenticated(profile, lease, route, hostKey, timeoutMs)
         } finally {
             lease.close()
+        }
+    }
+
+    /** Probes only Direct IP addresses (without remote routes), for per-route feedback in EditHostScreen. */
+    suspend fun probeDirect(
+        addresses: List<HostAddress>,
+        hostKey: String?,
+        timeoutMs: UInt = 3_000u,
+    ): HostReachability = withContext(Dispatchers.IO) {
+        if (addresses.isEmpty()) {
+            return@withContext HostReachability.Failed("No address is saved.")
+        }
+        val lease = DirectRouteProvider.acquire(HostProfile(id = "direct-probe", name = "", addresses = addresses))
+        try {
+            if (hostKey == null) {
+                probeFirstDirectTcp(addresses)
+            } else {
+                probeAuthenticated(
+                    profile = HostProfile(id = "direct-probe", name = "", addresses = addresses, hostKey = hostKey),
+                    lease = lease,
+                    route = lease.routes.first(),
+                    hostKey = hostKey,
+                    timeoutMs = timeoutMs,
+                )
+            }
+        } finally {
+            lease.close()
+        }
+    }
+
+    /** Probes whether [profile] is reachable via the embedded Tailscale node, or null if unavailable. */
+    suspend fun probeTailscale(
+        profile: HostProfile,
+        timeoutMs: Long = 10_000L,
+    ): RemoteRouteStatus? = withContext(Dispatchers.IO) {
+        val manager = tailnet ?: return@withContext null
+        manager.ensureStarted()
+        if (!manager.state.value.signedIn) return@withContext null
+        if (profile.hostKey == null && profile.tailnetIp == null) return@withContext null
+
+        val identity = runCatching { identityStorage.loadOrCreate() }.getOrNull() ?: return@withContext null
+        val group = try {
+            PathGroup(identity, profile.hostKey?.let { listOf(it) })
+        } catch (_: PinnaceException) {
+            identity.destroy()
+            return@withContext null
+        }
+        val started = System.nanoTime()
+        try {
+            val label = "Tailscale · ${profile.tailnetIp ?: profile.displayName}"
+            val ok = withTimeout(timeoutMs) {
+                manager.join(group, profile.hostKey, profile.tailnetIp, label)
+            }
+            if (!ok) return@withContext null
+            val millis = (System.nanoTime() - started) / 1_000_000
+            RemoteRouteStatus(kind = group.best(), millis = millis)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                group.destroy()
+            } catch (_: Exception) {
+            }
+            try {
+                identity.destroy()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Probes whether [profile] is listed and reachable via Cloudflare ICE, or null if unavailable. */
+    suspend fun probeCloudflare(
+        profile: HostProfile,
+        timeoutMs: Long = 45_000L,
+    ): RemoteRouteStatus? = withContext(Dispatchers.IO) {
+        val manager = cloudflare ?: return@withContext null
+        manager.ensureRestored()
+        if (!manager.state.value.signedIn) return@withContext null
+        val target = profile.hostKey ?: profile.cloudflareTargetKey ?: return@withContext null
+
+        val identity = runCatching { identityStorage.loadOrCreate() }.getOrNull() ?: return@withContext null
+        val group = try {
+            PathGroup(identity, profile.hostKey?.let { listOf(it) })
+        } catch (_: PinnaceException) {
+            identity.destroy()
+            return@withContext null
+        }
+        var attempt: CloudflareAttempt? = null
+        val started = System.nanoTime()
+        try {
+            val startedAttempt = manager.begin(
+                group = group,
+                profile = profile,
+                targetKey = target,
+                ownKey = identity.key(),
+                includeProfileAddresses = false,
+            ) ?: return@withContext null
+            attempt = startedAttempt
+            val ok = withTimeout(timeoutMs) { startedAttempt.await() }
+            if (!ok) return@withContext null
+            val millis = (System.nanoTime() - started) / 1_000_000
+            RemoteRouteStatus(kind = group.best(), millis = millis)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            attempt?.cancel()
+            try {
+                group.destroy()
+            } catch (_: Exception) {
+            }
+            try {
+                identity.destroy()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -118,12 +254,18 @@ class HostProbe(
             return HostReachability.Failed(error.message ?: "Path group failed.")
         }
         val prepareBudget = minOf(lease.prepareBudgetMs, MAX_REMOTE_PROBE_PREPARE_MS)
-        val wait = when (profile.connectionMode) {
-            ConnectionMode.WireGuard -> maxOf(timeoutMs, 10_000u)
-            ConnectionMode.Tailscale, ConnectionMode.Cloudflare ->
-                maxOf(timeoutMs, prepareBudget.toUInt() + 15_000u)
-
-            ConnectionMode.Direct -> maxOf(timeoutMs, 5_000u)
+        val hasRemote = lease.routes.any {
+            it is ConnectionRoute.Tailscale || it is ConnectionRoute.Cloudflare
+        }
+        val directWaitMs = if (profile.usesWireGuardOnly) {
+            maxOf(timeoutMs, 10_000u).toLong()
+        } else {
+            maxOf(timeoutMs, 5_000u).toLong()
+        }
+        val wait = when {
+            profile.usesWireGuardOnly -> directWaitMs
+            hasRemote -> maxOf(directWaitMs, minOf(lease.connectBudgetMs, MAX_REMOTE_PROBE_PREPARE_MS) + 5_000L)
+            else -> directWaitMs
         }
         try {
             val prepared = try {
@@ -147,14 +289,46 @@ class HostProbe(
                 }
             }
             val started = System.nanoTime()
+            val exhaustedEarly = AtomicBoolean(false)
             val connection = try {
-                withTimeout(wait.toLong()) { group.connect() }
-            } catch (timedOut: TimeoutCancellationException) {
+                withTimeout(wait) {
+                    coroutineScope {
+                        val connectDeferred = async(Dispatchers.IO) { group.connect() }
+                        val exhaustWatcher = if (wait > directWaitMs) {
+                            launch {
+                                val beganAt = System.currentTimeMillis()
+                                lease.awaitExhausted()
+                                withContext(Dispatchers.IO) { group.settled() }
+                                val remaining = directWaitMs - (System.currentTimeMillis() - beganAt)
+                                if (remaining > 0) delay(remaining)
+                                exhaustedEarly.set(true)
+                                connectDeferred.cancel()
+                            }
+                        } else {
+                            null
+                        }
+                        try {
+                            connectDeferred.await()
+                        } finally {
+                            exhaustWatcher?.cancel()
+                        }
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
                 return if (group.refusedKey()) {
                     HostReachability.IdentityChanged
                 } else {
                     HostReachability.TimedOut(wait.toInt(), route.label)
                 }
+            } catch (cancelled: CancellationException) {
+                if (exhaustedEarly.get()) {
+                    return if (group.refusedKey()) {
+                        HostReachability.IdentityChanged
+                    } else {
+                        HostReachability.TimedOut(wait.toInt(), route.label)
+                    }
+                }
+                throw cancelled
             } catch (error: PinnaceException) {
                 return when {
                     group.refusedKey() || error.indicatesKeyMismatch() ->
@@ -167,6 +341,7 @@ class HostProbe(
                 }
             }
             val millis = (System.nanoTime() - started) / 1_000_000
+            val activeLabel = runCatching { group.active()?.label }.getOrNull()
             try {
                 connection.close()
             } catch (_: Exception) {
@@ -174,9 +349,7 @@ class HostProbe(
             return HostReachability.Online(
                 millis = millis,
                 kind = group.best(),
-                // The Rust group was handed 127.0.0.1 for a tunneled route; the
-                // route's own label names the real target.
-                label = route.label,
+                label = if (profile.usesWireGuardOnly) route.label else activeLabel ?: route.label,
             )
         } finally {
             try {
@@ -187,6 +360,42 @@ class HostProbe(
                 identity.destroy()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private suspend fun probeUnpairedMultiRoute(
+        addresses: List<HostAddress>,
+        lease: RouteLease,
+        route: ConnectionRoute,
+        timeoutMs: UInt,
+    ): HostReachability = coroutineScope {
+        val winner = CompletableDeferred<HostReachability>()
+        val remaining = AtomicInteger(2)
+        val directJob = launch {
+            try {
+                val res = probeFirstDirectTcp(addresses)
+                if (res is HostReachability.Reachable) winner.complete(res)
+            } finally {
+                if (remaining.decrementAndGet() == 0 && !winner.isCompleted) {
+                    winner.complete(HostReachability.TimedOut(timeoutMs.toInt(), route.label))
+                }
+            }
+        }
+        val remoteJob = launch {
+            try {
+                val res = probeRemoteWay(lease, route, timeoutMs)
+                if (res is HostReachability.Reachable) winner.complete(res)
+            } finally {
+                if (remaining.decrementAndGet() == 0 && !winner.isCompleted) {
+                    winner.complete(HostReachability.TimedOut(timeoutMs.toInt(), route.label))
+                }
+            }
+        }
+        try {
+            winner.await()
+        } finally {
+            directJob.cancel()
+            remoteJob.cancel()
         }
     }
 
@@ -214,18 +423,41 @@ class HostProbe(
         }
         val budget = maxOf(timeoutMs.toLong(), minOf(lease.prepareBudgetMs, MAX_REMOTE_PROBE_PREPARE_MS))
         val started = System.nanoTime()
+        val exhaustedEarly = AtomicBoolean(false)
         return try {
             val prepared = withTimeout(budget) { lease.prepare(group, identity.key()) }
-            val millis = (System.nanoTime() - started) / 1_000_000
-            if (prepared) {
-                HostReachability.Reachable(millis, route.label)
-            } else {
-                HostReachability.TimedOut(budget.toInt(), route.label)
+            if (!prepared) {
+                return HostReachability.TimedOut(budget.toInt(), route.label)
             }
+            if (!lease.routes.all { it is ConnectionRoute.Direct }) {
+                withTimeout(budget) {
+                    coroutineScope {
+                        val confirmDeferred = async(Dispatchers.IO) { group.confirmed(budget.toUInt()) }
+                        val exhaustWatcher = launch {
+                            lease.awaitExhausted()
+                            withContext(Dispatchers.IO) { group.settled() }
+                            exhaustedEarly.set(true)
+                            confirmDeferred.cancel()
+                        }
+                        try {
+                            confirmDeferred.await()
+                        } finally {
+                            exhaustWatcher.cancel()
+                        }
+                    }
+                }
+            }
+            val millis = (System.nanoTime() - started) / 1_000_000
+            val activeLabel = runCatching { group.active()?.label }.getOrNull()
+            HostReachability.Reachable(millis, activeLabel ?: route.label)
         } catch (_: TimeoutCancellationException) {
             HostReachability.TimedOut(budget.toInt(), route.label)
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            if (exhaustedEarly.get()) {
+                HostReachability.TimedOut(budget.toInt(), route.label)
+            } else {
+                throw cancelled
+            }
         } catch (error: Exception) {
             HostReachability.Failed(error.message ?: "The probe failed.")
         } finally {
@@ -238,6 +470,18 @@ class HostProbe(
             } catch (_: Exception) {
             }
         }
+    }
+
+    private suspend fun probeFirstDirectTcp(addresses: List<HostAddress>): HostReachability {
+        if (addresses.isEmpty()) return HostReachability.Failed("No address is saved.")
+        var fallback: HostReachability = HostReachability.Unreachable
+        for (address in addresses) {
+            val route = ConnectionRoute.Direct(address)
+            val result = probeDirectTcp(route)
+            if (result is HostReachability.Reachable) return result
+            fallback = result
+        }
+        return fallback
     }
 
     private suspend fun probeRemoteTcp(
@@ -263,8 +507,6 @@ class HostProbe(
             WireGuardProbeOutcome.Unavailable ->
                 HostReachability.Failed(result.detail.ifBlank { "The WireGuard tunnel is not running." })
 
-            // The app cancels the coroutine that owns the probe; let cancellation
-            // propagate instead of turning it into an offline status.
             WireGuardProbeOutcome.Canceled ->
                 throw CancellationException("The WireGuard probe was canceled.")
 

@@ -1,5 +1,6 @@
 package app.pinnace.android.connection
 
+import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.WireGuardRepository
@@ -7,13 +8,24 @@ import app.pinnace.android.remote.CloudflareAttempt
 import app.pinnace.android.remote.CloudflareManager
 import app.pinnace.android.remote.TailnetManager
 import app.pinnace.core.ffi.PathGroup
+import app.pinnace.core.ffi.PathKind
 import app.pinnace.wireguard.WireGuardConfig
 import app.pinnace.wireguard.WireGuardNative
 import app.pinnace.wireguard.WireGuardTcpProbe
 import app.pinnace.wireguard.WireGuardTunnelManager
 import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * One way of reaching a host. The address handed to the Rust path group is
@@ -61,14 +73,16 @@ class RouteLease internal constructor(
     private val probeRemote: (suspend (timeoutMs: Int) -> WireGuardTcpProbe?)? = null,
     /** How long [prepare] may take before the route is declared unavailable. */
     val prepareBudgetMs: Long = 20_000,
+    /** How long `group.connect()` may wait while remote ways race in the background. */
+    val connectBudgetMs: Long = 15_000,
+    private val exhaustedSignal: CompletableDeferred<Unit>? = null,
     private val prepareAction: (suspend (PathGroup, String?) -> Boolean)? = null,
 ) {
     fun close() = release()
 
     /**
-     * Adds this route to [group]. Direct and WireGuard routes only add their address; Tailscale
-     * and Cloudflare routes run their own join here. Returns whether a host answered, which an
-     * unpaired remote probe uses as its reachability answer.
+     * Adds this route to [group]. Direct and WireGuard routes add their addresses; Tailscale
+     * and Cloudflare routes run their joins concurrently against the same group.
      */
     suspend fun prepare(group: PathGroup, ownKey: String? = null): Boolean {
         prepareAction?.let { return it(group, ownKey) }
@@ -84,6 +98,11 @@ class RouteLease internal constructor(
             }
         }
         return true
+    }
+
+    /** Suspends until all background remote route jobs on this lease have finished. */
+    suspend fun awaitExhausted() {
+        exhaustedSignal?.await()
     }
 
     /** Re-binds the carrier after Android changed networks. */
@@ -102,20 +121,22 @@ class RouteUnavailable(message: String, cause: Throwable? = null) : Exception(me
 
 interface RouteProvider {
     /** The routes to try for [profile], best first. The caller closes the lease. */
-    suspend fun acquire(profile: HostProfile): RouteLease
+    suspend fun acquire(profile: HostProfile, allowCloudflare: Boolean = true): RouteLease
 }
 
 /** Direct IP routes only. QUIC and TCP are chosen by the Rust path group. */
 object DirectRouteProvider : RouteProvider {
-    override suspend fun acquire(profile: HostProfile): RouteLease =
+    override suspend fun acquire(profile: HostProfile, allowCloudflare: Boolean): RouteLease =
         RouteLease(profile.addresses.map(ConnectionRoute::Direct), release = {})
 }
 
 /**
- * Selects the person's saved connection mode. A Direct profile never falls back
- * to a tunnel, and a WireGuard profile never falls back to its direct addresses:
- * silently sending an in-tunnel target through the system network would defeat
- * the choice and could expose traffic that was meant to stay inside WireGuard.
+ * Selects the person's connection routes.
+ *
+ * A WireGuard profile is strictly isolated inside its tunnel and never falls back to direct,
+ * Tailscale, or Cloudflare routes. Every non-WireGuard profile automatically races all saved
+ * Direct addresses together with signed-in Tailscale and Cloudflare ways on the same [PathGroup],
+ * letting the Rust core pick the lowest-latency confirmed path.
  */
 class SavedRouteProvider(
     private val tunnels: WireGuardTunnelManager,
@@ -124,60 +145,181 @@ class SavedRouteProvider(
     private val cloudflare: CloudflareManager,
 ) : RouteProvider {
 
-    override suspend fun acquire(profile: HostProfile): RouteLease = when (profile.connectionMode) {
-        app.pinnace.android.data.ConnectionMode.Direct ->
-            RouteLease(profile.addresses.map(ConnectionRoute::Direct), release = {})
+    override suspend fun acquire(profile: HostProfile, allowCloudflare: Boolean): RouteLease =
+        if (profile.usesWireGuardOnly) {
+            acquireWireGuard(profile)
+        } else {
+            acquireMultiRoute(profile, allowCloudflare)
+        }
 
-        app.pinnace.android.data.ConnectionMode.WireGuard -> acquireWireGuard(profile)
-        app.pinnace.android.data.ConnectionMode.Tailscale -> acquireTailscale(profile)
-        app.pinnace.android.data.ConnectionMode.Cloudflare -> acquireCloudflare(profile)
-    }
-
-    private suspend fun acquireTailscale(profile: HostProfile): RouteLease {
+    private suspend fun acquireMultiRoute(
+        profile: HostProfile,
+        allowCloudflare: Boolean,
+    ): RouteLease {
         tailnet.ensureStarted()
-        if (!tailnet.state.value.signedIn) {
-            throw RouteUnavailable("Sign in to Tailscale first.")
-        }
-        val ip = profile.tailnetIp
-        val hostKey = profile.hostKey
-        if (ip == null && hostKey == null) {
-            throw RouteUnavailable("Choose a Tailscale host first.")
-        }
-        val label = "Tailscale · ${ip ?: profile.displayName}"
-        return RouteLease(
-            routes = listOf(ConnectionRoute.Tailscale(ip, profile.displayName)),
-            release = {},
-            prepareBudgetMs = 40_000,
-            prepareAction = { group, _ -> tailnet.join(group, hostKey, ip, label) },
-        )
-    }
-
-    private suspend fun acquireCloudflare(profile: HostProfile): RouteLease {
         cloudflare.ensureRestored()
-        if (!cloudflare.state.value.signedIn) {
-            throw RouteUnavailable("Sign in to Cloudflare first.")
+
+        val directAddresses = profile.addresses
+        val tailscaleEligible = tailnet.state.value.signedIn &&
+            (profile.hostKey != null || profile.tailnetIp != null)
+        val cloudflareTarget = profile.hostKey ?: profile.cloudflareTargetKey
+        val cloudflareEligible = allowCloudflare &&
+            cloudflare.state.value.signedIn &&
+            cloudflareTarget != null
+
+        if (directAddresses.isEmpty() && !tailscaleEligible && !cloudflareEligible) {
+            throw RouteUnavailable("Add an address or sign in to Tailscale or Cloudflare.")
         }
-        // The pinned key, when there is one, is the authoritative mailbox address; the
-        // discovered key only stands in before the first pairing.
-        val target = profile.hostKey ?: profile.cloudflareTargetKey
-            ?: throw RouteUnavailable("Choose a Cloudflare host first.")
-        val attempt = AtomicReference<CloudflareAttempt?>(null)
+
+        val routes = buildList {
+            directAddresses.forEach { add(ConnectionRoute.Direct(it)) }
+            if (tailscaleEligible) add(ConnectionRoute.Tailscale(profile.tailnetIp, profile.displayName))
+            if (cloudflareEligible) add(ConnectionRoute.Cloudflare(profile.displayName))
+        }
+
+        val leaseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val cloudflareAttempt = AtomicReference<CloudflareAttempt?>(null)
         val released = AtomicBoolean(false)
+        val hasDirect = directAddresses.isNotEmpty()
+        val remoteCount = (if (tailscaleEligible) 1 else 0) + (if (cloudflareEligible) 1 else 0)
+        val exhaustedSignal = if (remoteCount > 0) CompletableDeferred<Unit>() else null
+        val prepareBudget = when {
+            cloudflareEligible -> 120_000L
+            tailscaleEligible -> 40_000L
+            else -> 20_000L
+        }
+        val connectBudget = if (hasDirect) {
+            maxOf(15_000L, prepareBudget)
+        } else {
+            15_000L
+        }
+
         return RouteLease(
-            routes = listOf(ConnectionRoute.Cloudflare(profile.displayName)),
+            routes = routes,
             release = {
                 released.set(true)
-                attempt.getAndSet(null)?.cancel()
+                cloudflareAttempt.getAndSet(null)?.cancel()
+                leaseScope.coroutineContext[Job]?.cancel()
             },
-            prepareBudgetMs = 120_000,
+            prepareBudgetMs = prepareBudget,
+            connectBudgetMs = connectBudget,
+            exhaustedSignal = exhaustedSignal,
             prepareAction = { group, ownKey ->
-                val started = cloudflare.begin(group, profile, target, ownKey)
-                attempt.set(started)
-                if (released.get()) {
-                    attempt.getAndSet(null)?.cancel()
-                    false
+                val (literals, hostnames) = directAddresses.partition {
+                    Addresses.canonicalIp(it.host) != null
+                }
+                for (address in literals) {
+                    try {
+                        group.addAddress(address.host, address.port.toUShort())
+                    } catch (_: Exception) {
+                    }
+                }
+                if (hostnames.isNotEmpty()) {
+                    leaseScope.launch {
+                        for (address in hostnames) {
+                            if (!isActive || released.get()) break
+                            try {
+                                group.addAddress(address.host, address.port.toUShort())
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                }
+
+                if (remoteCount == 0) {
+                    return@RouteLease true
+                }
+
+                val firstRemote = CompletableDeferred<Boolean>()
+                val remaining = AtomicInteger(remoteCount)
+                val firstFailure = AtomicReference<Throwable?>(null)
+
+                if (tailscaleEligible) {
+                    val tailscaleLabel = "Tailscale · ${profile.tailnetIp ?: profile.displayName}"
+                    leaseScope.launch {
+                        try {
+                            val ok = tailnet.join(group, profile.hostKey, profile.tailnetIp, tailscaleLabel)
+                            if (ok) firstRemote.complete(true)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            firstFailure.compareAndSet(null, error)
+                        } finally {
+                            if (remaining.decrementAndGet() == 0) {
+                                exhaustedSignal?.complete(Unit)
+                                if (!firstRemote.isCompleted) {
+                                    val error = firstFailure.get()
+                                    if (error != null) {
+                                        firstRemote.completeExceptionally(error)
+                                    } else {
+                                        firstRemote.complete(false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (cloudflareEligible) {
+                    val target = cloudflareTarget
+                    leaseScope.launch {
+                        try {
+                            val started = cloudflare.begin(
+                                group = group,
+                                profile = profile,
+                                targetKey = target,
+                                ownKey = ownKey,
+                                includeProfileAddresses = false,
+                            )
+                            if (started != null) {
+                                cloudflareAttempt.set(started)
+                                if (released.get()) {
+                                    cloudflareAttempt.getAndSet(null)?.cancel()
+                                } else if (started.await()) {
+                                    firstRemote.complete(true)
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            firstFailure.compareAndSet(null, error)
+                        } finally {
+                            if (remaining.decrementAndGet() == 0) {
+                                exhaustedSignal?.complete(Unit)
+                                if (!firstRemote.isCompleted) {
+                                    val error = firstFailure.get()
+                                    if (error != null) {
+                                        firstRemote.completeExceptionally(error)
+                                    } else {
+                                        firstRemote.complete(false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (hasDirect) {
+                    // Direct addresses are already probing on `group` (including TCP fallback).
+                    // If a Direct/LAN path confirms, cancel redundant Cloudflare ICE/TURN work.
+                    if (cloudflareEligible) {
+                        leaseScope.launch {
+                            while (isActive && !released.get()) {
+                                if (runCatching { group.confirmed(250u) }.getOrDefault(false)) {
+                                    val best = runCatching { group.best() }.getOrNull()
+                                    if (best == PathKind.DIRECT || best == PathKind.LAN) {
+                                        cloudflareAttempt.getAndSet(null)?.cancel()
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    true
                 } else {
-                    started.await()
+                    firstRemote.await()
                 }
             },
         )

@@ -50,7 +50,12 @@ class AppContainer(context: Context) {
     )
     private val routes = SavedRouteProvider(tunnels, wireGuard, tailnet, cloudflare)
     val connector = HostConnector(identityStorage = identity, hosts = hosts, routeProvider = routes)
-    val probe = HostProbe(identityStorage = identity, routeProvider = routes)
+    val probe = HostProbe(
+        identityStorage = identity,
+        routeProvider = routes,
+        tailnet = tailnet,
+        cloudflare = cloudflare,
+    )
     val nearby = NearbyDiscovery(context)
 
     init {

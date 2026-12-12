@@ -52,9 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.toClipEntry
+import android.content.ClipData
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -86,11 +89,15 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
+    onTailscale: () -> Unit,
+    onCloudflare: () -> Unit,
     onWireGuard: () -> Unit,
-    onRemoteAccess: () -> Unit,
     onLegalDocument: (LegalDocumentKind) -> Unit,
 ) {
     val settings by container.settings.settings.collectAsState(AppSettings())
+    val tailnet by container.tailnet.state.collectAsState()
+    val cloudflare by container.cloudflare.state.collectAsState()
+    val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -260,6 +267,113 @@ fun SettingsScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_network))
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    val tailnetIp = tailnet.status?.ipv4?.takeIf { tailnet.signedIn && it.isNotBlank() }
+                    SegmentedListItem(
+                        onClick = onTailscale,
+                        shapes = ListItemDefaults.segmentedShapes(0, 3),
+                        colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
+                        leadingContent = { TonalCircleIcon(R.drawable.symbol_tailscale) },
+                        supportingContent = {
+                            when {
+                                tailnetIp != null -> Text(
+                                    text = tailnetIp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+
+                                tailnet.signedIn -> Text(stringResource(R.string.remote_connecting))
+                                else -> Text(stringResource(R.string.settings_not_connected))
+                            }
+                        },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tailnetIp != null) {
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                clipboard.setClipEntry(
+                                                    ClipData.newPlainText("Tailnet IP", tailnetIp).toClipEntry(),
+                                                )
+                                                notify(resources.getString(R.string.remote_ip_copied, tailnetIp))
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.symbol_content_copy),
+                                            contentDescription = stringResource(R.string.remote_copy_ip),
+                                        )
+                                    }
+                                }
+                                TrailingChevron()
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.settings_tailscale))
+                    }
+
+                    SegmentedListItem(
+                        onClick = onCloudflare,
+                        shapes = ListItemDefaults.segmentedShapes(1, 3),
+                        colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
+                        leadingContent = { TonalCircleIcon(R.drawable.symbol_cloudflare) },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    when {
+                                        !cloudflare.configured -> R.string.settings_not_configured
+                                        cloudflare.signedIn -> R.string.remote_connected
+                                        else -> R.string.settings_not_connected
+                                    },
+                                ),
+                            )
+                        },
+                        trailingContent = { TrailingChevron() },
+                    ) {
+                        Text(stringResource(R.string.settings_cloudflare))
+                    }
+
+                    SegmentedListItem(
+                        onClick = onWireGuard,
+                        shapes = ListItemDefaults.segmentedShapes(2, 3),
+                        colors = segmentedColors,
+                        verticalAlignment = Alignment.CenterVertically,
+                        leadingContent = { TonalCircleIcon(R.drawable.symbol_wireguard) },
+                        supportingContent = {
+                            Text(stringResource(R.string.settings_wireguard_body))
+                        },
+                        trailingContent = { TrailingChevron() },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(stringResource(R.string.settings_wireguard))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wireguard_experimental),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_remote_connections_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(stringResource(R.string.settings_security))
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     SegmentedListItem(
@@ -329,52 +443,6 @@ fun SettingsScreen(
                             text = stringResource(R.string.reset_identity),
                             color = MaterialTheme.colorScheme.error,
                         )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(stringResource(R.string.settings_network))
-                SegmentedListItem(
-                    onClick = onRemoteAccess,
-                    shapes = ListItemDefaults.segmentedShapes(0, 2),
-                    colors = segmentedColors,
-                    verticalAlignment = Alignment.CenterVertically,
-                    leadingContent = { TonalCircleIcon(R.drawable.symbol_route) },
-                    supportingContent = {
-                        Text(stringResource(R.string.settings_remote_access_body))
-                    },
-                    trailingContent = { TrailingChevron() },
-                ) {
-                    Text(stringResource(R.string.settings_remote_access))
-                }
-                SegmentedListItem(
-                    onClick = onWireGuard,
-                    shapes = ListItemDefaults.segmentedShapes(1, 2),
-                    colors = segmentedColors,
-                    verticalAlignment = Alignment.CenterVertically,
-                    leadingContent = { TonalCircleIcon(R.drawable.symbol_wireguard) },
-                    supportingContent = {
-                        Text(stringResource(R.string.settings_wireguard_body))
-                    },
-                    trailingContent = { TrailingChevron() },
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(stringResource(R.string.settings_wireguard))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.wireguard_experimental),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
                     }
                 }
             }

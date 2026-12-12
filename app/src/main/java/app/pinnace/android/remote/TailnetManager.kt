@@ -58,6 +58,10 @@ class TailnetManager(context: Context) {
 
     val state: StateFlow<TailnetState> = _state.asStateFlow()
 
+    init {
+        scope.launch { ensureStarted() }
+    }
+
     /** Starts the stored node on first use, so an unused route never runs in the background. */
     suspend fun ensureStarted() {
         withContext(Dispatchers.IO) {

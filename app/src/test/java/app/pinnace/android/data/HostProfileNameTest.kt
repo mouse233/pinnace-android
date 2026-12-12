@@ -1,6 +1,9 @@
 package app.pinnace.android.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostProfileNameTest {
@@ -38,5 +41,37 @@ class HostProfileNameTest {
     fun `a blank profile still has a readable name`() {
         val host = profile(name = "", address = null)
         assertEquals("Pinnace host", host.deviceName)
+    }
+
+    @Test
+    fun `non-wireguard profiles surface remote route labels regardless of connection mode`() {
+        val directWithTailscale = HostProfile(
+            id = "h1",
+            name = "Mac",
+            connectionMode = ConnectionMode.Direct,
+            tailnetIp = "100.116.137.0",
+            cloudflareTargetKey = "cf-key",
+        )
+        assertFalse(directWithTailscale.usesWireGuardOnly)
+        assertEquals("Tailscale · 100.116.137.0", directWithTailscale.remoteRouteLabel)
+
+        val cloudflareOnly = HostProfile(
+            id = "h2",
+            name = "Mac",
+            connectionMode = ConnectionMode.Direct,
+            cloudflareTargetKey = "cf-key",
+        )
+        assertFalse(cloudflareOnly.usesWireGuardOnly)
+        assertEquals("Cloudflare", cloudflareOnly.remoteRouteLabel)
+
+        val wireGuard = HostProfile(
+            id = "h3",
+            name = "Mac",
+            connectionMode = ConnectionMode.WireGuard,
+            tailnetIp = "100.116.137.0",
+            cloudflareTargetKey = "cf-key",
+        )
+        assertTrue(wireGuard.usesWireGuardOnly)
+        assertNull(wireGuard.remoteRouteLabel)
     }
 }
