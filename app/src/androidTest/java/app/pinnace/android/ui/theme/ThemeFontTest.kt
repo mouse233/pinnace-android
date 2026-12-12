@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -30,6 +32,9 @@ class ThemeFontTest {
         var resolvedTitleMedium: Typeface? = null
         var resolvedHeadline: Typeface? = null
         var resolvedEmphasized: Typeface? = null
+        var bodyLargeTracking: TextUnit? = null
+        var titleMediumTracking: TextUnit? = null
+        var bodySmallTracking: TextUnit? = null
         var configuredBody: String? = null
         var configuredHeadline: String? = null
 
@@ -71,6 +76,9 @@ class ThemeFontTest {
                     fontStyle = FontStyle.Normal,
                     fontSynthesis = FontSynthesis.All,
                 ).value as Typeface
+                bodyLargeTracking = typography.bodyLarge.letterSpacing
+                titleMediumTracking = typography.titleMedium.letterSpacing
+                bodySmallTracking = typography.bodySmall.letterSpacing
             }
         }
 
@@ -111,6 +119,11 @@ class ThemeFontTest {
 
         if (bodyTarget != null && isAvailable(bodyTarget)) {
             assertNotEquals(Typeface.DEFAULT, resolvedBody)
+        }
+        if (allowsExpressive && (flexAvailable || isAvailable("variable-body-large"))) {
+            assertEquals(0.sp, bodyLargeTracking)
+            assertEquals(0.sp, titleMediumTracking)
+            assertEquals(0.1.sp, bodySmallTracking)
         }
     }
 

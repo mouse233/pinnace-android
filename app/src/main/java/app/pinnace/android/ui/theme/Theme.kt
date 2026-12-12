@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 
 private const val ANDROID_RESOURCE_PACKAGE = "android"
 private const val CONFIG_BODY_FONT_FAMILY = "config_bodyFontFamily"
@@ -59,6 +61,7 @@ private data class ExpressiveRoleSpec(
     val variableFamilyName: String,
     val variableWeights: Set<FontWeight>,
     val isHeadline: Boolean,
+    val expressiveLetterSpacing: TextUnit = 0.sp,
 )
 
 private val DisplayLargeSpec = ExpressiveRoleSpec("variable-display-large", Weights400And700, isHeadline = true)
@@ -72,10 +75,10 @@ private val TitleMediumSpec = ExpressiveRoleSpec("variable-title-medium", Weight
 private val TitleSmallSpec = ExpressiveRoleSpec("variable-title-small", Weights500And800, isHeadline = false)
 private val BodyLargeSpec = ExpressiveRoleSpec("variable-body-large", Weights400And700, isHeadline = false)
 private val BodyMediumSpec = ExpressiveRoleSpec("variable-body-medium", Weights400And700, isHeadline = false)
-private val BodySmallSpec = ExpressiveRoleSpec("variable-body-small", Weights400And700, isHeadline = false)
+private val BodySmallSpec = ExpressiveRoleSpec("variable-body-small", Weights400And700, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
 private val LabelLargeSpec = ExpressiveRoleSpec("variable-label-large", Weights500And800, isHeadline = false)
-private val LabelMediumSpec = ExpressiveRoleSpec("variable-label-medium", Weights500And800, isHeadline = false)
-private val LabelSmallSpec = ExpressiveRoleSpec("variable-label-small", Weights500And800, isHeadline = false)
+private val LabelMediumSpec = ExpressiveRoleSpec("variable-label-medium", Weights500And800, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val LabelSmallSpec = ExpressiveRoleSpec("variable-label-small", Weights500And800, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
 
 private val DisplayLargeEmphasizedSpec = ExpressiveRoleSpec("variable-display-large-emphasized", Weights500And800, isHeadline = true)
 private val DisplayMediumEmphasizedSpec = ExpressiveRoleSpec("variable-display-medium-emphasized", Weights500And800, isHeadline = true)
@@ -90,8 +93,8 @@ private val BodyLargeEmphasizedSpec = ExpressiveRoleSpec("variable-body-large-em
 private val BodyMediumEmphasizedSpec = ExpressiveRoleSpec("variable-body-medium-emphasized", Weights500And800, isHeadline = false)
 private val BodySmallEmphasizedSpec = ExpressiveRoleSpec("variable-body-small-emphasized", Weights500And800, isHeadline = false)
 private val LabelLargeEmphasizedSpec = ExpressiveRoleSpec("variable-label-large-emphasized", Weights600And900, isHeadline = false)
-private val LabelMediumEmphasizedSpec = ExpressiveRoleSpec("variable-label-medium-emphasized", Weights600And900, isHeadline = false)
-private val LabelSmallEmphasizedSpec = ExpressiveRoleSpec("variable-label-small-emphasized", Weights600And900, isHeadline = false)
+private val LabelMediumEmphasizedSpec = ExpressiveRoleSpec("variable-label-medium-emphasized", Weights600And900, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val LabelSmallEmphasizedSpec = ExpressiveRoleSpec("variable-label-small-emphasized", Weights600And900, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
 
 private fun normalizeDeviceFontFamilyName(familyName: String?): String? =
     familyName
@@ -172,6 +175,7 @@ internal fun createPinnaceTypography(
         val fallbackName = if (spec.isHeadline) normalizedHeadline else normalizedBody
         val fallbackFamily = if (spec.isHeadline) headlineFontFamily else bodyFontFamily
         val useRoleVariable = allowExpressive && isFontFamilyAvailable(spec.variableFamilyName)
+        val usingExpressive = useRoleVariable || expressiveFlexName != null
         val family = buildRoleFontFamily(
             spec = spec,
             useRoleVariable = useRoleVariable,
@@ -179,7 +183,14 @@ internal fun createPinnaceTypography(
             fallbackName = fallbackName,
             defaultFontFamily = fallbackFamily,
         )
-        return if (family == fontFamily) this else copy(fontFamily = family)
+        // Material 3's default positive tracking (0.15sp-0.5sp) is tuned for Roboto and widens
+        // Google Sans Flex; align tracking to Android's SettingsLib Expressive scale when active.
+        val targetTracking = if (usingExpressive) spec.expressiveLetterSpacing else letterSpacing
+        return if (family == fontFamily && targetTracking == letterSpacing) {
+            this
+        } else {
+            copy(fontFamily = family, letterSpacing = targetTracking)
+        }
     }
 
     val base = Typography(fontFamily = bodyFontFamily)
