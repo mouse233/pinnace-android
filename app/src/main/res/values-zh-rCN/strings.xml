@@ -257,8 +257,8 @@
     <string name="settings_appearance">外观</string>
     <string name="settings_theme">主题</string>
     <string name="theme_system">跟随系统</string>
-    <string name="settings_remote_skin">遥控栏与启动器</string>
-    <string name="remote_skin_body">跟随当前外观，或为远程菜单栏与启动器使用纯黑的 OLED 底色。</string>
+    <string name="settings_remote_skin">菜单栏与启动器</string>
+    <string name="remote_skin_body">跟随外观或使用纯黑的 OLED 底色</string>
     <string name="remote_skin_match">与外观一致</string>
     <string name="remote_skin_oled">OLED</string>
     <string name="theme_light">浅色</string>
