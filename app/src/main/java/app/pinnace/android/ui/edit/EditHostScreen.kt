@@ -729,8 +729,7 @@ fun EditHostScreen(
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.edit_addresses_title),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
+                                                style = MaterialTheme.typography.titleMedium,
                                             )
                                             Icon(
                                                 painter = painterResource(
@@ -924,8 +923,7 @@ fun EditHostScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.edit_wireguard_section),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.titleMedium,
                                     )
                                     Text(
                                         text = stringResource(R.string.edit_wireguard_none),
@@ -953,8 +951,7 @@ fun EditHostScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.edit_wireguard_section),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.titleMedium,
                                     )
                                     Icon(
                                         painter = painterResource(
@@ -1648,8 +1645,7 @@ private fun AutoRemoteRouteRow(
         )
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
         RouteStatusBadge(
