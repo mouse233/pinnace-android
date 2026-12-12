@@ -50,8 +50,8 @@ internal class CloudflareOAuth(private val clientId: String) {
 
     val scopes = listOf("account-settings.read", "d1.read", "d1.write", "offline_access")
 
-    suspend fun signIn(open: (String) -> Unit): CloudflareTokens = withContext(Dispatchers.IO) {
-        val redirect = LoopbackRedirect()
+    suspend fun signIn(returnMessage: String, open: (String) -> Unit): CloudflareTokens = withContext(Dispatchers.IO) {
+        val redirect = LoopbackRedirect(returnMessage)
         try {
             val verifier = CloudflarePkce.randomString()
             val state = CloudflarePkce.randomString()
@@ -174,7 +174,7 @@ internal class CloudflareOAuth(private val clientId: String) {
  * `http://127.0.0.1:<port>` (the same form the Mac host uses), so no external redirect endpoint
  * is needed. Requests that are not the callback are answered and ignored.
  */
-internal class LoopbackRedirect : Closeable {
+internal class LoopbackRedirect(private val returnMessage: String) : Closeable {
 
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply {
         soTimeout = 1_000
@@ -212,11 +212,12 @@ internal class LoopbackRedirect : Closeable {
                             }
                             val values = if (method == "GET") parseQuery(target) else emptyMap()
                             val response = if (isCallback(values, state)) {
-                                "Sign-in received. You can return to Pinnace."
+                                returnMessage
                             } else {
                                 "Waiting for the Cloudflare sign-in to finish."
                             }
-                            val body = "<!doctype html><meta charset=utf-8><p>$response</p>"
+                            val body = "<!doctype html><meta charset=utf-8>" +
+                                "<meta name=viewport content=\"width=device-width, initial-scale=1\"><p>$response</p>"
                             val bodyBytes = body.toByteArray(Charsets.UTF_8)
                             connection.getOutputStream().use { output ->
                                 output.write(

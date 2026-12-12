@@ -379,6 +379,8 @@
     <string name="remote_access_title">远程接入</string>
     <string name="remote_tailscale_title">Tailscale</string>
     <string name="remote_cloudflare_title">Cloudflare</string>
+    <string name="remote_cloudflare_browser_close">请关闭此页面，返回 Pinnace。</string>
+    <string name="remote_browser_unavailable">没有可用于打开登录页面的浏览器。</string>
     <string name="remote_tailscale_body">用用户态内嵌节点加入 tailnet，不占用系统 VPN 槽位。</string>
     <string name="remote_cloudflare_body">使用你自己的 Cloudflare 账号中的信箱和 TURN 中继。</string>
     <string name="remote_sign_in">登录</string>

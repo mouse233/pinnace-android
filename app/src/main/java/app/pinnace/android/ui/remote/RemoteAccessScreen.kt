@@ -1,6 +1,9 @@
 package app.pinnace.android.ui.remote
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
@@ -249,7 +253,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val cloudflare by container.cloudflare.state.collectAsState()
     val resources = LocalResources.current
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -260,8 +264,9 @@ fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 
     fun openBrowser(url: String) {
         try {
-            uriHandler.openUri(url)
-        } catch (_: Exception) {
+            CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+        } catch (_: ActivityNotFoundException) {
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.remote_browser_unavailable)) }
         }
     }
 
