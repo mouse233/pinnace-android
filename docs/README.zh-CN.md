@@ -18,6 +18,10 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 > - 当前为早期预览版本，可能存在较多 Bug，欢迎提交 [Issue](https://github.com/mouse233/pinnace-android/issues) 和 [PR](https://github.com/mouse233/pinnace-android/pulls)。
 > - 预编译版本暂未配置 Cloudflare OAuth Client，该功能仍在评估中。
 
+<p align="center">
+  <img src="assets/screenshots.jpg" width="600" alt="Pinnace Android 的设备列表、远程桌面、启动器、流量统计、连接设置和应用设置">
+</p>
+
 ## 当前状态
 
 协议固定在 `PinnaceHost v0.1.6`（`2b45092`，Protocol v1）。上游 Rust 核心与协议向量测试、Go

@@ -7,6 +7,9 @@ launcher and display-correctness work; it changes no build inputs, permissions o
 
 ## Installable artifact
 
+- The `v0.1.0` release uses Android `versionName` `0.1.0` and base `versionCode` `3`.
+  Gradle writes these values into the packaged `AndroidManifest.xml`. The split APK version codes
+  are `30` for universal, `31` for `arm64-v8a`, and `32` for `x86_64`.
 - `./gradlew :app:assembleDebug` produces `app/build/outputs/apk/debug/app-debug.apk`.
 - It is installable on Android 12 (API 31) and later, `arm64-v8a` first; `x86_64` exists for the
   emulator. There is no 32-bit ABI.
