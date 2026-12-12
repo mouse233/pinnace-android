@@ -81,6 +81,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
@@ -158,6 +159,9 @@ fun EditHostScreen(
     var bitrateIndex by remember { mutableIntStateOf(BITRATE_PRESETS_MBPS.indexOf(20)) }
     var hdrEnabled by remember { mutableStateOf(false) }
     val addresses = remember { mutableStateListOf(AddressField()) }
+    var addressesExpanded by remember {
+        mutableStateOf(profileId == null && draftHost.isNullOrBlank())
+    }
     val tunnels by wireGuard.tunnels.collectAsState(emptyList())
     var wireGuardEnabled by remember { mutableStateOf(false) }
     var wireGuardExpanded by remember { mutableStateOf(false) }
@@ -175,6 +179,8 @@ fun EditHostScreen(
     var forgetOpen by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    var directStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
+    var directChecking by remember { mutableStateOf(false) }
     var wireGuardStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
     var wireGuardChecking by remember { mutableStateOf(false) }
     var tailscaleStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
@@ -236,8 +242,23 @@ fun EditHostScreen(
         }
     }
 
-    // Automatically check WireGuard, Tailscale, and Cloudflare reachability for existing hosts.
+    // Automatically check Direct, WireGuard, Tailscale, and Cloudflare reachability for existing hosts.
     val isolatedWireGuard = wireGuardEnabled && wireGuardOnly
+    LaunchedEffect(existing?.id, existing?.addresses, existing?.hostKey, isolatedWireGuard) {
+        val profile = existing ?: return@LaunchedEffect
+        if (isolatedWireGuard ||
+            profile.addresses.isEmpty() ||
+            !LocalNetworkPermission.isGranted(context)
+        ) {
+            directStatus = null
+            directChecking = false
+            return@LaunchedEffect
+        }
+        directChecking = true
+        directStatus = probe.probeDirect(profile.addresses, profile.hostKey).asRemoteRouteStatus()
+        directChecking = false
+    }
+
     LaunchedEffect(existing?.id, existing?.wireGuard) {
         val profile = existing ?: return@LaunchedEffect
         if (profile.wireGuard == null) {
@@ -337,10 +358,14 @@ fun EditHostScreen(
         } else {
             existing?.addresses ?: emptyList()
         }
-        if (invalidHost || invalidPort) return
+        if (invalidHost || invalidPort) {
+            addressesExpanded = true
+            return
+        }
         if (!wireGuardEnabled && parsed.isEmpty() && !hasRemoteIdentity) {
             if (addresses.isEmpty()) addresses.add(AddressField())
             noAddress = true
+            addressesExpanded = true
             return
         }
         scope.launch {
@@ -411,6 +436,9 @@ fun EditHostScreen(
         targetOutsideTunnel = false
         val wgOnly = wireGuardEnabled && wireGuardOnly
         val parsedNow = if (!wgOnly) parseAddresses() else emptyList()
+        if (!wgOnly && (invalidHost || invalidPort)) {
+            addressesExpanded = true
+        }
         if (!wgOnly &&
             parsedNow.isNotEmpty() &&
             !LocalNetworkPermission.isGranted(context) &&
@@ -429,6 +457,9 @@ fun EditHostScreen(
                     existing?.addresses ?: emptyList()
                 }
                 if (!wireGuardEnabled && parsed.isEmpty() && !hasRemoteIdentity) {
+                    if (addresses.isEmpty()) addresses.add(AddressField())
+                    noAddress = true
+                    addressesExpanded = true
                     testResult = resources.getString(R.string.test_no_address)
                     return@launch
                 }
@@ -465,8 +496,16 @@ fun EditHostScreen(
                     coroutineScope {
                         val directJob = async {
                             if (parsed.isNotEmpty() && LocalNetworkPermission.isGranted(context)) {
-                                probe.probeDirect(parsed, profile.hostKey)
+                                directChecking = true
+                                try {
+                                    probe.probeDirect(parsed, profile.hostKey).also {
+                                        directStatus = it.asRemoteRouteStatus()
+                                    }
+                                } finally {
+                                    directChecking = false
+                                }
                             } else {
+                                directStatus = null
                                 null
                             }
                         }
@@ -658,99 +697,174 @@ fun EditHostScreen(
                 ExpressiveGroupCard {
                     if (!isolatedWireGuard) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.edit_addresses_title),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                TextButton(onClick = { addresses.add(AddressField()) }) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.symbol_add),
-                                        contentDescription = null,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(R.string.remote_add))
-                                }
-                            }
-                            if (addresses.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.edit_addresses_optional_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            addresses.forEachIndexed { index, field ->
-                                val hostError = invalidHost && Addresses.canonicalIp(field.host) == null
-                                val portError = invalidPort &&
-                                    Addresses.parsePort(field.port.ifBlank { DEFAULT_HOST_PORT.toString() }) == null
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val collapsedSummary = formatAddressSummary(addresses)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { addressesExpanded = !addressesExpanded }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    OutlinedTextField(
-                                        value = field.host,
-                                        onValueChange = {
-                                            field.host = it
-                                            invalidHost = false
-                                            noAddress = false
-                                        },
-                                        label = { Text(stringResource(R.string.address_label)) },
-                                        placeholder = { Text(stringResource(R.string.address_hint)) },
-                                        singleLine = true,
-                                        shape = fieldShape,
-                                        isError = hostError || noAddress,
-                                        supportingText = when {
-                                            hostError -> {
-                                                { Text(stringResource(R.string.address_invalid)) }
-                                            }
-                                            noAddress && index == 0 -> {
-                                                { Text(stringResource(R.string.at_least_one_address)) }
-                                            }
-                                            else -> null
-                                        },
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Ascii,
-                                            imeAction = ImeAction.Next,
-                                        ),
-                                        modifier = Modifier.weight(1.6f),
+                                    Icon(
+                                        painter = painterResource(R.drawable.symbol_route),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp),
                                     )
-                                    OutlinedTextField(
-                                        value = field.port,
-                                        onValueChange = {
-                                            field.port = it
-                                            invalidPort = false
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.edit_addresses_title),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Icon(
+                                                painter = painterResource(
+                                                    if (addressesExpanded) {
+                                                        R.drawable.symbol_expand_less
+                                                    } else {
+                                                        R.drawable.symbol_keyboard_arrow_down
+                                                    },
+                                                ),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        if (!addressesExpanded) {
+                                            Text(
+                                                text = collapsedSummary
+                                                    ?: stringResource(R.string.edit_addresses_none),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    RouteStatusBadge(
+                                        checking = directChecking,
+                                        label = directStatus?.let {
+                                            stringResource(R.string.edit_wireguard_ms, it.millis)
                                         },
-                                        label = { Text(stringResource(R.string.port_label)) },
-                                        placeholder = { Text(DEFAULT_HOST_PORT.toString()) },
-                                        singleLine = true,
-                                        shape = fieldShape,
-                                        isError = portError,
-                                        supportingText = if (portError) {
-                                            { Text(stringResource(R.string.port_invalid)) }
-                                        } else {
-                                            null
-                                        },
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Number,
-                                            imeAction = ImeAction.Done,
-                                        ),
-                                        modifier = Modifier.weight(0.9f),
                                     )
-                                    if (addresses.size > 1 || hasRemoteIdentity || wireGuardEnabled) {
-                                        IconButton(
-                                            onClick = { addresses.removeAt(index) },
-                                            modifier = Modifier.padding(top = 6.dp),
+                                }
+
+                                AnimatedVisibility(
+                                    visible = addressesExpanded,
+                                    enter = expandVertically(motion.defaultSpatialSpec()) +
+                                        fadeIn(motion.defaultEffectsSpec()),
+                                    exit = shrinkVertically(motion.fastSpatialSpec()) +
+                                        fadeOut(motion.fastEffectsSpec()),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (addresses.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.edit_addresses_optional_hint),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        addresses.forEachIndexed { index, field ->
+                                            val hostError = invalidHost &&
+                                                Addresses.canonicalIp(field.host) == null
+                                            val portError = invalidPort &&
+                                                Addresses.parsePort(
+                                                    field.port.ifBlank { DEFAULT_HOST_PORT.toString() },
+                                                ) == null
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = field.host,
+                                                    onValueChange = {
+                                                        field.host = it
+                                                        invalidHost = false
+                                                        noAddress = false
+                                                        directStatus = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.address_label)) },
+                                                    placeholder = { Text(stringResource(R.string.address_hint)) },
+                                                    singleLine = true,
+                                                    shape = fieldShape,
+                                                    isError = hostError || noAddress,
+                                                    supportingText = when {
+                                                        hostError -> {
+                                                            { Text(stringResource(R.string.address_invalid)) }
+                                                        }
+                                                        noAddress && index == 0 -> {
+                                                            { Text(stringResource(R.string.at_least_one_address)) }
+                                                        }
+                                                        else -> null
+                                                    },
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Ascii,
+                                                        imeAction = ImeAction.Next,
+                                                    ),
+                                                    modifier = Modifier.weight(1.6f),
+                                                )
+                                                OutlinedTextField(
+                                                    value = field.port,
+                                                    onValueChange = {
+                                                        field.port = it
+                                                        invalidPort = false
+                                                        directStatus = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.port_label)) },
+                                                    placeholder = { Text(DEFAULT_HOST_PORT.toString()) },
+                                                    singleLine = true,
+                                                    shape = fieldShape,
+                                                    isError = portError,
+                                                    supportingText = if (portError) {
+                                                        { Text(stringResource(R.string.port_invalid)) }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Number,
+                                                        imeAction = ImeAction.Done,
+                                                    ),
+                                                    modifier = Modifier.weight(0.9f),
+                                                )
+                                                if (addresses.size > 1 || hasRemoteIdentity || wireGuardEnabled) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            addresses.removeAt(index)
+                                                            directStatus = null
+                                                        },
+                                                        modifier = Modifier.padding(top = 6.dp),
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.symbol_close),
+                                                            contentDescription = stringResource(R.string.remove_address),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                addresses.add(AddressField())
+                                                noAddress = false
+                                            },
                                         ) {
                                             Icon(
-                                                painter = painterResource(R.drawable.symbol_close),
-                                                contentDescription = stringResource(R.string.remove_address),
+                                                painter = painterResource(R.drawable.symbol_add),
+                                                contentDescription = null,
                                             )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.add_address))
                                         }
                                     }
                                 }
@@ -772,9 +886,9 @@ fun EditHostScreen(
                                 )
                             }
                         }
-                    }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
@@ -850,35 +964,12 @@ fun EditHostScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
-                                if (wireGuardChecking) {
-                                    LoadingIndicator(modifier = Modifier.size(18.dp))
-                                } else if (wireGuardStatus != null) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.edit_wireguard_ms,
-                                                wireGuardStatus?.millis ?: 0L,
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.symbol_check),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.padding(3.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                                RouteStatusBadge(
+                                    checking = wireGuardChecking,
+                                    label = wireGuardStatus?.let {
+                                        stringResource(R.string.edit_wireguard_ms, it.millis)
+                                    },
+                                )
                             }
                         }
 
@@ -1462,6 +1553,39 @@ internal fun hasSessionChanges(previous: HostProfile, updated: HostProfile): Boo
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun RouteStatusBadge(
+    checking: Boolean,
+    label: String?,
+) {
+    if (checking) {
+        LoadingIndicator(modifier = Modifier.size(18.dp))
+    } else if (label != null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.symbol_check),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(3.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AutoRemoteRouteRow(
     @DrawableRes icon: Int,
     title: String,
@@ -1488,33 +1612,34 @@ private fun AutoRemoteRouteRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
-        if (checking) {
-            LoadingIndicator(modifier = Modifier.size(18.dp))
-        } else if (status != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = stringResource(pathKindLabelRes(status.kind)),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.symbol_check),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(3.dp),
-                    )
-                }
-            }
+        RouteStatusBadge(
+            checking = checking,
+            label = status?.let { stringResource(pathKindLabelRes(it.kind)) },
+        )
+    }
+}
+
+private fun formatAddressSummary(fields: List<AddressField>): String? =
+    formatAddressSummaryPairs(fields.map { it.host to it.port })
+
+internal fun formatAddressSummaryPairs(fields: List<Pair<String, String>>): String? {
+    val formatted = fields.mapNotNull { (rawHost, rawPort) ->
+        val host = rawHost.trim()
+        if (host.isEmpty()) return@mapNotNull null
+        val port = rawPort.trim().ifBlank { DEFAULT_HOST_PORT.toString() }
+        if (host.contains(':') && !host.startsWith("[")) {
+            "[$host]:$port"
+        } else {
+            "$host:$port"
         }
     }
+    return formatted.takeIf { it.isNotEmpty() }?.joinToString(", ")
+}
+
+internal fun HostReachability.asRemoteRouteStatus(): RemoteRouteStatus? = when (this) {
+    is HostReachability.Online -> RemoteRouteStatus(kind, millis)
+    is HostReachability.Reachable -> RemoteRouteStatus(null, millis)
+    else -> null
 }
 
 private fun pathKindLabelRes(kind: PathKind?): Int = when (kind) {
