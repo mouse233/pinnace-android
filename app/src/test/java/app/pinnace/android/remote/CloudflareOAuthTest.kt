@@ -47,7 +47,8 @@ class CloudflareOAuthTest {
     }
 
     @Test fun loopbackRedirectHandlesFaviconAndMalformedQueryBeforeCallback() = runBlocking {
-        val redirect = LoopbackRedirect()
+        val returnMessage = "请关闭此页面，返回 Pinnace。"
+        val redirect = LoopbackRedirect(returnMessage)
         try {
             val port = redirect.url.substringAfterLast(':').toInt()
             val waiter = async(Dispatchers.IO) { redirect.await(state = "expected-state", timeoutMs = 5_000) }
@@ -79,8 +80,9 @@ class CloudflareOAuthTest {
                     socket.getOutputStream().write(
                         "GET /?code=wrong&state=other-state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".toByteArray(),
                     )
-                    val status = socket.getInputStream().bufferedReader().readLine()
-                    assertTrue(status.contains("200"))
+                    val response = socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
+                    assertTrue(response.startsWith("HTTP/1.1 200"))
+                    assertFalse(response.contains(returnMessage))
                 }
 
                 // Valid callback resolves await().
@@ -89,8 +91,9 @@ class CloudflareOAuthTest {
                     socket.getOutputStream().write(
                         "GET /?code=ok-code&state=expected-state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".toByteArray(),
                     )
-                    val status = socket.getInputStream().bufferedReader().readLine()
-                    assertTrue(status.contains("200"))
+                    val response = socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
+                    assertTrue(response.startsWith("HTTP/1.1 200"))
+                    assertTrue(response.contains(returnMessage))
                 }
             }
 

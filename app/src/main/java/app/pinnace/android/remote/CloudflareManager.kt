@@ -1,6 +1,7 @@
 package app.pinnace.android.remote
 
 import android.content.Context
+import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.IdentityStorage
@@ -47,7 +48,7 @@ data class CloudflareState(
  * one answer per attempt. TLS with the pinned host key still decides who is at the other end.
  */
 class CloudflareManager(
-    context: Context,
+    private val context: Context,
     private val identityStorage: IdentityStorage,
     clientId: String,
 ) {
@@ -102,7 +103,8 @@ class CloudflareManager(
         }
         _state.update { it.copy(busy = true, error = null, authUrl = null) }
         try {
-            val tokens = oauth.signIn { url -> _state.update { it.copy(authUrl = url) } }
+            val returnMessage = context.getString(R.string.remote_cloudflare_browser_close)
+            val tokens = oauth.signIn(returnMessage) { url -> _state.update { it.copy(authUrl = url) } }
             store.write(json.encodeToString(CloudflareTokens.serializer(), tokens))
             sessionMutex.withLock {
                 session = makeSession(tokens)

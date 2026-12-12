@@ -381,6 +381,8 @@
     <string name="remote_access_title">Remote access</string>
     <string name="remote_tailscale_title">Tailscale</string>
     <string name="remote_cloudflare_title">Cloudflare</string>
+    <string name="remote_cloudflare_browser_close">Close this page to return to Pinnace.</string>
+    <string name="remote_browser_unavailable">No browser is available to open the sign-in page.</string>
     <string name="remote_tailscale_body">Join a tailnet with the embedded userspace node. No VPN slot is used.</string>
     <string name="remote_cloudflare_body">Use the mailbox and TURN relay in your own Cloudflare account.</string>
     <string name="remote_sign_in">Sign in</string>

@@ -55,6 +55,7 @@ Direct dependencies, all under the Apache License 2.0 unless noted:
 | --- | --- | --- |
 | AndroidX Core KTX | 1.19.1 | Apache-2.0 |
 | AndroidX Activity Compose | 1.13.0 | Apache-2.0 |
+| AndroidX Browser | 1.10.0 | Apache-2.0 |
 | AndroidX Concurrent Futures | 1.2.0 | Apache-2.0 |
 | AndroidX Lifecycle (runtime, viewmodel-compose, viewmodel-navigation3) | 2.11.1 | Apache-2.0 |
 | AndroidX Navigation 3 (runtime, ui) | 1.3.0-alpha06 | Apache-2.0 |
@@ -342,6 +343,7 @@ Generated from `native/PinnaceHost/Core/Cargo.lock` (`pinnace-ffi`, `aarch64-lin
 - `androidx.arch.core:core-common` 2.2.0 — Apache-2.0
 - `androidx.arch.core:core-runtime` 2.2.0 — Apache-2.0
 - `androidx.autofill:autofill` 1.0.0 — Apache-2.0
+- `androidx.browser:browser` 1.10.0 — Apache-2.0
 - `androidx.collection:collection` 1.7.0 — Apache-2.0
 - `androidx.collection:collection-jvm` 1.7.0 — Apache-2.0
 - `androidx.collection:collection-ktx` 1.7.0 — Apache-2.0
