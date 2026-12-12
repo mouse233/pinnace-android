@@ -26,6 +26,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One way of reaching a host. The address handed to the Rust path group is
@@ -160,6 +162,9 @@ class SavedRouteProvider(
         cloudflare.ensureRestored()
 
         val directAddresses = profile.addresses
+        val wgBinding = profile.wireGuard
+        val wgTunnel = wgBinding?.let { repository.get(it.tunnelId) }
+        val wgValidTunnel = wgTunnel?.takeIf { WireGuardRoutes.covers(it.config, wgBinding.targetHost) }
         val tailscaleEligible = tailnet.state.value.signedIn &&
             (profile.hostKey != null || profile.tailnetIp != null)
         val cloudflareTarget = profile.hostKey ?: profile.cloudflareTargetKey
@@ -167,21 +172,41 @@ class SavedRouteProvider(
             cloudflare.state.value.signedIn &&
             cloudflareTarget != null
 
-        if (directAddresses.isEmpty() && !tailscaleEligible && !cloudflareEligible) {
-            throw RouteUnavailable("Add an address or sign in to Tailscale or Cloudflare.")
+        if (directAddresses.isEmpty() && wgValidTunnel == null && !tailscaleEligible && !cloudflareEligible) {
+            if (wgBinding != null && wgTunnel == null) {
+                throw RouteUnavailable("The selected WireGuard tunnel no longer exists.")
+            }
+            if (wgBinding != null && wgTunnel != null) {
+                throw RouteUnavailable("${wgBinding.targetHost} is not covered by the tunnel's AllowedIPs.")
+            }
+            throw RouteUnavailable("Add an address or configure WireGuard, Tailscale, or Cloudflare.")
         }
 
         val routes = buildList {
             directAddresses.forEach { add(ConnectionRoute.Direct(it)) }
+            if (wgValidTunnel != null) {
+                add(
+                    ConnectionRoute.WireGuard(
+                        localAddress = HostAddress(LOOPBACK, 0),
+                        tunnelName = wgValidTunnel.name,
+                        target = HostAddress(wgBinding.targetHost, wgBinding.targetPort),
+                    ),
+                )
+            }
             if (tailscaleEligible) add(ConnectionRoute.Tailscale(profile.tailnetIp, profile.displayName))
             if (cloudflareEligible) add(ConnectionRoute.Cloudflare(profile.displayName))
         }
 
         val leaseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val cloudflareAttempt = AtomicReference<CloudflareAttempt?>(null)
+        val wgMutex = Mutex()
+        val wgLeaseRef = AtomicReference<WireGuardTunnelManager.RouteLease?>(null)
         val released = AtomicBoolean(false)
         val hasDirect = directAddresses.isNotEmpty()
-        val remoteCount = (if (tailscaleEligible) 1 else 0) + (if (cloudflareEligible) 1 else 0)
+        val hasWireGuard = wgValidTunnel != null
+        val remoteCount = (if (hasWireGuard) 1 else 0) +
+            (if (tailscaleEligible) 1 else 0) +
+            (if (cloudflareEligible) 1 else 0)
         val exhaustedSignal = if (remoteCount > 0) CompletableDeferred<Unit>() else null
         val prepareBudget = when {
             cloudflareEligible -> 120_000L
@@ -194,12 +219,49 @@ class SavedRouteProvider(
             15_000L
         }
 
+        suspend fun getOrStartWgLease(): WireGuardTunnelManager.RouteLease? {
+            val tunnel = wgValidTunnel ?: return null
+            val binding = wgBinding
+            if (released.get()) return null
+            wgLeaseRef.get()?.let { return it }
+            return wgMutex.withLock {
+                if (released.get()) return@withLock null
+                wgLeaseRef.get()?.let { return@withLock it }
+                val started = tunnels.acquireRoute(
+                    key = tunnel.id,
+                    config = tunnel.config,
+                    targetHost = binding.targetHost,
+                    targetPort = binding.targetPort,
+                )
+                if (released.get()) {
+                    started.release()
+                    null
+                } else {
+                    wgLeaseRef.set(started)
+                    started
+                }
+            }
+        }
+
         return RouteLease(
             routes = routes,
             release = {
                 released.set(true)
                 cloudflareAttempt.getAndSet(null)?.cancel()
+                wgLeaseRef.getAndSet(null)?.release()
                 leaseScope.coroutineContext[Job]?.cancel()
+            },
+            refreshAction = { wgLeaseRef.get()?.refresh() },
+            probeRemote = if (hasWireGuard) {
+                { timeoutMs ->
+                    try {
+                        getOrStartWgLease()?.probeTcp(timeoutMs)
+                    } catch (_: WireGuardNative.Failure) {
+                        null
+                    }
+                }
+            } else {
+                null
             },
             prepareBudgetMs = prepareBudget,
             connectBudgetMs = connectBudget,
@@ -236,6 +298,43 @@ class SavedRouteProvider(
                 val remaining = AtomicInteger(remoteCount)
                 val firstFailure = AtomicReference<Throwable?>(null)
 
+                fun finishRemoteJob() {
+                    if (remaining.decrementAndGet() == 0) {
+                        exhaustedSignal?.complete(Unit)
+                        if (!firstRemote.isCompleted) {
+                            val error = firstFailure.get()
+                            if (error != null) {
+                                firstRemote.completeExceptionally(error)
+                            } else {
+                                firstRemote.complete(false)
+                            }
+                        }
+                    }
+                }
+
+                if (hasWireGuard) {
+                    leaseScope.launch {
+                        try {
+                            val wgLease = getOrStartWgLease()
+                            if (wgLease != null) {
+                                group.addAddress(LOOPBACK, wgLease.localPort.toUShort())
+                                firstRemote.complete(true)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: WireGuardNative.Failure) {
+                            firstFailure.compareAndSet(
+                                null,
+                                RouteUnavailable(error.message ?: "The WireGuard tunnel could not start.", error),
+                            )
+                        } catch (error: Throwable) {
+                            firstFailure.compareAndSet(null, error)
+                        } finally {
+                            finishRemoteJob()
+                        }
+                    }
+                }
+
                 if (tailscaleEligible) {
                     val tailscaleLabel = "Tailscale · ${profile.tailnetIp ?: profile.displayName}"
                     leaseScope.launch {
@@ -247,17 +346,7 @@ class SavedRouteProvider(
                         } catch (error: Throwable) {
                             firstFailure.compareAndSet(null, error)
                         } finally {
-                            if (remaining.decrementAndGet() == 0) {
-                                exhaustedSignal?.complete(Unit)
-                                if (!firstRemote.isCompleted) {
-                                    val error = firstFailure.get()
-                                    if (error != null) {
-                                        firstRemote.completeExceptionally(error)
-                                    } else {
-                                        firstRemote.complete(false)
-                                    }
-                                }
-                            }
+                            finishRemoteJob()
                         }
                     }
                 }
@@ -286,17 +375,7 @@ class SavedRouteProvider(
                         } catch (error: Throwable) {
                             firstFailure.compareAndSet(null, error)
                         } finally {
-                            if (remaining.decrementAndGet() == 0) {
-                                exhaustedSignal?.complete(Unit)
-                                if (!firstRemote.isCompleted) {
-                                    val error = firstFailure.get()
-                                    if (error != null) {
-                                        firstRemote.completeExceptionally(error)
-                                    } else {
-                                        firstRemote.complete(false)
-                                    }
-                                }
-                            }
+                            finishRemoteJob()
                         }
                     }
                 }

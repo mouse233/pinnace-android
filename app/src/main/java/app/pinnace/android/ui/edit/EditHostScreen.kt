@@ -4,13 +4,11 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -151,7 +149,8 @@ fun EditHostScreen(
     var hdrEnabled by remember { mutableStateOf(false) }
     val addresses = remember { mutableStateListOf(AddressField()) }
     val tunnels by wireGuard.tunnels.collectAsState(emptyList())
-    var connectionMode by remember { mutableStateOf(ConnectionMode.Direct) }
+    var wireGuardEnabled by remember { mutableStateOf(false) }
+    var wireGuardOnly by remember { mutableStateOf(false) }
     var selectedTunnelId by remember { mutableStateOf<String?>(null) }
     var targetHost by remember { mutableStateOf("") }
     var targetPort by remember { mutableStateOf(DEFAULT_HOST_PORT.toString()) }
@@ -165,6 +164,8 @@ fun EditHostScreen(
     var forgetOpen by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    var wireGuardStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
+    var wireGuardChecking by remember { mutableStateOf(false) }
     var tailscaleStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
     var tailscaleChecking by remember { mutableStateOf(false) }
     var cloudflareStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
@@ -205,13 +206,18 @@ fun EditHostScreen(
         maxFps = profile.maxFps
         bitrateIndex = nearestBitrateIndex(profile.maxBitrate)
         hdrEnabled = profile.hdrEnabled
-        connectionMode = if (profile.usesWireGuardOnly) ConnectionMode.WireGuard else ConnectionMode.Direct
+        wireGuardEnabled = profile.wireGuard != null
+        wireGuardOnly = profile.usesWireGuardOnly
         selectedTunnelId = profile.wireGuard?.tunnelId
         targetHost = profile.wireGuard?.targetHost.orEmpty()
         targetPort = (profile.wireGuard?.targetPort ?: DEFAULT_HOST_PORT).toString()
         addresses.clear()
         if (profile.addresses.isEmpty()) {
-            if (profile.hostKey == null && profile.tailnetIp == null && profile.cloudflareTargetKey == null) {
+            if (profile.hostKey == null &&
+                profile.wireGuard == null &&
+                profile.tailnetIp == null &&
+                profile.cloudflareTargetKey == null
+            ) {
                 addresses.add(AddressField())
             }
         } else {
@@ -219,10 +225,23 @@ fun EditHostScreen(
         }
     }
 
-    // Automatically check Tailscale & Cloudflare reachability for existing hosts when signed in.
-    LaunchedEffect(existing?.id, tailnetState?.value?.signedIn, connectionMode) {
+    // Automatically check WireGuard, Tailscale, and Cloudflare reachability for existing hosts.
+    val isolatedWireGuard = wireGuardEnabled && wireGuardOnly
+    LaunchedEffect(existing?.id, existing?.wireGuard) {
         val profile = existing ?: return@LaunchedEffect
-        if (connectionMode != ConnectionMode.Direct || tailnetState?.value?.signedIn != true) {
+        if (profile.wireGuard == null) {
+            wireGuardStatus = null
+            wireGuardChecking = false
+            return@LaunchedEffect
+        }
+        wireGuardChecking = true
+        wireGuardStatus = probe.probeWireGuard(profile)
+        wireGuardChecking = false
+    }
+
+    LaunchedEffect(existing?.id, tailnetState?.value?.signedIn, isolatedWireGuard) {
+        val profile = existing ?: return@LaunchedEffect
+        if (isolatedWireGuard || tailnetState?.value?.signedIn != true) {
             tailscaleStatus = null
             tailscaleChecking = false
             return@LaunchedEffect
@@ -233,9 +252,9 @@ fun EditHostScreen(
         tailscaleChecking = false
     }
 
-    LaunchedEffect(existing?.id, cloudflareState?.value?.signedIn, connectionMode) {
+    LaunchedEffect(existing?.id, cloudflareState?.value?.signedIn, isolatedWireGuard) {
         val profile = existing ?: return@LaunchedEffect
-        if (connectionMode != ConnectionMode.Direct || cloudflareState?.value?.signedIn != true) {
+        if (isolatedWireGuard || cloudflareState?.value?.signedIn != true) {
             cloudflareStatus = null
             cloudflareChecking = false
             return@LaunchedEffect
@@ -299,26 +318,27 @@ fun EditHostScreen(
         noTunnel = false
         invalidTarget = false
         targetOutsideTunnel = false
-        // Direct addresses stay untouched while the WireGuard route is chosen;
+        val wgOnly = wireGuardEnabled && wireGuardOnly
+        // Direct addresses stay untouched while isolated WireGuard is chosen;
         // they are not used and must not be validated as if they were.
-        val parsed = if (connectionMode == ConnectionMode.Direct) {
+        val parsed = if (!wgOnly) {
             parseAddresses()
         } else {
             existing?.addresses ?: emptyList()
         }
         if (invalidHost || invalidPort) return
-        if (connectionMode == ConnectionMode.Direct && parsed.isEmpty() && !hasRemoteIdentity) {
+        if (!wireGuardEnabled && parsed.isEmpty() && !hasRemoteIdentity) {
             if (addresses.isEmpty()) addresses.add(AddressField())
             noAddress = true
             return
         }
         scope.launch {
-            val binding = if (connectionMode == ConnectionMode.WireGuard) resolveBinding() else null
-            if (connectionMode == ConnectionMode.WireGuard && binding == null) return@launch
+            val binding = if (wireGuardEnabled) resolveBinding() else null
+            if (wireGuardEnabled && binding == null) return@launch
             val fallback = name.trim().ifBlank {
                 parsed.firstOrNull()?.host
-                    ?: existing?.tailnetIp
                     ?: binding?.targetHost
+                    ?: existing?.tailnetIp
                     ?: "Pinnace host"
             }
             val current = existing
@@ -328,8 +348,9 @@ fun EditHostScreen(
                         id = UUID.randomUUID().toString(),
                         name = fallback,
                         addresses = parsed,
-                        connectionMode = connectionMode,
+                        connectionMode = ConnectionMode.Direct,
                         wireGuard = binding,
+                        wireGuardOnly = binding != null && wgOnly,
                         audioEnabled = soundEnabled,
                         automaticPerformance = automaticPerformance,
                         maxBitrate = BITRATE_PRESETS_MBPS[bitrateIndex] * 1_000_000,
@@ -344,8 +365,9 @@ fun EditHostScreen(
                 val updated = current.copy(
                     name = fallback,
                     addresses = parsed,
-                    connectionMode = connectionMode,
+                    connectionMode = ConnectionMode.Direct,
                     wireGuard = binding,
+                    wireGuardOnly = binding != null && wgOnly,
                     hostName = current.hostName,
                     audioEnabled = soundEnabled,
                     automaticPerformance = automaticPerformance,
@@ -373,39 +395,74 @@ fun EditHostScreen(
         invalidTarget = false
         noTunnel = false
         targetOutsideTunnel = false
-        val parsedNow = if (connectionMode == ConnectionMode.Direct) parseAddresses() else emptyList()
-        if (connectionMode == ConnectionMode.Direct && parsedNow.isNotEmpty() && !LocalNetworkPermission.isGranted(context) && !hasRemoteIdentity) {
+        val wgOnly = wireGuardEnabled && wireGuardOnly
+        val parsedNow = if (!wgOnly) parseAddresses() else emptyList()
+        if (!wgOnly &&
+            parsedNow.isNotEmpty() &&
+            !LocalNetworkPermission.isGranted(context) &&
+            !hasRemoteIdentity &&
+            !wireGuardEnabled
+        ) {
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
             return
         }
         scope.launch {
             testing = true
             try {
-                val parsed = if (connectionMode == ConnectionMode.Direct) {
+                val parsed = if (!wgOnly) {
                     parseAddresses()
                 } else {
                     existing?.addresses ?: emptyList()
                 }
-                if (connectionMode == ConnectionMode.Direct && parsed.isEmpty() && !hasRemoteIdentity) {
+                if (!wireGuardEnabled && parsed.isEmpty() && !hasRemoteIdentity) {
                     testResult = resources.getString(R.string.test_no_address)
                     return@launch
                 }
-                val binding = if (connectionMode == ConnectionMode.WireGuard) resolveBinding() else null
-                if (connectionMode == ConnectionMode.WireGuard && binding == null) {
+                val binding = if (wireGuardEnabled) resolveBinding() else null
+                if (wireGuardEnabled && binding == null) {
                     testResult = resources.getString(R.string.test_no_tunnel)
                     return@launch
                 }
                 val profile = (existing ?: HostProfile(id = "draft", name = name)).copy(
                     name = name,
                     addresses = parsed,
-                    connectionMode = connectionMode,
+                    connectionMode = ConnectionMode.Direct,
                     wireGuard = binding,
+                    wireGuardOnly = binding != null && wgOnly,
                 )
-                val overall = if (connectionMode == ConnectionMode.Direct) {
+                val overall = if (profile.usesWireGuardOnly) {
+                    wireGuardChecking = true
+                    try {
+                        val wgRes = probe.probeWireGuard(profile).also { wireGuardStatus = it }
+                        if (wgRes != null) {
+                            if (profile.hostKey != null) {
+                                HostReachability.Online(wgRes.millis, wgRes.kind, "WireGuard")
+                            } else {
+                                HostReachability.Reachable(wgRes.millis, "WireGuard")
+                            }
+                        } else {
+                            probe.probe(profile, allowCloudflare = false)
+                        }
+                    } finally {
+                        wireGuardChecking = false
+                    }
+                } else {
                     coroutineScope {
                         val directJob = async {
                             if (parsed.isNotEmpty() && LocalNetworkPermission.isGranted(context)) {
                                 probe.probeDirect(parsed, profile.hostKey)
+                            } else {
+                                null
+                            }
+                        }
+                        val wgJob = async {
+                            if (binding != null) {
+                                wireGuardChecking = true
+                                try {
+                                    probe.probeWireGuard(profile).also { wireGuardStatus = it }
+                                } finally {
+                                    wireGuardChecking = false
+                                }
                             } else {
                                 null
                             }
@@ -439,29 +496,32 @@ fun EditHostScreen(
                             }
                         }
                         val directRes = directJob.await()
+                        val wgRes = wgJob.await()
                         val tailRes = tailJob.await()
                         val cfRes = cfJob.await()
-                        when {
-                            directRes is HostReachability.Online -> directRes
-                            directRes is HostReachability.Reachable -> directRes
-                            tailRes != null -> HostReachability.Online(
-                                millis = tailRes.millis,
-                                kind = tailRes.kind,
-                                label = "Tailscale",
-                            )
 
-                            cfRes != null -> HostReachability.Online(
-                                millis = cfRes.millis,
-                                kind = cfRes.kind,
-                                label = "Cloudflare",
-                            )
+                        fun RemoteRouteStatus.asReachability(label: String): HostReachability =
+                            if (profile.hostKey != null) {
+                                HostReachability.Online(millis, kind, label)
+                            } else {
+                                HostReachability.Reachable(millis, label)
+                            }
 
-                            directRes != null -> directRes
-                            else -> probe.probe(profile, allowCloudflare = true)
+                        fun HostReachability.millisOrNull(): Long? = when (this) {
+                            is HostReachability.Online -> millis
+                            is HostReachability.Reachable -> millis
+                            else -> null
                         }
+
+                        val candidates = listOfNotNull(
+                            directRes?.takeIf { it.millisOrNull() != null },
+                            wgRes?.asReachability("WireGuard"),
+                            tailRes?.asReachability("Tailscale"),
+                            cfRes?.asReachability("Cloudflare"),
+                        )
+                        val fastest = candidates.minByOrNull { it.millisOrNull() ?: Long.MAX_VALUE }
+                        fastest ?: directRes ?: probe.probe(profile, allowCloudflare = true)
                     }
-                } else {
-                    probe.probe(profile)
                 }
                 testResult = when (overall) {
                     is HostReachability.Online -> resources.getString(
@@ -579,166 +639,224 @@ fun EditHostScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(stringResource(R.string.connection_route_title))
                 ExpressiveGroupCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TonalCircleIcon(R.drawable.symbol_route)
-                        Text(
-                            text = stringResource(R.string.connection_route_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    val routeOptions = listOf(ConnectionMode.Direct, ConnectionMode.WireGuard)
-                    ExpressiveSingleChoiceGroup(
-                        options = routeOptions,
-                        selected = connectionMode,
-                        onSelect = { mode ->
-                            connectionMode = mode
-                            if (mode == ConnectionMode.Direct && addresses.isEmpty() && !hasRemoteIdentity) {
-                                addresses.add(AddressField())
+                    if (!isolatedWireGuard) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.edit_addresses_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = { addresses.add(AddressField()) }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.symbol_add),
+                                        contentDescription = null,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.remote_add))
+                                }
                             }
-                        },
-                        label = { mode ->
-                            stringResource(
-                                when (mode) {
-                                    ConnectionMode.Direct -> R.string.route_direct
-                                    ConnectionMode.WireGuard -> R.string.route_wireguard
-                                    ConnectionMode.Tailscale, ConnectionMode.Cloudflare -> R.string.route_direct
-                                },
-                            )
-                        },
-                    )
-
-                    AnimatedContent(
-                        targetState = connectionMode,
-                        transitionSpec = {
-                            fadeIn(motion.defaultEffectsSpec())
-                                .togetherWith(fadeOut(motion.fastEffectsSpec()))
-                        },
-                        label = "route-fields",
-                    ) { mode ->
-                        if (mode == ConnectionMode.Direct) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (addresses.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.edit_addresses_optional_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            addresses.forEachIndexed { index, field ->
+                                val hostError = invalidHost && Addresses.canonicalIp(field.host) == null
+                                val portError = invalidPort &&
+                                    Addresses.parsePort(field.port.ifBlank { DEFAULT_HOST_PORT.toString() }) == null
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.edit_addresses_title),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    OutlinedTextField(
+                                        value = field.host,
+                                        onValueChange = {
+                                            field.host = it
+                                            invalidHost = false
+                                            noAddress = false
+                                        },
+                                        label = { Text(stringResource(R.string.address_label)) },
+                                        placeholder = { Text(stringResource(R.string.address_hint)) },
+                                        singleLine = true,
+                                        shape = fieldShape,
+                                        isError = hostError || noAddress,
+                                        supportingText = when {
+                                            hostError -> {
+                                                { Text(stringResource(R.string.address_invalid)) }
+                                            }
+                                            noAddress && index == 0 -> {
+                                                { Text(stringResource(R.string.at_least_one_address)) }
+                                            }
+                                            else -> null
+                                        },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Ascii,
+                                            imeAction = ImeAction.Next,
+                                        ),
+                                        modifier = Modifier.weight(1.6f),
                                     )
-                                    TextButton(onClick = { addresses.add(AddressField()) }) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.symbol_add),
-                                            contentDescription = null,
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.remote_add))
+                                    OutlinedTextField(
+                                        value = field.port,
+                                        onValueChange = {
+                                            field.port = it
+                                            invalidPort = false
+                                        },
+                                        label = { Text(stringResource(R.string.port_label)) },
+                                        placeholder = { Text(DEFAULT_HOST_PORT.toString()) },
+                                        singleLine = true,
+                                        shape = fieldShape,
+                                        isError = portError,
+                                        supportingText = if (portError) {
+                                            { Text(stringResource(R.string.port_invalid)) }
+                                        } else {
+                                            null
+                                        },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number,
+                                            imeAction = ImeAction.Done,
+                                        ),
+                                        modifier = Modifier.weight(0.9f),
+                                    )
+                                    if (addresses.size > 1 || hasRemoteIdentity || wireGuardEnabled) {
+                                        IconButton(
+                                            onClick = { addresses.removeAt(index) },
+                                            modifier = Modifier.padding(top = 6.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.symbol_close),
+                                                contentDescription = stringResource(R.string.remove_address),
+                                            )
+                                        }
                                     }
                                 }
-                                if (addresses.isEmpty()) {
+                            }
+                            if (tailscaleStatus != null || (tailscaleChecking && existing?.tailnetIp != null)) {
+                                AutoRemoteRouteRow(
+                                    icon = R.drawable.symbol_tailscale,
+                                    title = stringResource(R.string.edit_tailscale_reachable),
+                                    body = stringResource(R.string.edit_tailscale_reachable_body),
+                                    status = tailscaleStatus,
+                                    checking = tailscaleChecking,
+                                )
+                            }
+                            if (cloudflareStatus != null || (cloudflareChecking && existing?.cloudflareTargetKey != null)) {
+                                AutoRemoteRouteRow(
+                                    icon = R.drawable.symbol_cloudflare,
+                                    title = stringResource(R.string.edit_cloudflare_reachable),
+                                    body = stringResource(R.string.edit_cloudflare_reachable_body),
+                                    status = cloudflareStatus,
+                                    checking = cloudflareChecking,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.symbol_route),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.edit_wireguard_section),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (!wireGuardEnabled) {
                                     Text(
-                                        text = stringResource(R.string.edit_addresses_optional_hint),
+                                        text = stringResource(R.string.edit_wireguard_none),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                addresses.forEachIndexed { index, field ->
-                                    val hostError = invalidHost && Addresses.canonicalIp(field.host) == null
-                                    val portError = invalidPort &&
-                                        Addresses.parsePort(field.port.ifBlank { DEFAULT_HOST_PORT.toString() }) == null
+                            }
+                            if (!wireGuardEnabled) {
+                                TextButton(
+                                    onClick = {
+                                        wireGuardEnabled = true
+                                        noAddress = false
+                                        if (selectedTunnelId == null && tunnels.size == 1) {
+                                            selectedTunnelId = tunnels.first().id
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.edit_wireguard_configure))
+                                }
+                            } else {
+                                if (wireGuardChecking) {
+                                    LoadingIndicator(modifier = Modifier.size(18.dp))
+                                } else if (wireGuardStatus != null) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        OutlinedTextField(
-                                            value = field.host,
-                                            onValueChange = {
-                                                field.host = it
-                                                invalidHost = false
-                                                noAddress = false
-                                            },
-                                            label = { Text(stringResource(R.string.address_label)) },
-                                            placeholder = { Text(stringResource(R.string.address_hint)) },
-                                            singleLine = true,
-                                            shape = fieldShape,
-                                            isError = hostError || noAddress,
-                                            supportingText = when {
-                                                hostError -> {
-                                                    { Text(stringResource(R.string.address_invalid)) }
-                                                }
-                                                noAddress && index == 0 -> {
-                                                    { Text(stringResource(R.string.at_least_one_address)) }
-                                                }
-                                                else -> null
-                                            },
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Ascii,
-                                                imeAction = ImeAction.Next,
+                                        Text(
+                                            text = stringResource(
+                                                R.string.edit_wireguard_ms,
+                                                wireGuardStatus?.millis ?: 0L,
                                             ),
-                                            modifier = Modifier.weight(1.6f),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        OutlinedTextField(
-                                            value = field.port,
-                                            onValueChange = {
-                                                field.port = it
-                                                invalidPort = false
-                                            },
-                                            label = { Text(stringResource(R.string.port_label)) },
-                                            placeholder = { Text(DEFAULT_HOST_PORT.toString()) },
-                                            singleLine = true,
-                                            shape = fieldShape,
-                                            isError = portError,
-                                            supportingText = if (portError) {
-                                                { Text(stringResource(R.string.port_invalid)) }
-                                            } else {
-                                                null
-                                            },
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Number,
-                                                imeAction = ImeAction.Done,
-                                            ),
-                                            modifier = Modifier.weight(0.9f),
-                                        )
-                                        if (addresses.size > 1 || hasRemoteIdentity) {
-                                            IconButton(
-                                                onClick = { addresses.removeAt(index) },
-                                                modifier = Modifier.padding(top = 6.dp),
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.symbol_close),
-                                                    contentDescription = stringResource(R.string.remove_address),
-                                                )
-                                            }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.symbol_check),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.padding(3.dp),
+                                            )
                                         }
                                     }
                                 }
-                                if (tailscaleStatus != null || (tailscaleChecking && existing?.tailnetIp != null)) {
-                                    AutoRemoteRouteRow(
-                                        icon = R.drawable.symbol_tailscale,
-                                        title = stringResource(R.string.edit_tailscale_reachable),
-                                        body = stringResource(R.string.edit_tailscale_reachable_body),
-                                        status = tailscaleStatus,
-                                        checking = tailscaleChecking,
-                                    )
-                                }
-                                if (cloudflareStatus != null || (cloudflareChecking && existing?.cloudflareTargetKey != null)) {
-                                    AutoRemoteRouteRow(
-                                        icon = R.drawable.symbol_cloudflare,
-                                        title = stringResource(R.string.edit_cloudflare_reachable),
-                                        body = stringResource(R.string.edit_cloudflare_reachable_body),
-                                        status = cloudflareStatus,
-                                        checking = cloudflareChecking,
-                                    )
+                                TextButton(
+                                    onClick = {
+                                        wireGuardEnabled = false
+                                        wireGuardOnly = false
+                                        wireGuardStatus = null
+                                        noTunnel = false
+                                        invalidTarget = false
+                                        targetOutsideTunnel = false
+                                        if (addresses.isEmpty() && !hasRemoteIdentity) {
+                                            addresses.add(AddressField())
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.edit_wireguard_remove))
                                 }
                             }
-                        } else {
+                        }
+
+                        AnimatedVisibility(
+                            visible = wireGuardEnabled,
+                            enter = expandVertically(motion.defaultSpatialSpec()) +
+                                fadeIn(motion.defaultEffectsSpec()),
+                            exit = shrinkVertically(motion.fastSpatialSpec()) +
+                                fadeOut(motion.fastEffectsSpec()),
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val selectedName = tunnels
                                     .firstOrNull { it.id == selectedTunnelId }
@@ -848,6 +966,33 @@ fun EditHostScreen(
                                         modifier = Modifier.weight(0.9f),
                                     )
                                 }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.edit_wireguard_only),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.edit_wireguard_only_body),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = wireGuardOnly,
+                                        onCheckedChange = { wireGuardOnly = it },
+                                    )
+                                }
                             }
                         }
                     }
@@ -900,7 +1045,7 @@ fun EditHostScreen(
                         }
                     }
                 }
-                if (connectionMode == ConnectionMode.Direct) {
+                if (!isolatedWireGuard) {
                     Text(
                         text = stringResource(R.string.edit_routes_hint),
                         style = MaterialTheme.typography.bodySmall,
@@ -1223,11 +1368,9 @@ private fun nearestBitrateIndex(bps: Int?): Int {
     return BITRATE_PRESETS_MBPS.indices.minBy { abs(BITRATE_PRESETS_MBPS[it] - target) }
 }
 internal fun hasSessionChanges(previous: HostProfile, updated: HostProfile): Boolean {
-    if (previous.connectionMode != updated.connectionMode) return true
-    if (updated.connectionMode == ConnectionMode.Direct && previous.addresses != updated.addresses) {
-        return true
-    }
-    if (updated.connectionMode == ConnectionMode.WireGuard && previous.wireGuard != updated.wireGuard) {
+    if (previous.usesWireGuardOnly != updated.usesWireGuardOnly) return true
+    if (previous.wireGuard != updated.wireGuard) return true
+    if (!updated.usesWireGuardOnly && previous.addresses != updated.addresses) {
         return true
     }
     if (previous.audioEnabled != updated.audioEnabled) return true

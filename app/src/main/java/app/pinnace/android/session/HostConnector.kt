@@ -52,7 +52,11 @@ class HostConnector(
             routeProvider.acquire(profile)
         } catch (error: RouteUnavailable) {
             val failure = when {
-                profile.usesWireGuardOnly ->
+                profile.usesWireGuardOnly ||
+                    (profile.addresses.isEmpty() &&
+                        profile.wireGuard != null &&
+                        profile.tailnetIp == null &&
+                        profile.cloudflareTargetKey == null) ->
                     SessionFailure.WireGuardUnavailable(error.message ?: "The WireGuard tunnel is unavailable.")
 
                 profile.addresses.isEmpty() &&

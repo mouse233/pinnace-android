@@ -55,6 +55,8 @@ class AppContainer(context: Context) {
         routeProvider = routes,
         tailnet = tailnet,
         cloudflare = cloudflare,
+        tunnels = tunnels,
+        wireGuardRepository = wireGuard,
     )
     val nearby = NearbyDiscovery(context)
 

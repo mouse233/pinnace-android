@@ -115,6 +115,7 @@ fun DevicesScreen(
     fun runTest(profile: HostProfile) {
         if (!profile.usesWireGuardOnly &&
             profile.addresses.isEmpty() &&
+            profile.wireGuard == null &&
             profile.tailnetIp == null &&
             profile.cloudflareTargetKey == null &&
             profile.hostKey == null
@@ -182,13 +183,14 @@ fun DevicesScreen(
         val canReachLan = LocalNetworkPermission.isGranted(context)
         val tailnetSignedIn = container.tailnet.state.value.signedIn
         statuses = hosts.associate { profile ->
-            val directOnlyBlocked = !canReachLan &&
-                !profile.usesWireGuardOnly &&
-                !tailnetSignedIn
-            val remoteOnlyWithoutTailscale = !profile.usesWireGuardOnly &&
-                profile.addresses.isEmpty() &&
-                !(tailnetSignedIn && (profile.hostKey != null || profile.tailnetIp != null))
-            profile.id to if (directOnlyBlocked || remoteOnlyWithoutTailscale) {
+            val hasWireGuard = profile.wireGuard != null
+            val tailscaleEligible = !profile.usesWireGuardOnly &&
+                tailnetSignedIn &&
+                (profile.hostKey != null || profile.tailnetIp != null)
+            val directEligible = !profile.usesWireGuardOnly &&
+                profile.addresses.isNotEmpty() &&
+                canReachLan
+            profile.id to if (!directEligible && !hasWireGuard && !tailscaleEligible) {
                 HostReachability.Unknown
             } else {
                 HostReachability.Checking
@@ -197,18 +199,21 @@ fun DevicesScreen(
         val results = coroutineScope {
             hosts.map { profile ->
                 async {
+                    val hasWireGuard = profile.wireGuard != null
                     val tailscaleEligible = !profile.usesWireGuardOnly &&
                         tailnetSignedIn &&
                         (profile.hostKey != null || profile.tailnetIp != null)
+                    val directEligible = !profile.usesWireGuardOnly &&
+                        profile.addresses.isNotEmpty() &&
+                        canReachLan
                     // Foreground list never polls Cloudflare D1; only Direct/WireGuard/Tailscale run.
-                    if (!profile.usesWireGuardOnly && profile.addresses.isEmpty() && !tailscaleEligible) {
+                    if (!directEligible && !hasWireGuard && !tailscaleEligible) {
                         return@async profile.id to HostReachability.Unknown
                     }
                     // A cold WireGuard or Tailscale handshake may need longer than a LAN one;
                     // the timeout must not mark a reachable host offline.
                     val budget = when {
-                        profile.usesWireGuardOnly -> 12_000L
-                        tailscaleEligible -> 15_000L
+                        hasWireGuard || tailscaleEligible -> 15_000L
                         else -> 8_000L
                     }
                     profile.id to withTimeoutOrNull(budget) {
@@ -235,7 +240,12 @@ fun DevicesScreen(
     }
 
     fun test(profile: HostProfile) {
-        if (profile.connectionMode == app.pinnace.android.data.ConnectionMode.Direct &&
+        if (!profile.usesWireGuardOnly &&
+            profile.addresses.isNotEmpty() &&
+            profile.wireGuard == null &&
+            profile.tailnetIp == null &&
+            profile.cloudflareTargetKey == null &&
+            profile.hostKey == null &&
             !LocalNetworkPermission.isGranted(context)
         ) {
             pendingTest = profile

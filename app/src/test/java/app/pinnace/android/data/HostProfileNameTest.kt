@@ -2,7 +2,6 @@ package app.pinnace.android.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,14 +63,19 @@ class HostProfileNameTest {
         assertFalse(cloudflareOnly.usesWireGuardOnly)
         assertEquals("Cloudflare", cloudflareOnly.remoteRouteLabel)
 
-        val wireGuard = HostProfile(
+        val parallelWireGuard = HostProfile(
             id = "h3",
             name = "Mac",
-            connectionMode = ConnectionMode.WireGuard,
+            wireGuard = WireGuardBinding("wg-1", "10.8.0.5"),
+            wireGuardOnly = false,
             tailnetIp = "100.116.137.0",
             cloudflareTargetKey = "cf-key",
         )
-        assertTrue(wireGuard.usesWireGuardOnly)
-        assertNull(wireGuard.remoteRouteLabel)
+        assertFalse(parallelWireGuard.usesWireGuardOnly)
+        assertEquals("WireGuard · 10.8.0.5", parallelWireGuard.remoteRouteLabel)
+
+        val isolatedWireGuard = parallelWireGuard.copy(wireGuardOnly = true)
+        assertTrue(isolatedWireGuard.usesWireGuardOnly)
+        assertEquals("WireGuard · 10.8.0.5", isolatedWireGuard.remoteRouteLabel)
     }
 }
