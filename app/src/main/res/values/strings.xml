@@ -25,7 +25,7 @@
     <string name="nearby_permission_body">Pinnace needs local network access to find Macs on this Wi-Fi network.</string>
     <string name="nearby_permission_action">Allow</string>
     <string name="add_manually">Add manually</string>
-    <string name="add_manually_body">Enter host address and connection details.</string>
+    <string name="add_manually_body">Enter host address and connection details</string>
     <string name="add_first_device">Add your Mac</string>
     <string name="devices_empty_title">No devices yet</string>
     <string name="devices_empty_body">Run PinnaceHost on your Mac, then add its IP address.</string>

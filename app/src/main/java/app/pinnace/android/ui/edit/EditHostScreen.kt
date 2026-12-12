@@ -149,6 +149,9 @@ fun EditHostScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val motion = MaterialTheme.motionScheme
 
+    // A discovered host arrives with a draft address; the plain manual entry does not.
+    val addingManually = profileId == null && draftHost.isNullOrBlank()
+
     var existing by remember { mutableStateOf<HostProfile?>(null) }
     var name by remember { mutableStateOf("") }
     var desktopSize by remember { mutableStateOf(DesktopSizeMode.Native) }
@@ -160,9 +163,7 @@ fun EditHostScreen(
     var bitrateIndex by remember { mutableIntStateOf(BITRATE_PRESETS_MBPS.indexOf(20)) }
     var hdrEnabled by remember { mutableStateOf(false) }
     val addresses = remember { mutableStateListOf(AddressField()) }
-    var addressesExpanded by remember {
-        mutableStateOf(profileId == null && draftHost.isNullOrBlank())
-    }
+    var addressesExpanded by remember { mutableStateOf(addingManually) }
     val tunnels by wireGuard.tunnels.collectAsState(emptyList())
     var wireGuardEnabled by remember { mutableStateOf(false) }
     var wireGuardExpanded by remember { mutableStateOf(false) }
@@ -635,7 +636,11 @@ fun EditHostScreen(
                 title = {
                     Text(
                         stringResource(
-                            if (profileId == null) R.string.edit_add_title else R.string.edit_edit_title,
+                            when {
+                                profileId != null -> R.string.edit_edit_title
+                                addingManually -> R.string.add_manually
+                                else -> R.string.edit_add_title
+                            },
                         ),
                     )
                 },

@@ -24,7 +24,7 @@
     <string name="nearby_permission_body">Pinnace 需要本地网络权限才能发现在同一 Wi-Fi 上的 Mac。</string>
     <string name="nearby_permission_action">允许</string>
     <string name="add_manually">手动添加</string>
-    <string name="add_manually_body">输入主机地址和连接信息。</string>
+    <string name="add_manually_body">输入主机地址和连接信息</string>
     <string name="add_first_device">添加你的 Mac</string>
     <string name="devices_empty_title">还没有设备</string>
     <string name="devices_empty_body">在 Mac 上运行 PinnaceHost，然后添加它的 IP 地址。</string>
