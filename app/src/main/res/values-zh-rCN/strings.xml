@@ -188,12 +188,19 @@
     <string name="fps_value">%1$d 帧/秒</string>
     <string name="max_bitrate">最高码率</string>
     <string name="mbps_value">%1$d Mbps</string>
+    <string name="performance_footer_audio_on">含音频</string>
+    <string name="performance_footer_audio_off">仅视频</string>
+    <string name="performance_footer_automatic">自动模式在非计费网络下会提升至协议上限（最高 100 Mbps，帧率由主机决定，%3$s峰值约 %1$s/分钟）；在计费或蜂窝网络下会限制为 5 Mbps 与最高 30 帧/秒（峰值约 %2$s/分钟）。静止画面和文字的实际流量远低于上限。</string>
+    <string name="performance_footer_custom">自定义上限对非计费与计费网络均生效，不会在蜂窝网络下自动降级。按当前 %1$d Mbps 上限（%2$s）计算，峰值流量约 %3$s/分钟（约 %4$s/小时）；静止画面和轻度操作实际消耗会明显更低。</string>
     <string name="hdr">HDR</string>
     <string name="session_section">显示与会话</string>
     <string name="desktop_size_title">逻辑桌面</string>
     <string name="desktop_size_native">原生</string>
     <string name="desktop_size_pixel_perfect">1:1</string>
     <string name="desktop_size_large">大桌面</string>
+    <string name="desktop_size_footer_native">• 原生：按屏幕 dp 尺寸呈现（1 Mac 点 = 1 dp），文字大小最自然。若在小屏手机上遇到显示异常或窗口裁剪，可尝试切换到 1:1。</string>
+    <string name="desktop_size_footer_pixel_perfect">• 1:1：按物理像素 1:1 映射（对应 HiDPI @2x，且不小于原生尺寸），文字更锐利，在密度高于 2× 的手机上桌面空间也更宽裕。</string>
+    <string name="desktop_size_footer_large">• 大桌面：保持逻辑桌面至少 660 点宽，便于容纳最小尺寸较大的窗口并减少整体缩放，但文字与控件会相应变小。</string>
     <string name="fit_content">内容适配屏幕</string>
     <string name="observe_only">默认仅观看</string>
 
