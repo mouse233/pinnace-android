@@ -85,10 +85,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -97,6 +99,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -110,6 +113,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -248,8 +252,10 @@ fun RemoteScreen(
     val mode by session.mode.collectAsState()
     val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
-    // the same frame as the sheet instead of chasing it with a second animation.
-    var launcherFraction by remember(session) {
+    // the same frame as the sheet instead of chasing it with a second animation. The value is kept
+    // as a state object and read only from layout and draw, so a drag resizes the picture without
+    // recomposing this screen (and the launcher tree inside it) on every frame.
+    val launcherFraction = remember(session) {
         mutableFloatStateOf(
             if (mode == RemoteMode.LAUNCHER && (!launcherSupported || initialLauncherPrepared)) {
                 1f
@@ -259,7 +265,6 @@ fun RemoteScreen(
         )
     }
     val launcherTop = remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
-    val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
     val iconBlobs = remember(session) {
         KeyedBlobs<String>().apply { updateFrom(session.icons.value) }
@@ -629,15 +634,23 @@ fun RemoteScreen(
     // drawn by this client and has no video to keep, a locked Mac needs the unlock overlay, and no
     // session means nothing to watch.
     val pipWanted = streaming != null && mode == RemoteMode.REMOTE && launching == null && lockedUser == null
-    LaunchedEffect(pip, pipWanted, videoWindowBounds, inPip) {
+    // The picture's bounds feed the PiP source rect. They are observed from this coroutine instead
+    // of read in composition: the launcher's drag resizes the picture every frame, and a
+    // composition read here would recompose the whole screen with it.
+    LaunchedEffect(pip, pipWanted, inPip) {
         when {
-            !pipWanted -> pip?.setPictureInPicture(false, null)
+            !pipWanted -> {
+                pip?.setPictureInPicture(false, null)
+                return@LaunchedEffect
+            }
             // The PiP window already exists; changing its params mid-flight would fight the
             // system's transition.
-            inPip -> Unit
-            else -> pip?.setPictureInPicture(
+            inPip -> return@LaunchedEffect
+        }
+        snapshotFlow { videoWindowBounds }.collect { bounds ->
+            pip?.setPictureInPicture(
                 enabled = true,
-                sourceRect = videoWindowBounds.takeIf { it.width >= 1f && it.height >= 1f },
+                sourceRect = bounds.takeIf { it.width >= 1f && it.height >= 1f },
             )
         }
     }
@@ -880,12 +893,15 @@ fun RemoteScreen(
                     // The picture keeps the host's viewport (the BoxWithConstraints above) but
                     // its own bounds shrink behind the launcher. Resizing the surface rather
                     // than transforming it keeps the decoded picture sharp; the report above is
-                    // unaffected, so the host's display never changes with the launcher.
+                    // unaffected, so the host's display never changes with the launcher. The
+                    // fraction is read in the layout phase, so the drag only re-measures this
+                    // node instead of recomposing the screen.
                     Box(
                         modifier = Modifier
-                            .size(
-                                width = fittedWidth * backdrop.scale,
-                                height = fittedHeight * backdrop.scale,
+                            .launcherBackdropSize(
+                                width = fittedWidth,
+                                height = fittedHeight,
+                                progress = { launcherFraction.floatValue },
                             )
                             .onGloballyPositioned {
                                 videoWindowBounds = it.boundsInWindow()
@@ -1214,11 +1230,21 @@ fun RemoteScreen(
                             CaretIndicator(caret = caret, modifier = Modifier.fillMaxSize())
                         }
                         // Dim the picture while the launcher is in front, so the sheet reads as
-                        // the active surface instead of another panel drawn over a lit one.
+                        // the active surface instead of another panel drawn over a lit one. The
+                        // scrim reads the fraction in draw, so it follows the drag without
+                        // recomposing the screen.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = backdrop.dim)),
+                                .drawBehind {
+                                    drawRect(
+                                        Color.Black.copy(
+                                            alpha = launcherBackdrop(
+                                                launcherFraction.floatValue,
+                                            ).dim,
+                                        ),
+                                    )
+                                },
                         )
                     }
 
@@ -1311,7 +1337,7 @@ fun RemoteScreen(
                             barHeight = barSurfaceHeight,
                             moreExpanded = moreOpen && moreAnchor == MoreAnchor.Header,
                             moreMenu = moreMenu,
-                            onProgressChange = { launcherFraction = it },
+                            onProgressChange = { launcherFraction.floatValue = it },
                             onTopChange = { launcherTop.floatValue = it },
                             bar = { barContent(true) },
                         )
@@ -1542,6 +1568,25 @@ fun RemoteScreen(
                     .padding(bottom = barSurfaceHeight + 8.dp),
             )
         }
+    }
+}
+
+/**
+ * Measures the picture at [width] x [height] scaled by the launcher's backdrop at [progress], read
+ * in the layout phase. A drag then only re-measures this node instead of recomposing the screen
+ * around it, and the surface is resized (not transformed) so the decoded frame stays sharp.
+ */
+private fun Modifier.launcherBackdropSize(
+    width: Dp,
+    height: Dp,
+    progress: () -> Float,
+): Modifier = layout { measurable, _ ->
+    val scale = launcherBackdrop(progress()).scale
+    val scaledWidth = (width.toPx() * scale).roundToInt().coerceAtLeast(1)
+    val scaledHeight = (height.toPx() * scale).roundToInt().coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(scaledWidth, scaledHeight))
+    layout(scaledWidth, scaledHeight) {
+        placeable.place(0, 0)
     }
 }
 

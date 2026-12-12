@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -194,6 +193,19 @@ internal fun LauncherDrawer(
         var stageJob by remember { mutableStateOf<Job?>(null) }
         val stageSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
+        // The one progress value every part of the transition reads: the bar's opacity, the
+        // launcher's opacity, the handle, the surface insets and the picture behind. It is the
+        // drag itself, not a second animation that has to catch up. Every write to [heightPx]
+        // reports it in the same call, so the picture behind recedes in the frame the sheet
+        // moves; collecting a snapshot flow in another coroutine instead conflates values and
+        // lets a fast drag visibly trail and then jump.
+        val progressSpan = (compactPx - closedPx).coerceAtLeast(1f)
+        fun progressFor(height: Float): Float =
+            ((height - closedPx) / progressSpan).coerceIn(0f, 1f)
+        fun reportProgress(height: Float) = latestOnProgress(progressFor(height))
+        // A detent can change (rotation, inset) without the sheet moving.
+        LaunchedEffect(closedPx, compactPx) { reportProgress(heightPx) }
+
         // The expanded content (header, app library, the two-row window strip) is composed as soon
         // as the sheet reaches the compact detent, while it is still clipped and transparent. The
         // release then only cross-fades pictures that already exist, instead of composing several
@@ -227,6 +239,7 @@ internal fun LauncherDrawer(
             settleJob = scope.launch {
                 animate(heightPx, target, animationSpec = settleSpec) { value, _ ->
                     heightPx = value
+                    reportProgress(value)
                 }
                 launchCloseStart = 0f
             }
@@ -238,6 +251,7 @@ internal fun LauncherDrawer(
             settleJob?.cancel()
             launchCloseStart = 0f
             heightPx = newHeight.coerceIn(closedPx, expandedPx)
+            reportProgress(heightPx)
         }
 
         fun settleAfterDrag(velocity: Float) {
@@ -317,17 +331,7 @@ internal fun LauncherDrawer(
         // recomposing the launcher.
         val expanded by remember { derivedStateOf { stageFraction.floatValue >= 1f } }
         val fraction = remember { { stageFraction.floatValue } }
-        // The one progress value every part of the transition reads: the bar's opacity, the
-        // launcher's opacity, the handle, the surface insets and the picture behind. It is the
-        // drag itself, not a second animation that has to catch up.
-        val openFraction = ((heightPx - closedPx) / (compactPx - closedPx).coerceAtLeast(1f))
-            .coerceIn(0f, 1f)
-        LaunchedEffect(closedPx, compactPx) {
-            val span = (compactPx - closedPx).coerceAtLeast(1f)
-            snapshotFlow { ((heightPx - closedPx) / span).coerceIn(0f, 1f) }
-                .collect { latestOnProgress(it) }
-        }
-        val fade = openFraction
+        val fade = progressFor(heightPx)
         val selecting = !open && launchCloseStart > closedPx + 1f
         val contentOpacity = if (selecting) {
             ((heightPx - closedPx) / (launchCloseStart - closedPx)).coerceIn(0f, 1f)
