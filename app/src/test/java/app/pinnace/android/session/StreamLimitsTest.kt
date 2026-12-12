@@ -1,5 +1,6 @@
 package app.pinnace.android.session
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -82,5 +83,38 @@ class StreamLimitsTest {
         )
         assertEquals(DEFAULT_MAX_BITRATE_BPS, limits.maxBitrateBps)
         assertNull(limits.maxFps)
+    }
+
+    @Test
+    fun `traffic estimate uses Android limits and adds audio when enabled`() {
+        val metered = streamLimits(
+            automatic = true,
+            customMaxBitrateBps = null,
+            customMaxFps = null,
+            metered = true,
+        )
+        val videoOnly = estimateStreamTraffic(metered, audioEnabled = false)
+        assertEquals(5_000_000L, videoOnly.totalBitrateBps)
+        assertEquals(37_500_000L, videoOnly.bytesPerMinute)
+        assertEquals("37.5 MB", formatTrafficVolume(videoOnly.bytesPerMinute, Locale.US))
+
+        val withAudio = estimateStreamTraffic(metered, audioEnabled = true)
+        assertEquals(5_128_000L, withAudio.totalBitrateBps)
+        assertEquals(38_460_000L, withAudio.bytesPerMinute)
+        assertEquals("38.5 MB", formatTrafficVolume(withAudio.bytesPerMinute, Locale.US))
+    }
+
+    @Test
+    fun `traffic estimate in custom mode reflects selected bitrate ceiling`() {
+        val custom = streamLimits(
+            automatic = false,
+            customMaxBitrateBps = 20_000_000,
+            customMaxFps = 60,
+            metered = true,
+        )
+        val withAudio = estimateStreamTraffic(custom, audioEnabled = true)
+        assertEquals(150_960_000L, withAudio.bytesPerMinute)
+        assertEquals("151 MB", formatTrafficVolume(withAudio.bytesPerMinute, Locale.US))
+        assertEquals("9.1 GB", formatTrafficVolume(withAudio.bytesPerHour, Locale.US))
     }
 }

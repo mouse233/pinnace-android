@@ -99,8 +99,12 @@ import app.pinnace.android.data.WireGuardBinding
 import app.pinnace.android.data.WireGuardRepository
 import app.pinnace.android.remote.CloudflareManager
 import app.pinnace.android.remote.TailnetManager
+import app.pinnace.android.session.estimateStreamTraffic
+import app.pinnace.android.session.formatTrafficVolume
+import app.pinnace.android.session.streamLimits
 import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
+import app.pinnace.android.ui.components.SectionFooter
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
@@ -1187,6 +1191,63 @@ fun EditHostScreen(
                         }
                     }
                 }
+                val selectedBitrateMbps = BITRATE_PRESETS_MBPS[bitrateIndex]
+                val audioNote = stringResource(
+                    if (soundEnabled) {
+                        R.string.performance_footer_audio_on
+                    } else {
+                        R.string.performance_footer_audio_off
+                    },
+                )
+                SectionFooter {
+                    if (automaticPerformance) {
+                        val unmeteredEstimate = estimateStreamTraffic(
+                            limits = streamLimits(
+                                automatic = true,
+                                customMaxBitrateBps = null,
+                                customMaxFps = null,
+                                metered = false,
+                            ),
+                            audioEnabled = soundEnabled,
+                        )
+                        val meteredEstimate = estimateStreamTraffic(
+                            limits = streamLimits(
+                                automatic = true,
+                                customMaxBitrateBps = null,
+                                customMaxFps = null,
+                                metered = true,
+                            ),
+                            audioEnabled = soundEnabled,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.performance_footer_automatic,
+                                formatTrafficVolume(unmeteredEstimate.bytesPerMinute),
+                                formatTrafficVolume(meteredEstimate.bytesPerMinute),
+                                audioNote,
+                            ),
+                        )
+                    } else {
+                        val customEstimate = estimateStreamTraffic(
+                            limits = streamLimits(
+                                automatic = false,
+                                customMaxBitrateBps = selectedBitrateMbps * 1_000_000,
+                                customMaxFps = maxFps,
+                                metered = false,
+                            ),
+                            audioEnabled = soundEnabled,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.performance_footer_custom,
+                                selectedBitrateMbps,
+                                audioNote,
+                                formatTrafficVolume(customEstimate.bytesPerMinute),
+                                formatTrafficVolume(customEstimate.bytesPerHour),
+                            ),
+                        )
+                    }
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1209,6 +1270,11 @@ fun EditHostScreen(
                         onSelect = { desktopSize = it },
                         label = { size -> stringResource(desktopSizeLabel(size)) },
                     )
+                }
+                SectionFooter(modifier = Modifier.padding(bottom = 4.dp)) {
+                    Text(text = stringResource(R.string.desktop_size_footer_native))
+                    Text(text = stringResource(R.string.desktop_size_footer_pixel_perfect))
+                    Text(text = stringResource(R.string.desktop_size_footer_large))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     ToggleableSettingItem(
