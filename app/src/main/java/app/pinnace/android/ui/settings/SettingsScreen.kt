@@ -119,7 +119,7 @@ fun SettingsScreen(
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         } catch (_: Exception) {
             null
-        } ?: "0.1.0"
+        } ?: "0.1.0-alpha"
     }
     val uriHandler = LocalUriHandler.current
 
@@ -465,14 +465,7 @@ fun SettingsScreen(
                             )
                         },
                         supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(stringResource(R.string.about_version, versionName))
-                                Text(
-                                    text = stringResource(R.string.about_unofficial),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(stringResource(R.string.about_version, versionName.removePrefix("v")))
                         },
                     ) {
                         Text(stringResource(R.string.app_name))

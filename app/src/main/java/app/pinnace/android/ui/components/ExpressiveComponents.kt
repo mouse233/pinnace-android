@@ -58,44 +58,46 @@ internal fun SectionHeader(
 
 /**
  * Explanatory footer below a grouped card or segmented list, following the Android Settings
- * section footer (`FooterPreference`) pattern.
+ * footer pattern without a leading icon.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SectionFooter(
     modifier: Modifier = Modifier,
-    showIcon: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
+    CompositionLocalProvider(
+        LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+        LocalTextStyle provides MaterialTheme.typography.bodySmall,
+    ) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .animateContentSize(motion.defaultSpatialSpec()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
+    }
+}
+
+/** Bulleted item inside [SectionFooter] with a hanging indent matching the iOS footer style. */
+@Composable
+internal fun SectionFooterBullet(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .animateContentSize(motion.defaultSpatialSpec()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        if (showIcon) {
-            Icon(
-                painter = painterResource(R.drawable.symbol_info),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(top = 1.dp)
-                    .size(16.dp),
-            )
-        }
-        CompositionLocalProvider(
-            LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
-            LocalTextStyle provides MaterialTheme.typography.bodySmall,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                content = content,
-            )
-        }
+        Text(text = "·")
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

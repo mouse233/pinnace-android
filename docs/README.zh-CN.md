@@ -14,8 +14,7 @@ Pinnace 的非官方 Android 客户端，与原版开发者无隶属或背书关
 [PinnaceHost](https://github.com/hiouttime/PinnaceHost) 的 Rust 协议核心构建。使用 Kotlin、Jetpack
 Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 UI 框架，也不重写线缆协议。
 
-> **注意**
->
+> [!IMPORTANT]
 > - 当前为早期预览版本，可能存在较多 Bug，欢迎提交 [Issue](https://github.com/mouse233/pinnace-android/issues) 和 [PR](https://github.com/mouse233/pinnace-android/pulls)。
 > - 预编译版本暂未配置 Cloudflare OAuth Client，该功能仍在评估中。
 

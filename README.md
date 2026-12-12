@@ -15,8 +15,7 @@ A native Android remote desktop client for macOS hosts, built on the upstream
 Compose, and Material 3 Expressive — no WebView, no cross-platform UI framework, no reimplemented
 wire protocol.
 
-> **Note**
->
+> [!IMPORTANT]
 > - This is an early alpha release and may still contain many bugs. [Issues](https://github.com/mouse233/pinnace-android/issues) and [Pull Requests](https://github.com/mouse233/pinnace-android/pulls) are welcome.
 > - Prebuilt releases do not currently configure a Cloudflare OAuth client; built-in Cloudflare support is still under evaluation.
 
