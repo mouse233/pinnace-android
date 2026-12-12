@@ -489,7 +489,7 @@ internal fun LauncherDrawer(
                                 }
                             }
                             if (keepLauncher) {
-                                // A measured but unplaced child can still expose semantics.
+                                // Keep the prepared content out of accessibility while closed.
                                 val semantics = if (fullyClosed) Modifier.clearAndSetSemantics {} else Modifier
                                 // The launcher is attached to the sheet's top edge. While the
                                 // finger drags, the content stays on its stage and the surface
@@ -636,7 +636,7 @@ internal fun launcherSettleTarget(
     else -> closedPx
 }
 
-/** Keeps the measured content ready, exposing it to drawing and input only while it is visible. */
+/** Keeps the launcher placed while closed, below the clipped region and out of touch range. */
 private fun Modifier.fixedLauncherContent(
     width: Int,
     height: Int,
@@ -644,7 +644,10 @@ private fun Modifier.fixedLauncherContent(
 ): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(Constraints.fixed(width, height))
     layout(constraints.maxWidth, constraints.maxHeight) {
-        if (visible()) placeable.place((constraints.maxWidth - width) / 2, 0)
+        // Unplacing the grid discards its placement work. Put it below the clip so a quick
+        // swipe can reveal it without laying out its children for the first time.
+        val top = if (visible()) 0 else constraints.maxHeight + height
+        placeable.place((constraints.maxWidth - width) / 2, top)
     }
 }
 
