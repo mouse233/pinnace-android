@@ -28,6 +28,9 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
   发现（`_pinnace._tcp`，仅发现已打开配对窗口的主机）、逐地址 TCP 测试与已配对主机探测、网络切换重新竞速及退避重连。
 - **内嵌 WireGuard 路由**：按设备可选的用户态隧道（`wireguard-go` + gVisor），不使用
   `VpnService`、无需 Root、不占用系统 VPN 槽位。支持 `.conf` 导入、本地二维码图片识别、手动填写及 Keystore 加密保存隧道密钥。
+- **远程路由**：可选的 **Tailscale** 与 **Cloudflare** 远程连接。Tailscale 使用内嵌用户态 Tailnet
+  节点（不使用 `VpnService`，不占系统 VPN 槽位）；Cloudflare 使用你自己的账号提供 D1 ICE 信箱与
+  Realtime TURN 中继。两者仍使用固定主机公钥的 TLS 与正常的配对/密码准入，且按主机单独选择。
 - **身份与配对**：Keystore 保护的 P-256 设备身份（支持口令加密备份与恢复）、6 位配对码校验与主机公钥固定、Mac 登录密码验证，以及用于锁屏和系统认证弹窗的可选生物识别/锁屏凭据解锁。
 - **音视频**：`MediaCodec` 硬件异步解码 HEVC/H.264 直出 `SurfaceView`，按解码器能力协商 HDR 与
   4:4:4，48 kHz 立体声 AAC-ELD/Opus 音频（按设备实际可配置解码器协商），计费网络自动限流与自定义帧率/码率、自适应/原始尺寸切换，以及原生画中画（PiP）。
@@ -38,7 +41,9 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 
 - Mac（macOS 15+）上运行 `PinnaceHost v0.1.6`，可通过 IP 直连（默认端口 `5988`）。
 - Android 12（API 31）及以上；正式 ABI 为 `arm64-v8a`（模拟器打包 `x86_64`，不支持 32 位 ABI）。
-- 通过 IP 字面地址、DNS-SD 广播或内嵌 WireGuard 路由连接，无需系统 VPN、中继服务器、NAT 穿透服务或账号。
+- 通过 IP 字面地址、DNS-SD 广播、内嵌 WireGuard 路由，或可选的 Tailscale/Cloudflare 远程路由连接。
+  直连与 WireGuard 不需要账号；Tailscale 需要 tailnet，Cloudflare 需要构建时提供 OAuth client ID
+  并使用你自己的 Cloudflare 账号。不经过任何开发者运营的中继或账号。
 
 ## 首次连接
 
@@ -48,6 +53,7 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 3. 在 App 中输入 Mac 的 IPv4/IPv6 地址与端口（`5988`），或使用 **查找附近主机** 选择局域网内广播 `_pinnace._tcp` 的设备。Android 17+ 直连局域网时会请求本地网络权限。
 4. 连接并输入 Mac 显示的 6 位配对码；若主机要求 Mac 登录密码则按提示输入。
 5. 如需通过 WireGuard 连接，先在 **设置 → WireGuard 隧道** 中导入 `.conf` 或二维码图片，再在设备 **编辑** 页将 **连接路由** 选为 **WireGuard** 并填写隧道内 Mac 的 IP 和端口。隧道按需启动，闲置 1 分钟后自动停止，不会接管其他应用的流量。
+6. 如需远程路由，打开 **设置 → 远程接入**。登录 Tailscale（或 Headscale 控制服务器）后从 peer 列表添加 Mac；或登录 Cloudflare 后添加 Mac 在你账号 D1 信箱中列出的主机。首次连接仍会配对（或要求 Mac 登录密码），与直连完全一致。
 
 ## 常见问题
 
@@ -72,6 +78,18 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleRelease -PsplitAbi=true
 
 Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。`core/protocol/` 中的 UniFFI Kotlin 绑定已提交至仓库，仅在更新 `native/PinnaceHost` 后需要执行 `scripts/generate-bindings.sh`。
 
+Cloudflare 远程接入只有在构建时提供 OAuth client ID 才会启用。该值是公开的（原生应用没有 client
+secret），Cloudflare OAuth client 需要允许 `http://127.0.0.1:<port>` loopback redirect 与
+`refresh_token` grant：
+
+```sh
+scripts/build-native.sh release
+PINNACE_CLOUDFLARE_CLIENT_ID=... JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
+# 或 -PpinnaceCloudflareClientId=...
+```
+
+Tailscale 无需构建时配置：内嵌节点在运行时登录。
+
 测试命令：
 
 ```sh
@@ -83,14 +101,15 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:connectedDebugAndroidTest
 
 ## 不在范围内
 
-- Tailscale、Cloudflare、ICE/STUN/TURN 及中继服务。（内嵌 WireGuard 为用户态扩展路由，不使用 `VpnService`，也不会接管其他应用。）
+- 开发者运营的中继、账号或遥测，以及主动网段扫描。Tailscale/Cloudflare 是通过用户自有资源建立的可选路由；ICE/STUN/TURN 只在 Cloudflare 路由内使用，不经过任何 Pinnace 服务。
 - 主动网段扫描。局域网发现仅监听主机打开配对窗口期间广播的 `_pinnace._tcp`。
 - 账号、遥测统计、广告或开发者服务端。
 - 手机向 Mac 回传摄像头画面（收到 `captureWanted` 时返回 `captureFailed(off)`）以及 `v0.1.6` 新增的 `Agent*` 会话线程协议。
 
 ## 文档索引
 
-- [docs/architecture.md](docs/architecture.md) — 模块边界、会话流程、音视频与输入、启动器及 WireGuard 路由。
+- [docs/architecture.md](docs/architecture.md) — 模块边界、会话流程、音视频与输入、启动器及 Direct/WireGuard/Tailscale/Cloudflare 路由。
+- [docs/adr/0006-remote-routes.md](docs/adr/0006-remote-routes.md) — 为什么远程路由复用上游 Tailnet/ICE API，而不引入 VPN 服务或 WebRTC 栈。
 - [docs/protocol-compatibility.md](docs/protocol-compatibility.md) — 上游版本固定、FFI 审计、工具链选型与待验证问题。
 - [docs/protocol-usage-audit.md](docs/protocol-usage-audit.md) — Pinnace Protocol v1 消息覆盖审计。
 - [docs/testing.md](docs/testing.md) — 本地环境搭建、命令、基准数据与已知测试空白。

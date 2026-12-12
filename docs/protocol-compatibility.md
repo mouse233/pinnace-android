@@ -53,10 +53,12 @@ What the client app owns:
 - Persistence of identity, trusted peer keys, host profiles and preferences.
 - UI and Android lifecycle.
 
-What the client deliberately does not use in the MVP: `Listener`, `IceAgent`, `Tailnet`,
-`TailnetLogin`, `AnswerOutcome`. Those are host-side or future-extension APIs. The bundled
-`Tailnet` code is compiled unconditionally into the shared library because upstream exposes no
-Cargo feature gate; the MVP never starts or configures it and does not request VPN permissions.
+The client now uses `Tailnet`, `TailnetLogin` and `IceAgent` for the optional Tailscale and
+Cloudflare routes (ADR 0006). `Listener`, `AnswerOutcome` and `attachListener` remain host-side.
+The `Tailnet` code is compiled unconditionally into the shared library because upstream exposes no
+Cargo feature gate; it starts only when the person signs in, and it never requests VPN permissions
+or occupies the system VPN slot. `IceAgent` is used as the controlling agent for Cloudflare punching
+and relaying attempts.
 
 ## 3. FFI audit (pinnace-ffi v0.1.6)
 
@@ -66,8 +68,12 @@ Cargo feature gate; the MVP never starts or configures it and does not request V
 | --- | --- |
 | `Identity.generate()` / `fromDer(certificate, privateKey)` / `key()` / `certificate()` / `privateKey()` | Generate once, persist protected by an Android Keystore-wrapped AES-GCM key (M2). |
 | `PathGroup(identity, hostKeys)` | One group per host. `hostKeys = nil` only during first pairing; otherwise the pinned host key. |
-| `PathGroup.addAddress(host, port)` / `keepAddresses` | Direct IP addresses only; Kotlin validates IPv4/IPv6 literals before calling. |
+| `PathGroup.addAddress(host, port)` / `keepAddresses` | Direct IP addresses, plus the addresses a Cloudflare `host` row advertises. Direct profiles validate IPv4/IPv6 literals in Kotlin; a listing may also name a host, which the core resolves. |
 | `PathGroup.confirmed(withinMs)` / `connect()` / `settled()` / `refresh()` / `networkChanged()` / `best()` / `active()` / `refusedKey()` | Connection racing, user-visible diagnostics, reconnect. `refusedKey` distinguishes a changed host identity from an unreachable host. |
+| `Tailnet.resume` / `Tailnet.join` / `Tailnet.status` / `nextStatus` / `peers` / `stateJson` / `logout` / `close` | One process-wide embedded Tailnet node; `join` adds a way to the host's `PathGroup`. State is Keystore-sealed. |
+| `TailnetLogin.start` / `authUrl` / `waitAuthorized`, `tailnetLoginWithAuthKey`, `tailnetGenerateMachineKey` | Browser or auth-key sign-in, including a custom control URL for Headscale. |
+| `IceAgent.gather` / `candidates` / `credentials` / `mapping` / `addRemote` / `join` / `cancel` | Cloudflare punching and relaying attempts; `join` adds the selected pair to the host's `PathGroup`. |
+| `Mapping` / `IceServer` | NAT mapping and STUN/TURN entries; the client reads TURN credentials from the host's D1 row rather than creating a key. |
 | `Connection.send(Frame)` / `recv()` | All protocol traffic. `recv` answers pings internally; the first frame is the host's `bottle`, then admission. |
 | `Connection.carrier()` / `pathKind()` / `rttMs()` / `peerKey()` / `peerIp()` / `videoBacklog()` | Diagnostics; `peerKey` is the host key used by pairing commitments. |
 | `Connection.admit()` | Host side only; not called by the client. |

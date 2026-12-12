@@ -136,8 +136,24 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             SettingsScreen(
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
+                                onTailscale = { navigator.openTailscale() },
+                                onCloudflare = { navigator.openCloudflare() },
                                 onWireGuard = { navigator.openWireGuard() },
                                 onLegalDocument = { navigator.openLegalDocument(it) },
+                            )
+                        }
+
+                        entry<Route.TailscaleSettings>(metadata = routeDepthMetadata(DepthDetail)) {
+                            app.pinnace.android.ui.remote.TailscaleSettingsScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                            )
+                        }
+
+                        entry<Route.CloudflareSettings>(metadata = routeDepthMetadata(DepthDetail)) {
+                            app.pinnace.android.ui.remote.CloudflareSettingsScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
                             )
                         }
 
@@ -184,6 +200,8 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 draftName = route.draftName,
                                 draftHost = route.draftHost,
                                 draftPort = route.draftPort,
+                                tailnet = container.tailnet,
+                                cloudflare = container.cloudflare,
                             )
                         }
 
@@ -254,6 +272,8 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     remoteSkin = settings.remoteSkin,
                                     pip = pip,
                                     reconnect = reconnect,
+                                    tailnet = container.tailnet,
+                                    cloudflare = container.cloudflare,
                                 )
                             }
                         }
@@ -270,6 +290,9 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     is SessionFailure.Unreachable -> stringResource(R.string.failure_unreachable)
     is SessionFailure.WireGuardUnavailable ->
         stringResource(R.string.failure_wireguard, failure.detail)
+
+    is SessionFailure.RemoteRouteUnavailable ->
+        stringResource(R.string.failure_remote_route, failure.detail)
 
     SessionFailure.HostIdentityMismatch -> stringResource(R.string.failure_host_changed)
     SessionFailure.Cancelled -> stringResource(R.string.cancelled)

@@ -1,9 +1,10 @@
 # Architecture
 
 Status: Client milestones M0–M11, DNS-SD discovery, identity backup/restore, Picture-in-Picture,
-the embedded WireGuard extension (ADR 0005), and the PinnaceHost v0.1.6 protocol sync are
-implemented; release preparation is recorded in [release.md](release.md). The native core,
-identity storage, host profiles, direct and WireGuard routes, admission/pairing state machine,
+the embedded WireGuard extension (ADR 0005), the Tailscale/Cloudflare remote routes (ADR 0006),
+and the PinnaceHost v0.1.6 protocol sync are implemented; release preparation is recorded in
+[release.md](release.md). The native core, identity storage, host profiles, direct, WireGuard,
+Tailscale and Cloudflare routes, admission/pairing state machine,
 `beginSession` → video decoder → receiver-report pipeline, input/audio layer, Material 3 product
 UI, and window/Dock/app launcher exist. Real-host acceptance is not yet verified: no unmodified
 PinnaceHost has been reachable from this Android build, so pairing is proven against a fake host
@@ -52,7 +53,8 @@ Rules enforced from the start:
 | `core:protocol` | Generated UniFFI Kotlin bindings, JNA runtime, prebuilt `libpinnace_ffi.so` per ABI |
 | `core:wireguard` | Generated gomobile bindings, typed JSON bridge, `WireGuardTunnelManager` (ref-counted tunnels and forwarders), tunnel models |
 | `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage`/`IdentityArchive`, `CredentialStore`, `WireGuardRepository` and `WireGuardConfigStore` (Keystore-sealed tunnel documents) |
-| `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute` (Direct and WireGuard), TCP reachability probe, `NearbyDiscovery` (DNS-SD), `HostProbe` (authenticated reachability) |
+| `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute` (Direct, WireGuard, Tailscale, Cloudflare), TCP reachability probe, `NearbyDiscovery` (DNS-SD), `HostProbe` (authenticated reachability) |
+| `app/remote` | `TailnetManager` (embedded Tailnet login/resume/join), `CloudflareManager` (OAuth/PKCE, D1 mailbox, TURN credential consumption, two ICE attempts), `CloudflareApi`/`CloudflareMailbox`, `SignalCodec`, Keystore-sealed `SecretStore` |
 | `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, `ReconnectPolicy`, failure and state types |
 | `app/media` | `VideoPacket` validation, `VideoDecoder`, `AudioPlayer`, `AudioCodecs`, `AacEldConfig`, `OpusConfig`, `ReceiverStats`, codec capability probe |
 | `app/diagnostics` | `CoreLog` (redacted in-memory ring fed by the core's log sink) |
@@ -377,19 +379,34 @@ errors, with Android backgrounding still leaving the session to the OS.
 8. Send `report` four times per second while video runs.
 9. Tear down idempotently on user disconnect, backgrounding or unrecoverable error.
 
-## Connection routes: Direct and embedded WireGuard
+## Connection routes: Direct, WireGuard, Tailscale and Cloudflare
 
-`ConnectionRoute` has two variants:
+`ConnectionRoute` has four variants:
 
 - `Direct(address, port)` — the MVP path, whose address is handed to the Rust path group.
 - `WireGuard(localAddress, tunnelName, target)` — a loopback endpoint produced by the embedded
   tunnel. The Rust path group still receives a plain IP/port and performs QUIC or TLS/TCP, host-key
   pinning and admission unchanged.
+- `Tailscale(ip, name)` — a way `Tailnet.join` adds to the same path group. The embedded userspace
+  node carries WireGuard over Disco/DERP; no `VpnService` or system VPN slot is used.
+- `Cloudflare(name)` — one or two ways `IceAgent.join` adds to the path group after a D1 mailbox
+  offer/answer exchange and an ICE attempt (punch or Cloudflare TURN relay).
 
 `SavedRouteProvider` obeys the profile's `ConnectionMode`; it never falls back from WireGuard to
 the profile's direct addresses, so an in-tunnel destination cannot silently leave through the
-system network. `HostProbe`, `HostConnector`, connection tests and reconnect all use the same
-provider, so the device list's online state, first pairing, test action and remote session agree.
+system network. Tailscale and Cloudflare are likewise explicit per-host modes. `RouteLease.prepare`
+is the single seam: Direct/WireGuard only call `addAddress`, while the remote routes run their
+`join` against the same group. `HostProbe`, `HostConnector`, connection tests and reconnect all use
+the same provider, so the device list's online state, first pairing, test action and remote session
+agree. The device list does not probe remote routes on every foreground visit, because a mailbox
+round trip and an ICE attempt are far slower than a LAN probe; it shows them as unknown until a
+real connection or test proves reachability.
+
+The remote routes keep trust separate from discovery: a key read from a Cloudflare `host` row is
+used only to address signals, while `hostKey` (written after a proven pairing) is the TLS pin. A
+Tailnet peer is discovered by `Tailnet.peers()`, but joining and admission still require the pinned
+host key (or a first pairing). D1/TURN and DERP only carry encrypted QUIC/TLS; the host's key still
+decides who is at the other end.
 
 ### Embedded WireGuard
 
@@ -439,7 +456,9 @@ host-key pinning. There is no per-app tunnel split; only Pinnace's own traffic u
 
 ## Extension points
 
-- `ConnectionRoute` / future route providers (for example Tailscale) use the same lease model.
+- `ConnectionRoute` / future route providers use the same lease model. Tailscale and Cloudflare are
+  the first two path-based providers; both add ways to `PathGroup` through `RouteLease.prepare`
+  rather than inventing a second connection lifecycle.
 - Session options derive from real `MediaCodecList` / audio capability probes, not constants.
 - Search, Conversations and camera capture remain out of the MVP; no placeholder UI. Discovery
   does not add a route: the device list browses the host's `_pinnace._tcp` advertisement and saves

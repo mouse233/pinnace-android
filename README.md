@@ -36,6 +36,11 @@ and [docs/release.md](docs/release.md) for the test matrix and open items.
 - **Embedded WireGuard route:** Optional per-device userspace tunnel (`wireguard-go` + gVisor)
   without `VpnService`, root, or taking the system VPN slot. Supports `.conf` import, on-device QR
   image decoding, manual entry, and Keystore-sealed tunnel keys.
+- **Remote routes:** Optional **Tailscale** and **Cloudflare** routes for connecting from outside
+  the local network. Tailscale runs an embedded userspace Tailnet node (no `VpnService`, no system
+  VPN slot); Cloudflare uses the person's own account for the D1 ICE mailbox and Realtime TURN
+  relay. Both still use pinned-key TLS and the normal pairing/password admission, and both are
+  optional per host.
 - **Identity & pairing:** Keystore-wrapped P-256 device identity with passphrase-protected
   backup/restore, 6-digit pairing verification with pinned host keys, Mac login password prompts,
   and optional biometric/device-credential unlock for locked Macs and macOS auth prompts.
@@ -57,8 +62,10 @@ and [docs/release.md](docs/release.md) for the test matrix and open items.
 - PinnaceHost `v0.1.6` running on a Mac (macOS 15+) reachable by IP address (default port `5988`).
 - Android 12 (API 31) or later; `arm64-v8a` as the shipping ABI (`x86_64` is packaged for
   emulators; no 32-bit ABIs).
-- Direct connections by IP literal, DNS-SD advertisement, or the embedded WireGuard route. No
-  system VPN, relay, NAT traversal, or accounts are required.
+- Direct connections by IP literal, DNS-SD advertisement, the embedded WireGuard route, or an
+  optional Tailscale/Cloudflare remote route. Direct and WireGuard need no account; Tailscale
+  needs a tailnet, and Cloudflare needs an OAuth client ID in the build plus the person's own
+  Cloudflare account. No developer-operated relay or account is used.
 
 ## First connection
 
@@ -76,6 +83,10 @@ and [docs/release.md](docs/release.md) for the test matrix and open items.
    tunnels**, then set the device's **Connection route** to **WireGuard** and enter the
    PinnaceHost IP and port inside that tunnel. The tunnel starts on demand and stops after an idle
    minute without capturing other apps' traffic.
+6. For a remote route, open **Settings → Remote access**. Sign in to Tailscale (or a Headscale
+   control server) and add a Mac from the peer list, or sign in to Cloudflare and add a Mac the
+   host listed in your account's D1 mailbox. The first connection pairs (or asks for the Mac's
+   login password) exactly as a direct one does.
 
 ## Troubleshooting
 
@@ -107,6 +118,18 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. UniFFI 
 `core/protocol/` are committed; only run `scripts/generate-bindings.sh` after updating
 `native/PinnaceHost`.
 
+Cloudflare remote access is compiled in only when an OAuth client ID is supplied. The value is
+public (native apps have no client secret), and the Cloudflare OAuth client must allow the
+`http://127.0.0.1:<port>` loopback redirect and the `refresh_token` grant:
+
+```sh
+scripts/build-native.sh release
+PINNACE_CLOUDFLARE_CLIENT_ID=... JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleDebug
+# or -PpinnaceCloudflareClientId=...
+```
+
+Tailscale needs no build-time configuration: the embedded node signs in at runtime.
+
 Tests:
 
 ```sh
@@ -118,8 +141,9 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:connectedDebugAndroidTest
 
 ## Out of scope
 
-- Tailscale, Cloudflare, ICE/STUN/TURN, and relays. (The embedded WireGuard route is a userspace
-  extension; it does not use `VpnService` or capture other apps.)
+- Developer-operated relays, accounts, or telemetry, and automatic network scanning. Tailscale and
+  Cloudflare are optional routes over resources the person owns; ICE/STUN/TURN is used only inside
+  the Cloudflare route and never through a Pinnace service.
 - Active network scanning. Discovery only listens for `_pinnace._tcp` DNS-SD advertisements
   published while a host's pairing window is open.
 - Accounts, telemetry, ads, or developer-operated services.
@@ -129,7 +153,9 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:connectedDebugAndroidTest
 ## Documents
 
 - [docs/architecture.md](docs/architecture.md) — module boundaries, session flow, media/input,
-  launcher, and WireGuard route.
+  launcher, and Direct/WireGuard/Tailscale/Cloudflare routes.
+- [docs/adr/0006-remote-routes.md](docs/adr/0006-remote-routes.md) — why the remote routes use the
+  upstream Tailnet and ICE APIs rather than a VPN service or a WebRTC stack.
 - [docs/protocol-compatibility.md](docs/protocol-compatibility.md) — upstream pin, FFI audit,
   toolchain choices, and open questions.
 - [docs/protocol-usage-audit.md](docs/protocol-usage-audit.md) — message-by-message audit of

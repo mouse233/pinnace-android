@@ -14,6 +14,8 @@ import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.SettingsRepository
 import app.pinnace.android.data.WireGuardConfigStore
 import app.pinnace.android.data.WireGuardRepository
+import app.pinnace.android.remote.CloudflareManager
+import app.pinnace.android.remote.TailnetManager
 import app.pinnace.android.session.HostConnector
 import app.pinnace.wireguard.WireGuardTunnelManager
 import java.io.File
@@ -40,9 +42,22 @@ class AppContainer(context: Context) {
     val wireGuardSecrets = WireGuardConfigStore(context)
     val wireGuard = WireGuardRepository(context, wireGuardSecrets)
     val tunnels = WireGuardTunnelManager()
-    private val routes = SavedRouteProvider(tunnels, wireGuard)
+    val tailnet = TailnetManager(appContext)
+    val cloudflare = CloudflareManager(
+        appContext,
+        identity,
+        BuildConfig.PINNACE_CLOUDFLARE_CLIENT_ID,
+    )
+    private val routes = SavedRouteProvider(tunnels, wireGuard, tailnet, cloudflare)
     val connector = HostConnector(identityStorage = identity, hosts = hosts, routeProvider = routes)
-    val probe = HostProbe(identityStorage = identity, routeProvider = routes)
+    val probe = HostProbe(
+        identityStorage = identity,
+        routeProvider = routes,
+        tailnet = tailnet,
+        cloudflare = cloudflare,
+        tunnels = tunnels,
+        wireGuardRepository = wireGuard,
+    )
     val nearby = NearbyDiscovery(context)
 
     init {

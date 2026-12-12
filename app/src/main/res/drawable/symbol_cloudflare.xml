@@ -1,0 +1,10 @@
+<!-- Cloud mark for Cloudflare settings and route status, adapted for Compose-managed tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M260,800Q169,800 104.5,735.5Q40,671 40,580Q40,496 95.5,433.5Q151,371 233,361Q267,270 347.5,215Q428,160 520,160Q646,160 733,247Q820,334 820,460L820,480Q868,494 899,534Q930,574 930,625Q930,698 879,749Q828,800 755,800L260,800Z" />
+</vector>

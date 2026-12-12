@@ -146,6 +146,8 @@ import app.pinnace.android.data.LauncherIconCache
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.WireGuardRepository
+import app.pinnace.android.remote.CloudflareManager
+import app.pinnace.android.remote.TailnetManager
 import app.pinnace.android.security.BiometricGate
 import app.pinnace.android.session.ActiveWindow
 import app.pinnace.android.session.ConnectedHost
@@ -259,6 +261,8 @@ fun RemoteScreen(
     pip: PipController? = null,
     /** Rebuilds the connection after a transport failure; nil disables reconnection. */
     reconnect: (suspend () -> ConnectedHost)? = null,
+    tailnet: TailnetManager? = null,
+    cloudflare: CloudflareManager? = null,
 ) {
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -1547,6 +1551,8 @@ fun RemoteScreen(
                     profileId = connected.profileId,
                     onBack = { onEditingHostChange(false) },
                     onSaved = { onEditingHostChange(false) },
+                    tailnet = tailnet,
+                    cloudflare = cloudflare,
                     onSessionSettingsChanged = {
                         scope.launch {
                             snackbarHostState.showSnackbar(
