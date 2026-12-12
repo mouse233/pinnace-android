@@ -40,7 +40,7 @@ class AppUiSmokeTest {
 
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Appearance").assertIsDisplayed()
-        compose.onNodeWithText("Reset device identity").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Diagnostics").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Third-party licenses").performScrollTo().performClick()
         compose.onNodeWithText("Third-party notices").assertIsDisplayed()
     }

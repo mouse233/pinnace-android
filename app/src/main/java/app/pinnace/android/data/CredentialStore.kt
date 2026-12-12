@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
  *
  * The password is encrypted with an Android Keystore AES-GCM key and stored in app-private
  * storage, separate from host profiles and the device identity. It is never backed up
- * (`allowBackup=false`), never logged, and is removed with its host profile or an identity reset.
+ * (`allowBackup=false`), never logged, and is removed with its host profile.
  *
  * The biometric prompt is deliberately an app-level gate rather than a Keystore auth-bound key:
  * device-credential prompts cannot authorize an auth-bound cipher on every Android release, and
@@ -65,14 +65,6 @@ class CredentialStore(context: Context) {
 
     suspend fun delete(profileId: String) = withContext(Dispatchers.IO) {
         mutex.withLock { fileFor(profileId).delete() }
-    }
-
-    /** Forgets every saved password, as when the device identity is replaced. */
-    suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            directory.deleteRecursively()
-            KeystoreAesGcm.deleteKey(alias)
-        }
     }
 
     private fun fileFor(profileId: String): File {
