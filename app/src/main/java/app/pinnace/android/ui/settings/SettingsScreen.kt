@@ -326,7 +326,7 @@ fun SettingsScreen(
                                 painter = painterResource(R.drawable.ic_pinnace_logo),
                                 contentDescription = null,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(TonalCircleIconSize)
                                     .clip(CircleShape),
                             )
                         },
