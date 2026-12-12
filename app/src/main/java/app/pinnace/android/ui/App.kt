@@ -81,7 +81,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
         val window = LocalActivity.current?.window
         // The remote screen paints black behind the transparent status bar. Its host editor
         // covers that surface with the app theme while the session stays connected.
-        val showRemoteSurface = remote != null && navigator.hostFor(remote.profileId) != null && !editingRemoteHost
+        val showRemoteSurface = remote != null && navigator.sessionFor(remote.profileId) != null && !editingRemoteHost
         SideEffect {
             window?.let {
                 WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightStatusBars =
@@ -116,7 +116,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             DevicesScreen(
                                 container = container,
                                 onAdd = { navigator.addDevice() },
-                                onOpen = { navigator.connect(it) },
+                                onOpen = { profileId, hostName -> navigator.connect(profileId, hostName) },
                                 onEdit = { navigator.editHost(it) },
                                 onSettings = { navigator.openSettings() },
                             )
@@ -133,7 +133,13 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                         port = found.port,
                                     )
                                 },
-                                onOpenTailnetHost = { navigator.openDiscoveredTailnetHost(it.id, it.isPaired) },
+                                onOpenTailnetHost = {
+                                    navigator.openDiscoveredTailnetHost(
+                                        profileId = it.id,
+                                        isPaired = it.isPaired,
+                                        hostName = it.displayName,
+                                    )
+                                },
                                 onManual = dropUnlessResumed { navigator.addHostManually() },
                             )
                         }
@@ -219,64 +225,38 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                         }
 
                         entry<Route.Connect>(metadata = routeDepthMetadata(DepthChild)) { route ->
+                            val reconnect = remember(route.profileId) {
+                                reconnectFactory(container, route.profileId)
+                            }
                             ConnectScreen(
                                 container = container,
                                 profileId = route.profileId,
+                                initialHostName = route.hostName,
+                                reconnect = reconnect,
                                 onCancel = dropUnlessResumed { navigator.goBack() },
-                                onAdmitted = { navigator.onAdmitted(it) },
+                                onSessionReady = { navigator.onSessionReady(it) },
                             )
                         }
 
                         entry<Route.Remote>(metadata = routeDepthMetadata(DepthSession)) { route ->
-                            val host = navigator.hostFor(route.profileId)
-                            if (host == null) {
+                            val active = navigator.sessionFor(route.profileId)
+                            if (active == null) {
                                 // Restored from process death: the session did not survive.
                                 LaunchedEffect(route) { navigator.discardRestoredRemote() }
                             } else {
                                 // Release after the pop transition, never before it: the outgoing
                                 // Remote entry keeps rendering (and streaming) while it fades out.
-                                DisposableEffect(host) {
-                                    onDispose { navigator.releaseHost(route.profileId, host) }
-                                }
-                                // A session cannot answer a pairing code or a password prompt in
-                                // place, so a reconnect only works when admission needs neither. The
-                                // saved credential covers a host that asks for its password again.
-                                val reconnect: suspend () -> ConnectedHost = remember(host.profileId) {
-                                    suspend {
-                                        container.connector.connect(
-                                            profileId = host.profileId,
-                                            clientName = Build.MODEL?.takeIf { it.isNotBlank() }
-                                                ?: "Android",
-                                            prompts = object : AdmissionPrompts {
-                                                override suspend fun enterCode(
-                                                    hostName: String,
-                                                    previous: CodeRejection?,
-                                                ): String? = null
-
-                                                override suspend fun enterPassword(
-                                                    user: MacUser,
-                                                    rejected: Boolean,
-                                                ): String? =
-                                                    container.credentials.load(host.profileId)
-                                                        ?: throw SessionException(
-                                                            SessionFailure.Unknown(
-                                                                "the host asks for its password before " +
-                                                                    "each connection; save it for " +
-                                                                    "biometric unlock to reconnect " +
-                                                                    "automatically.",
-                                                            ),
-                                                        )
-                                            },
-                                        )
-                                    }
+                                DisposableEffect(active) {
+                                    onDispose { navigator.releaseSession(route.profileId, active) }
                                 }
                                 RemoteScreen(
-                                    connected = host,
-                                    hostName = host.host.computerName,
+                                    connected = active.connected,
+                                    session = active.session,
+                                    initialLauncherPrepared = active.launcherPrepared,
+                                    hostName = active.connected.host.computerName,
                                     hosts = container.hosts,
                                     previews = container.previews,
                                     credentials = container.credentials,
-                                    launcherIcons = container.launcherIcons,
                                     wireGuard = container.wireGuard,
                                     probe = container.probe,
                                     onLeave = { navigator.goBack() },
@@ -288,7 +268,6 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                         scope.launch { container.settings.setAutoKeyboard(enabled) }
                                     },
                                     pip = pip,
-                                    reconnect = reconnect,
                                     tailnet = container.tailnet,
                                     cloudflare = container.cloudflare,
                                 )
@@ -299,6 +278,38 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
             }
         }
     }
+}
+
+/**
+ * A session cannot answer a pairing code or a password prompt in place, so a reconnect only works
+ * when admission needs neither. The saved credential covers a host that asks for its password again.
+ */
+private fun reconnectFactory(
+    container: AppContainer,
+    profileId: String,
+): suspend () -> ConnectedHost = suspend {
+    container.connector.connect(
+        profileId = profileId,
+        clientName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
+        prompts = object : AdmissionPrompts {
+            override suspend fun enterCode(
+                hostName: String,
+                previous: CodeRejection?,
+            ): String? = null
+
+            override suspend fun enterPassword(
+                user: MacUser,
+                rejected: Boolean,
+            ): String? =
+                container.credentials.load(profileId)
+                    ?: throw SessionException(
+                        SessionFailure.Unknown(
+                            "the host asks for its password before each connection; save it for " +
+                                "biometric unlock to reconnect automatically.",
+                        ),
+                    )
+        },
+    )
 }
 
 @Composable

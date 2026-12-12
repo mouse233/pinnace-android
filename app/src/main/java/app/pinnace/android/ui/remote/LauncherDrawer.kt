@@ -171,8 +171,10 @@ internal fun LauncherDrawer(
         val closedPx = with(density) { barHeight.toPx() } + gapPx + insetPx
 
         // The surface's height in pixels. Drags update it synchronously so no delta is dropped;
-        // settling and opening animate it from wherever it currently is.
-        var heightPx by remember { mutableFloatStateOf(closedPx) }
+        // settling and opening animate it from wherever it currently is. When the drawer starts
+        // open (after ConnectScreen finishes preparing the launcher), begin at the expanded height
+        // so entering RemoteScreen shows the launcher in place without popping up mid-transition.
+        var heightPx by remember { mutableFloatStateOf(if (open) expandedPx else closedPx) }
         var launchCloseStart by remember { mutableFloatStateOf(0f) }
         var settleJob by remember { mutableStateOf<Job?>(null) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
@@ -183,8 +185,12 @@ internal fun LauncherDrawer(
         // animated after release, so the rows, the app library and the Dock change once per level
         // change instead of following the drag. It is kept as a state object and handed down as a
         // lambda, so the animation invalidates draw/layout instead of recomposing the launcher.
-        var stage by remember { mutableStateOf(LauncherStage.Compact) }
-        val stageFraction = remember { mutableFloatStateOf(0f) }
+        var stage by remember {
+            mutableStateOf(if (open) LauncherStage.Expanded else LauncherStage.Compact)
+        }
+        val stageFraction = remember {
+            mutableFloatStateOf(if (open) LauncherStage.Expanded.fraction else 0f)
+        }
         var stageJob by remember { mutableStateOf<Job?>(null) }
         val stageSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
@@ -193,7 +199,7 @@ internal fun LauncherDrawer(
         // release then only cross-fades pictures that already exist, instead of composing several
         // dozen cards in the first frame after the finger lifts. A drag from the bar pays this
         // cost once, at the moment the compact sheet is first fully visible, not at the swap.
-        var warmExpanded by remember { mutableStateOf(false) }
+        var warmExpanded by remember { mutableStateOf(open) }
         val compactReached = open || heightPx >= compactPx - 0.5f
         LaunchedEffect(compactReached) {
             if (compactReached) warmExpanded = true

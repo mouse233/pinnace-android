@@ -61,7 +61,10 @@ sealed interface Route : NavKey {
     ) : Route
 
     @Serializable
-    data class Connect(val profileId: String) : Route
+    data class Connect(
+        val profileId: String,
+        val hostName: String = "",
+    ) : Route
 
     @Serializable
     data class Remote(val profileId: String) : Route

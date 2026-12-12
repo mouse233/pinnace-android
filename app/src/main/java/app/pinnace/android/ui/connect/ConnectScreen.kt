@@ -1,6 +1,7 @@
 package app.pinnace.android.ui.connect
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -12,14 +13,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
@@ -53,29 +56,52 @@ import app.pinnace.android.data.HostProfile
 import app.pinnace.android.session.AdmissionPrompts
 import app.pinnace.android.session.AdmissionState
 import app.pinnace.android.session.ConnectedHost
+import app.pinnace.android.session.RemoteMode
+import app.pinnace.android.session.RemoteSession
+import app.pinnace.android.session.RemoteSessionState
 import app.pinnace.android.session.SessionException
 import app.pinnace.android.session.SessionFailure
 import app.pinnace.android.ui.MacUserAvatar
+import app.pinnace.android.ui.components.WavyProgressIndicator
+import app.pinnace.android.ui.navigation.ActiveRemoteSession
+import app.pinnace.android.ui.remote.BlobImageCache
+import app.pinnace.android.ui.remote.LauncherDecodeTargets
+import app.pinnace.android.ui.remote.LauncherLoadingStage
+import app.pinnace.android.ui.remote.LocalBlobImages
+import app.pinnace.android.ui.remote.createRemoteSession
+import app.pinnace.android.ui.remote.prepareLauncherAssets
+import app.pinnace.android.ui.remote.rememberLauncherDecodeTargets
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.android.ui.theme.pinnacePageBackground
 import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import app.pinnace.core.ffi.CodeRejection
+import app.pinnace.core.ffi.HostFeature
 import app.pinnace.core.ffi.MacUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+
+internal sealed interface SessionStartupStage {
+    data object StartingSession : SessionStartupStage
+    data class LoadingLauncher(val stage: LauncherLoadingStage) : SessionStartupStage
+}
 
 private class ConnectState(
     private val container: AppContainer,
     private val scope: CoroutineScope,
     private val profileId: String,
-    private val onAdmitted: (ConnectedHost) -> Unit,
+    private val reconnect: suspend () -> ConnectedHost,
+    private val onSessionReady: (ActiveRemoteSession) -> Unit,
 ) : AdmissionPrompts {
 
     data class CodePrompt(val hostName: String, val previous: CodeRejection?)
@@ -84,6 +110,8 @@ private class ConnectState(
     var profile by mutableStateOf<HostProfile?>(null)
         private set
     var phase by mutableStateOf<AdmissionState?>(null)
+        private set
+    var sessionStage by mutableStateOf<SessionStartupStage?>(null)
         private set
     var codePrompt by mutableStateOf<CodePrompt?>(null)
         private set
@@ -102,21 +130,30 @@ private class ConnectState(
     private var code = CompletableDeferred<String?>()
     private var password = CompletableDeferred<String?>()
     private var acceptedPassword: String? = null
+    private var pendingSession: ActiveRemoteSession? = null
+    private var handedOff = false
 
-    fun start() {
-        if (job != null) return
+    fun start(
+        context: Context,
+        targets: LauncherDecodeTargets,
+        blobCache: BlobImageCache,
+    ) {
+        if (job != null || handedOff) return
         failure = null
         phase = null
+        sessionStage = null
         acceptedPassword = null
         job = scope.launch {
             profile = container.hosts.get(profileId)
             val clientName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+            var host: ConnectedHost? = null
             try {
-                val host = container.connector.connect(
+                host = container.connector.connect(
                     profileId = profileId,
                     clientName = clientName,
                     prompts = this@ConnectState,
                 ) { phase = it }
+
                 // Only touch the saved credential when a password was typed this time, so a host
                 // that did not ask for one leaves an earlier opt-in alone.
                 acceptedPassword?.let { password ->
@@ -132,15 +169,153 @@ private class ConnectState(
                     }
                 }
                 acceptedPassword = null
-                onAdmitted(host)
+
+                sessionStage = SessionStartupStage.StartingSession
+                val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                val session = createRemoteSession(
+                    connected = host,
+                    scope = sessionScope,
+                    context = context.applicationContext,
+                    targets = targets,
+                    iconCache = container.launcherIcons,
+                    reconnect = reconnect,
+                )
+                val active = ActiveRemoteSession(
+                    connected = host,
+                    session = session,
+                    launcherPrepared = false,
+                    sessionScope = sessionScope,
+                )
+                pendingSession = active
+                host = null
+
+                val previewJob = launch {
+                    session.preview.collect { bytes ->
+                        if (bytes != null) container.previews.put(profileId, bytes)
+                    }
+                }
+                try {
+                    session.start()
+
+                    when (val settled = session.state.first { it !is RemoteSessionState.Starting }) {
+                        is RemoteSessionState.Failed -> {
+                            cleanupPendingSession()
+                            failure = settled.failure
+                            return@launch
+                        }
+
+                        RemoteSessionState.Ended -> {
+                            cleanupPendingSession()
+                            failure = SessionFailure.Closed
+                            return@launch
+                        }
+
+                        is RemoteSessionState.Streaming,
+                        RemoteSessionState.Starting -> Unit
+                    }
+
+                    val launcherSupported = HostFeature.LAUNCHER in active.connected.host.features
+                    var launcherPrepared = !launcherSupported
+                    if (launcherSupported &&
+                        session.mode.value == RemoteMode.LAUNCHER &&
+                        session.lockedUser.value == null
+                    ) {
+                        sessionStage = SessionStartupStage.LoadingLauncher(
+                            LauncherLoadingStage.SessionReady,
+                        )
+                        launcherPrepared = awaitLauncherOrBypass(
+                            session = session,
+                            blobCache = blobCache,
+                            targets = targets,
+                            onStage = { stage ->
+                                sessionStage = SessionStartupStage.LoadingLauncher(stage)
+                            },
+                        )
+                        when (val after = session.state.value) {
+                            is RemoteSessionState.Failed -> {
+                                cleanupPendingSession()
+                                failure = after.failure
+                                return@launch
+                            }
+
+                            RemoteSessionState.Ended -> {
+                                cleanupPendingSession()
+                                failure = SessionFailure.Closed
+                                return@launch
+                            }
+
+                            is RemoteSessionState.Streaming,
+                            RemoteSessionState.Starting -> Unit
+                        }
+                    }
+
+                    val ready = ActiveRemoteSession(
+                        connected = active.connected,
+                        session = active.session,
+                        launcherPrepared = launcherPrepared && session.lockedUser.value == null,
+                        sessionScope = sessionScope,
+                    )
+                    pendingSession = null
+                    handedOff = true
+                    onSessionReady(ready)
+                } finally {
+                    previewJob.cancel()
+                }
             } catch (cancelled: CancellationException) {
+                host?.close()
+                cleanupPendingSession(sendLeave = true)
                 throw cancelled
             } catch (error: SessionException) {
+                host?.close()
+                cleanupPendingSession()
                 failure = error.failure
             } catch (error: Exception) {
+                host?.close()
+                cleanupPendingSession()
                 failure = SessionFailure.Unknown(error.message ?: "The connection failed.")
             }
         }
+    }
+
+    private suspend fun awaitLauncherOrBypass(
+        session: RemoteSession,
+        blobCache: BlobImageCache,
+        targets: LauncherDecodeTargets,
+        onStage: (LauncherLoadingStage) -> Unit,
+    ): Boolean = coroutineScope {
+        val prep = async {
+            prepareLauncherAssets(
+                session = session,
+                blobCache = blobCache,
+                iconTargetPx = targets.iconTargetPx,
+                thumbnailTargetPx = targets.thumbnailTargetPx,
+                onStage = onStage,
+            )
+        }
+        val interrupt = async {
+            combine(session.state, session.lockedUser, session.mode) { s, locked, m ->
+                s !is RemoteSessionState.Streaming || locked != null || m != RemoteMode.LAUNCHER
+            }.first { it }
+        }
+        select {
+            prep.onAwait {
+                interrupt.cancel()
+                true
+            }
+            interrupt.onAwait {
+                prep.cancel()
+                session.lockedUser.value == null
+            }
+        }
+    }
+
+    private fun cleanupPendingSession(sendLeave: Boolean = false) {
+        val active = pendingSession ?: return
+        pendingSession = null
+        if (sendLeave) {
+            active.session.endQuietly()
+        }
+        active.close()
     }
 
     fun submitCode(value: String) {
@@ -152,17 +327,24 @@ private class ConnectState(
     }
 
     fun cancel() {
+        if (handedOff) return
         code.complete(null)
         password.complete(null)
         job?.cancel()
         job = null
+        cleanupPendingSession(sendLeave = true)
     }
 
-    fun retry() {
+    fun retry(
+        context: Context,
+        targets: LauncherDecodeTargets,
+        blobCache: BlobImageCache,
+    ) {
+        cleanupPendingSession()
         job = null
         code = CompletableDeferred()
         password = CompletableDeferred()
-        start()
+        start(context, targets, blobCache)
     }
 
     override suspend fun enterCode(hostName: String, previous: CodeRejection?): String? {
@@ -193,13 +375,17 @@ private class ConnectState(
 fun ConnectScreen(
     container: AppContainer,
     profileId: String,
+    initialHostName: String = "",
+    reconnect: suspend () -> ConnectedHost,
     onCancel: () -> Unit,
-    onAdmitted: (ConnectedHost) -> Unit,
+    onSessionReady: (ActiveRemoteSession) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val targets = rememberLauncherDecodeTargets()
+    val blobCache = LocalBlobImages.current
     val state = remember(profileId) {
-        ConnectState(container, scope, profileId, onAdmitted)
+        ConnectState(container, scope, profileId, reconnect, onSessionReady)
     }
     var permissionDenied by remember(state) { mutableStateOf(false) }
     var awaitingPermission by remember(state) { mutableStateOf(false) }
@@ -209,19 +395,19 @@ fun ConnectScreen(
         awaitingPermission = false
         if (granted) {
             permissionDenied = false
-            state.retry()
+            state.retry(context, targets, blobCache)
         } else {
             permissionDenied = true
         }
     }
-    androidx.compose.runtime.LaunchedEffect(state) {
-        state.start()
+    LaunchedEffect(state) {
+        state.start(context, targets, blobCache)
     }
     val needsLocalNetwork = state.failure == SessionFailure.LocalNetworkPermissionRequired
-    androidx.compose.runtime.LaunchedEffect(state, needsLocalNetwork) {
+    LaunchedEffect(state, needsLocalNetwork) {
         if (!needsLocalNetwork) return@LaunchedEffect
         if (LocalNetworkPermission.isGranted(context)) {
-            state.retry()
+            state.retry(context, targets, blobCache)
         } else if (!awaitingPermission && !permissionDenied) {
             awaitingPermission = true
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
@@ -230,14 +416,14 @@ fun ConnectScreen(
 
     // Default the opt-in to an already saved credential, so leaving the box alone keeps it; a host
     // that asks for a password again only saves or deletes when the person actually typed one.
-    androidx.compose.runtime.LaunchedEffect(state) {
+    LaunchedEffect(state) {
         state.rememberPassword = withContext(Dispatchers.IO) {
             container.credentials.has(profileId)
         }
     }
 
-    // Popping the destination must cancel an in-flight admission; otherwise a late success would
-    // try to navigate from a screen that is already gone.
+    // Popping the destination must cancel an in-flight admission or session startup; otherwise a
+    // late completion would try to navigate from a screen that is already gone or leak the socket.
     DisposableEffect(state) {
         onDispose { state.cancel() }
     }
@@ -252,7 +438,7 @@ fun ConnectScreen(
             ) {
                 permissionDenied = false
                 awaitingPermission = false
-                state.retry()
+                state.retry(context, targets, blobCache)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -295,7 +481,7 @@ fun ConnectScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            val hostName = state.profile?.displayName ?: ""
+            val hostName = state.profile?.displayName ?: initialHostName
             Text(
                 text = hostName,
                 style = MaterialTheme.typography.headlineSmall,
@@ -336,7 +522,7 @@ fun ConnectScreen(
                     Button(onClick = {
                         codeText = ""
                         passwordText = ""
-                        state.retry()
+                        state.retry(context, targets, blobCache)
                     }) {
                         Text(stringResource(R.string.retry))
                     }
@@ -432,9 +618,13 @@ fun ConnectScreen(
                 }
 
                 else -> {
-                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    WavyProgressIndicator(
+                        progress = startupProgress(state.phase, state.sessionStage),
+                        modifier = Modifier.width(180.dp),
+                    )
                     Text(
-                        text = phaseText(state.phase, hostName),
+                        text = startupStatusText(state.phase, state.sessionStage, hostName),
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
                     )
@@ -447,6 +637,35 @@ fun ConnectScreen(
             }
         }
     }
+}
+
+internal fun startupProgress(
+    phase: AdmissionState?,
+    sessionStage: SessionStartupStage?,
+): Float = when (sessionStage) {
+    is SessionStartupStage.LoadingLauncher -> sessionStage.stage.progress
+    SessionStartupStage.StartingSession -> 0.18f
+    null -> when (phase) {
+        null,
+        AdmissionState.Connecting -> 0.06f
+        AdmissionState.WaitingForHost -> 0.10f
+        AdmissionState.AwaitingCode,
+        is AdmissionState.CodeRejected -> 0.12f
+        is AdmissionState.CheckingCode -> 0.12f
+        is AdmissionState.AwaitingPassword -> 0.14f
+        is AdmissionState.Admitted -> 0.18f
+    }
+}
+
+@Composable
+private fun startupStatusText(
+    phase: AdmissionState?,
+    sessionStage: SessionStartupStage?,
+    hostName: String,
+): String = when (sessionStage) {
+    is SessionStartupStage.LoadingLauncher -> stringResource(R.string.launcher_loading)
+    SessionStartupStage.StartingSession -> stringResource(R.string.remote_starting)
+    null -> phaseText(phase, hostName)
 }
 
 @Composable

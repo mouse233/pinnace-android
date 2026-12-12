@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import app.pinnace.android.session.ConnectedHost
+import app.pinnace.android.session.RemoteSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 
 // Layer numbers used by the transition layer. They describe the visual hierarchy, not the array
 // position, so replacing Connect with Remote still counts as moving one level deeper.
@@ -14,17 +17,35 @@ internal const val DepthDetail = 2
 internal const val DepthSession = 2
 
 /**
+ * A live session prepared during [Route.Connect] and handed off to [Route.Remote] so starting the
+ * session and preloading launcher assets finish before entering the remote view.
+ */
+@Stable
+class ActiveRemoteSession(
+    val connected: ConnectedHost,
+    val session: RemoteSession,
+    val launcherPrepared: Boolean,
+    private val sessionScope: CoroutineScope,
+) {
+    fun close() {
+        session.stop()
+        sessionScope.cancel()
+    }
+}
+
+/**
  * The single owner of the app back stack and of the live session that is not saveable.
  *
- * Navigation 3 keeps the keys; a `ConnectedHost` holds Rust handles and a socket, so it lives here
- * for exactly as long as the Remote entry is on screen. [hostFor] is snapshot state, and
- * [releaseHost] is called when the Remote entry leaves the composition, after the pop transition.
+ * Navigation 3 keeps the keys; an [ActiveRemoteSession] holds Rust handles, a socket, and the
+ * running [RemoteSession] coroutine tree, so it lives here for as long as the Remote entry is on
+ * screen. [sessionFor] is snapshot state, and [releaseSession] is called when the Remote entry
+ * leaves the composition, after the pop transition.
  */
 @Stable
 class PinnaceNavigator(
     val backStack: NavBackStack<NavKey>,
 ) {
-    private val hosts = mutableStateMapOf<String, ConnectedHost>()
+    private val sessions = mutableStateMapOf<String, ActiveRemoteSession>()
 
     fun openSettings() {
         // Only the device list offers these actions. Rejecting taps from a screen that is already
@@ -100,18 +121,18 @@ class PinnaceNavigator(
         )
     }
 
-    fun openDiscoveredTailnetHost(profileId: String, isPaired: Boolean) {
+    fun openDiscoveredTailnetHost(profileId: String, isPaired: Boolean, hostName: String = "") {
         if (backStack.lastOrNull() !is Route.AddDevice) return
         if (isPaired) {
             backStack.add(Route.EditHost(profileId))
         } else {
-            backStack[backStack.lastIndex] = Route.Connect(profileId)
+            backStack[backStack.lastIndex] = Route.Connect(profileId, hostName)
         }
     }
 
-    fun connect(profileId: String) {
+    fun connect(profileId: String, hostName: String = "") {
         if (backStack.lastOrNull() !is Route.Devices) return
-        backStack.add(Route.Connect(profileId))
+        backStack.add(Route.Connect(profileId, hostName))
     }
 
     fun goBack() {
@@ -120,23 +141,31 @@ class PinnaceNavigator(
 
     /**
      * The Connect entry is transient: replace it, so system back from the session returns to the
-     * device list instead of reconnecting. A late admission after the person left is closed rather
-     * than leaking a session.
+     * device list instead of reconnecting. A late session ready after the person left is closed
+     * cleanly rather than leaking a session.
      */
-    fun onAdmitted(host: ConnectedHost) {
+    fun onSessionReady(active: ActiveRemoteSession) {
         if (backStack.lastOrNull() !is Route.Connect) {
-            host.close()
+            active.session.endQuietly()
+            active.close()
             return
         }
-        hosts[host.profileId] = host
-        backStack[backStack.lastIndex] = Route.Remote(host.profileId)
+        val profileId = active.connected.profileId
+        val previous = sessions.put(profileId, active)
+        if (previous != null && previous !== active) {
+            previous.close()
+        }
+        backStack[backStack.lastIndex] = Route.Remote(profileId)
     }
 
-    fun hostFor(profileId: String): ConnectedHost? = hosts[profileId]
+    fun sessionFor(profileId: String): ActiveRemoteSession? = sessions[profileId]
 
-    /** Removes only the session instance that the disposed entry owned. */
-    fun releaseHost(profileId: String, host: ConnectedHost) {
-        if (hosts[profileId] === host) hosts.remove(profileId)
+    /** Removes and closes only the session instance that the disposed entry owned. */
+    fun releaseSession(profileId: String, active: ActiveRemoteSession) {
+        if (sessions[profileId] === active) {
+            sessions.remove(profileId)
+        }
+        active.close()
     }
 
     /**

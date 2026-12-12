@@ -1,8 +1,77 @@
 package app.pinnace.android.ui.remote
 
 import app.pinnace.android.session.LauncherSnapshot
+import app.pinnace.android.session.RemoteSession
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long the launcher's first frame may wait for the session to send its contents. */
+internal const val LAUNCHER_PREPARE_TIMEOUT_MS = 10_000L
+
+/**
+ * The loading indicator's stages, one step for each thing the session finished. The wavy
+ * indicator travels to [progress] when the stage advances.
+ */
+internal enum class LauncherLoadingStage(val progress: Float) {
+    Connecting(0.08f),
+    SessionReady(0.24f),
+    Contents(0.38f),
+    Icons(0.58f),
+    Previews(0.78f),
+    Decoding(0.93f),
+}
+
+/**
+ * Waits for the session's first launcher snapshot, then awaits its icons and window previews and
+ * warms [blobCache] at the target card/icon sizes so the launcher opens without pop-in.
+ */
+internal suspend fun prepareLauncherAssets(
+    session: RemoteSession,
+    blobCache: BlobImageCache,
+    iconTargetPx: Int,
+    thumbnailTargetPx: Int,
+    onStage: (LauncherLoadingStage) -> Unit,
+): Boolean {
+    val snapshot = withTimeoutOrNull(LAUNCHER_PREPARE_TIMEOUT_MS) {
+        session.launcher.filterNotNull().first()
+    } ?: return false
+    onStage(LauncherLoadingStage.Contents)
+    val assets = launcherAssets(snapshot)
+    onStage(LauncherLoadingStage.Icons)
+    awaitLauncherAssets(
+        icons = session.icons,
+        thumbnails = session.thumbnails,
+        assets = assets,
+        onProgress = { iconsReady, previewsReady ->
+            onStage(
+                when {
+                    !iconsReady -> LauncherLoadingStage.Icons
+                    !previewsReady -> LauncherLoadingStage.Previews
+                    else -> LauncherLoadingStage.Decoding
+                },
+            )
+        },
+    )
+    onStage(LauncherLoadingStage.Decoding)
+    val iconsNow = session.icons.value
+    val thumbnailsNow = session.thumbnails.value
+    coroutineScope {
+        assets.iconPaths.forEach { path ->
+            iconsNow[path]?.let { bytes -> launch { blobCache.load(bytes, iconTargetPx) } }
+        }
+        assets.windowIds.forEach { id ->
+            thumbnailsNow[id]?.let { bytes ->
+                launch { blobCache.load(bytes, thumbnailTargetPx) }
+            }
+        }
+    }
+    return true
+}
 
 /** The pictures the first launcher frame needs: every icon path and every window ID. */
 internal data class LauncherAssets(
