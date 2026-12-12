@@ -28,7 +28,7 @@
     <string name="add_manually_body">Enter host address and connection details.</string>
     <string name="add_first_device">Add your Mac</string>
     <string name="devices_empty_title">No devices yet</string>
-    <string name="devices_empty_body">Run PinnaceHost on your Mac, then add its IP address. Connections are direct; no account or discovery service is involved.</string>
+    <string name="devices_empty_body">Run PinnaceHost on your Mac, then add its IP address.</string>
     <string name="layout_grid">Grid</string>
     <string name="layout_list">List</string>
     <string name="switch_to_list">Switch to list view</string>

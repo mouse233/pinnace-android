@@ -27,7 +27,7 @@
     <string name="add_manually_body">输入主机地址和连接信息。</string>
     <string name="add_first_device">添加你的 Mac</string>
     <string name="devices_empty_title">还没有设备</string>
-    <string name="devices_empty_body">在 Mac 上运行 PinnaceHost，然后添加它的 IP 地址。连接是直连的，不涉及账号或发现服务。</string>
+    <string name="devices_empty_body">在 Mac 上运行 PinnaceHost，然后添加它的 IP 地址。</string>
     <string name="layout_grid">网格</string>
     <string name="layout_list">列表</string>
     <string name="switch_to_list">切换到列表视图</string>
