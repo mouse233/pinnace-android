@@ -50,11 +50,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -180,6 +184,7 @@ internal fun LauncherDrawer(
         var heightPx by heightState
         var launchCloseStart by remember { mutableFloatStateOf(0f) }
         var settleJob by remember { mutableStateOf<Job?>(null) }
+        var settleTarget by remember { mutableFloatStateOf(Float.NaN) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
         // The stage the launcher last settled on. It is frozen while a finger is dragging and only
@@ -210,21 +215,6 @@ internal fun LauncherDrawer(
         // A detent can change (rotation, inset) without the sheet moving.
         LaunchedEffect(closedPx, compactPx) { reportProgress(heightPx) }
 
-        // The expanded content (header, app library, the two-row window strip) is composed as soon
-        // as the sheet reaches the compact detent, while it is still clipped and transparent. The
-        // release then only cross-fades pictures that already exist, instead of composing several
-        // dozen cards in the first frame after the finger lifts. A drag from the bar pays this
-        // cost once, at the moment the compact sheet is first fully visible, not at the swap.
-        var warmExpanded by remember { mutableStateOf(open) }
-        // Derived, not read directly: the drag changes the height on every frame, and only the
-        // moment the compact detent is reached may recompose (to warm the expanded content).
-        val compactReached by remember(open) {
-            derivedStateOf { open || heightState.floatValue >= compactPx - 0.5f }
-        }
-        LaunchedEffect(compactReached) {
-            if (compactReached) warmExpanded = true
-        }
-
         fun switchStage(target: LauncherStage, animate: Boolean = true) {
             val goal = target.fraction
             if (stage == target && stageFraction.floatValue == goal) return
@@ -242,7 +232,10 @@ internal fun LauncherDrawer(
         }
 
         fun settleTo(target: Float, selectionStart: Float = 0f) {
+            // The mode change from a swipe can ask for the same close while it is in flight.
+            if (settleJob?.isActive == true && settleTarget == target && launchCloseStart == selectionStart) return
             settleJob?.cancel()
+            settleTarget = target
             launchCloseStart = selectionStart
             settleJob = scope.launch {
                 animate(heightPx, target, animationSpec = settleSpec) { value, _ ->
@@ -336,7 +329,6 @@ internal fun LauncherDrawer(
         LaunchedEffect(fullyClosed) {
             if (fullyClosed) {
                 switchStage(LauncherStage.Compact, animate = false)
-                warmExpanded = false
             }
         }
         // The only composition-time dependency on the fraction: the grid may scroll only once the
@@ -388,16 +380,11 @@ internal fun LauncherDrawer(
         fun bottomInsetPx() = (bottomGapPx * (1f - currentFade())).roundToInt()
         fun barBottomInset() = (bottomGapPx * currentFade()).roundToInt()
 
-        // Only leaving the closed state composes the launcher; the rest of the drag just clips it.
-        val showLauncher by remember(open) {
-            derivedStateOf { open || heightState.floatValue > closedPx + 1f }
-        }
-
-        // The launcher is laid out once at the size it has when the sheet is fully open. It is
-        // measured at that size even while the surface around it is still short, and placed at
-        // the surface's top edge; the sheet's clip reveals it. Nothing inside is remeasured or
-        // reflowed by the finger.
-        val expandedContentHeightPx = expandedPx.coerceAtLeast(0f).roundToInt()
+        // Keep the prepared launcher measured at its expanded size for the session. The sheet
+        // only reveals it during a swipe, so changing the sheet's width does not reflow the grid.
+        val keepLauncher = snapshot != null || open || !fullyClosed
+        val contentWidthPx = with(density) { maxWidth.roundToPx() }
+        val contentHeightPx = expandedPx.coerceAtLeast(0f).roundToInt()
 
         Box(
             modifier = Modifier
@@ -435,12 +422,11 @@ internal fun LauncherDrawer(
                         val fade = currentFade()
                         shape = sheetShape(fade)
                         shadowElevation = (8.dp + 8.dp * fade).toPx()
-                    }
-                    .graphicsLayer {
-                        shape = sheetShape(currentFade())
                         clip = true
                     }
-                    .background(if (selecting) Color.Transparent else drawerColor),
+                    .background(if (selecting) Color.Transparent else drawerColor)
+                    .semantics { isTraversalGroup = true }
+                    .pointerInput(Unit) {},
             ) {
                 CompositionLocalProvider(
                     LocalContentColor provides sheetContentColor,
@@ -502,7 +488,9 @@ internal fun LauncherDrawer(
                                     bar()
                                 }
                             }
-                            if (showLauncher) {
+                            if (keepLauncher) {
+                                // A measured but unplaced child can still expose semantics.
+                                val semantics = if (fullyClosed) Modifier.clearAndSetSemantics {} else Modifier
                                 // The launcher is attached to the sheet's top edge. While the
                                 // finger drags, the content stays on its stage and the surface
                                 // only reveals more of it from below; the release swaps the
@@ -510,7 +498,8 @@ internal fun LauncherDrawer(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .graphicsLayer { alpha = currentContentOpacity() },
+                                        .graphicsLayer { alpha = currentContentOpacity() }
+                                        .then(semantics),
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
                                     LauncherContent(
@@ -526,7 +515,7 @@ internal fun LauncherDrawer(
                                         problem = problem,
                                         isBusy = isBusy,
                                         stageFraction = fraction,
-                                        warmExpanded = warmExpanded,
+                                        warmExpanded = true,
                                         scrollEnabled = expanded,
                                         onOpenApp = { app -> onOpenApp(app.path, app.name) },
                                         onShowWindow = onShowWindow,
@@ -537,8 +526,9 @@ internal fun LauncherDrawer(
                                         moreExpanded = moreExpanded,
                                         moreMenu = moreMenu,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .fixedHeightFromTop(expandedContentHeightPx)
+                                            .fixedLauncherContent(contentWidthPx, contentHeightPx) {
+                                                currentContentOpacity() > 0f
+                                            }
                                             .padding(bottom = bottomInset),
                                     )
                                 }
@@ -646,19 +636,15 @@ internal fun launcherSettleTarget(
     else -> closedPx
 }
 
-/**
- * Measures the content at exactly [heightPx] and anchors it to the top of the incoming box, even
- * when it is taller than that box. `requiredHeight` is not usable here: when its child is taller
- * than the parent it centres it, which would slide the launcher halfway down the sheet as the
- * sheet moves. This lays it out at its final size and lets the surface's clip reveal it from the
- * bottom.
- */
-private fun Modifier.fixedHeightFromTop(heightPx: Int): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(
-        constraints.copy(minHeight = heightPx, maxHeight = heightPx),
-    )
+/** Keeps the measured content ready, exposing it to drawing and input only while it is visible. */
+private fun Modifier.fixedLauncherContent(
+    width: Int,
+    height: Int,
+    visible: () -> Boolean,
+): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(Constraints.fixed(width, height))
     layout(constraints.maxWidth, constraints.maxHeight) {
-        placeable.place(0, 0)
+        if (visible()) placeable.place((constraints.maxWidth - width) / 2, 0)
     }
 }
 
