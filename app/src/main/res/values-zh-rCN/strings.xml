@@ -152,6 +152,7 @@
     <string name="reconnecting">连接已断开，正在重新连接…（第 %1$d/%2$d 次）</string>
     <string name="remote_disconnect">断开连接</string>
     <string name="remote_keyboard">键盘</string>
+    <string name="remote_auto_keyboard">自动键盘</string>
     <string name="take_control">接管控制</string>
     <string name="operating">正在操作</string>
     <string name="watching">正在观看</string>
@@ -168,9 +169,6 @@
     <string name="host_noun_windows">PC</string>
     <string name="host_noun_linux">电脑</string>
     <string name="not_available">不可用</string>
-    <string name="ime_hint">输入要发送到 Mac 的文字</string>
-    <string name="send">发送</string>
-    <string name="close_keyboard">关闭键盘</string>
     <string name="audio_unavailable">声音已关闭：%1$s</string>
     <string name="remote_bitrate">串流画质</string>
     <string name="bitrate_body">在 Wi-Fi 较弱或需要省电时调低上限。Mac 会按新上限重新配置编码器。</string>

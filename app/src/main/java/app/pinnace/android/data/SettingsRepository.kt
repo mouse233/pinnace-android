@@ -1,6 +1,7 @@
 package app.pinnace.android.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -13,6 +14,7 @@ class SettingsRepository(private val context: Context) {
 
     private val themeKey = stringPreferencesKey("theme_mode")
     private val remoteSkinKey = stringPreferencesKey("remote_skin")
+    private val autoKeyboardKey = booleanPreferencesKey("auto_keyboard")
 
     val settings: Flow<AppSettings> =
         context.settingsDataStore.data.map { preferences ->
@@ -26,7 +28,12 @@ class SettingsRepository(private val context: Context) {
                         ?: if (stored == "AlwaysBlack") RemoteSkin.Oled else null
                 }
                 ?: RemoteSkin.MatchAppearance
-            AppSettings(themeMode = mode, remoteSkin = remoteSkin)
+            val autoKeyboard = preferences[autoKeyboardKey] ?: false
+            AppSettings(
+                themeMode = mode,
+                remoteSkin = remoteSkin,
+                autoKeyboard = autoKeyboard,
+            )
         }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -35,5 +42,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setRemoteSkin(skin: RemoteSkin) {
         context.settingsDataStore.edit { preferences -> preferences[remoteSkinKey] = skin.name }
+    }
+
+    suspend fun setAutoKeyboard(enabled: Boolean) {
+        context.settingsDataStore.edit { preferences -> preferences[autoKeyboardKey] = enabled }
     }
 }

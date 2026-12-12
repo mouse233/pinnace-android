@@ -179,4 +179,5 @@ enum class RemoteSkin {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val remoteSkin: RemoteSkin = RemoteSkin.MatchAppearance,
+    val autoKeyboard: Boolean = false,
 )
