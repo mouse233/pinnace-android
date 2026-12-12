@@ -3,8 +3,12 @@ package app.pinnace.android.ui.theme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontListFontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeTypographyTest {
@@ -46,6 +50,18 @@ class ThemeTypographyTest {
     )
 
     private fun Typography.allStyles(): List<TextStyle> = headlineStyles() + bodyAndLabelStyles()
+
+    private fun firstFontFamilyDescriptorName(
+        style: TextStyle,
+        weight: FontWeight,
+        fontStyle: FontStyle = FontStyle.Normal,
+    ): String {
+        val listFamily = style.fontFamily as FontListFontFamily
+        val matching = listFamily.fonts.first {
+            it.weight == weight && it.style == fontStyle
+        }
+        return matching.toString()
+    }
 
     @Test
     fun `app typography falls back to platform default font family across all roles`() {
@@ -99,5 +115,76 @@ class ThemeTypographyTest {
         typography.allStyles().forEach { style ->
             assertEquals(expectedBody, style.fontFamily)
         }
+    }
+
+    @Test
+    fun `expressive device fonts map role variable families and flex fallback`() {
+        val typography = createPinnaceTypography(
+            bodyFontFamilyName = "google-sans-text",
+            headlineFontFamilyName = "google-sans",
+            preferExpressiveFonts = true,
+            isFontFamilyAvailable = { true },
+        )
+
+        assertTrue(
+            firstFontFamilyDescriptorName(typography.bodyLarge, FontWeight.Normal)
+                .contains("variable-body-large"),
+        )
+        assertTrue(
+            firstFontFamilyDescriptorName(typography.bodyLarge, FontWeight.Medium)
+                .contains("google-sans-flex"),
+        )
+        assertTrue(
+            firstFontFamilyDescriptorName(typography.bodyLarge, FontWeight.Normal, FontStyle.Italic)
+                .contains("google-sans-flex"),
+        )
+        assertTrue(
+            firstFontFamilyDescriptorName(typography.titleMedium, FontWeight.Medium)
+                .contains("variable-title-medium"),
+        )
+        assertTrue(
+            firstFontFamilyDescriptorName(typography.headlineSmall, FontWeight.Normal)
+                .contains("variable-headline-small"),
+        )
+        assertTrue(
+            firstFontFamilyDescriptorName(typography.titleMediumEmphasized, FontWeight.SemiBold)
+                .contains("variable-title-medium-emphasized"),
+        )
+    }
+
+    @Test
+    fun `expressive probing falls back to flex only or config fonts when variable families are missing`() {
+        val flexOnly = createPinnaceTypography(
+            bodyFontFamilyName = "google-sans-text",
+            headlineFontFamilyName = "google-sans",
+            preferExpressiveFonts = true,
+            isFontFamilyAvailable = { it == "google-sans-flex" },
+        )
+        assertTrue(
+            firstFontFamilyDescriptorName(flexOnly.bodyLarge, FontWeight.Normal)
+                .contains("google-sans-flex"),
+        )
+
+        val configOnly = createPinnaceTypography(
+            bodyFontFamilyName = "google-sans-text",
+            headlineFontFamilyName = "google-sans",
+            preferExpressiveFonts = true,
+            isFontFamilyAvailable = { false },
+        )
+        assertEquals(deviceFontFamilyOrDefault("google-sans-text"), configOnly.bodyLarge.fontFamily)
+        assertEquals(deviceFontFamilyOrDefault("google-sans"), configOnly.headlineSmall.fontFamily)
+    }
+
+    @Test
+    fun `non google sans system overlay is not overridden by expressive fonts`() {
+        val customOverlay = createPinnaceTypography(
+            bodyFontFamilyName = "source-sans-pro",
+            headlineFontFamilyName = "serif",
+            preferExpressiveFonts = true,
+            isFontFamilyAvailable = { true },
+        )
+
+        assertEquals(deviceFontFamilyOrDefault("source-sans-pro"), customOverlay.bodyLarge.fontFamily)
+        assertEquals(deviceFontFamilyOrDefault("serif"), customOverlay.headlineSmall.fontFamily)
     }
 }
