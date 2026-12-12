@@ -38,7 +38,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -68,25 +67,18 @@ import kotlinx.coroutines.launch
 fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val tailnet by container.tailnet.state.collectAsState()
     val resources = LocalResources.current
-    val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val openBrowser = rememberSignInTabLauncher(snackbar)
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var advancedOpen by remember { mutableStateOf(false) }
     var controlUrl by remember { mutableStateOf("") }
     var authKey by remember { mutableStateOf("") }
 
-    fun openBrowser(url: String) {
-        try {
-            uriHandler.openUri(url)
-        } catch (_: Exception) {
-        }
-    }
-
     LaunchedEffect(tailnet.authUrl) {
-        tailnet.authUrl?.let(::openBrowser)
+        tailnet.authUrl?.let(openBrowser)
     }
     LaunchedEffect(Unit) {
         container.tailnet.ensureStarted()
@@ -158,7 +150,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 TailscaleControls(
                     state = tailnet,
                     onSignIn = { container.tailnet.startSignIn(null, null) },
-                    onReopenBrowser = ::openBrowser,
+                    onReopenBrowser = openBrowser,
                     onCancelSignIn = { container.tailnet.cancelSignIn() },
                     onAdvanced = { advancedOpen = true },
                     onCopyIp = { ip ->
@@ -253,25 +245,17 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val cloudflare by container.cloudflare.state.collectAsState()
     val resources = LocalResources.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val openBrowser = rememberSignInTabLauncher(snackbar)
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var cloudflareHosts by remember { mutableStateOf<List<CloudflareHost>>(emptyList()) }
     var cloudflareLoading by remember { mutableStateOf(false) }
     var cloudflareError by remember { mutableStateOf<String?>(null) }
 
-    fun openBrowser(url: String) {
-        try {
-            CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
-        } catch (_: ActivityNotFoundException) {
-            scope.launch { snackbar.showSnackbar(resources.getString(R.string.remote_browser_unavailable)) }
-        }
-    }
-
     LaunchedEffect(cloudflare.authUrl) {
-        cloudflare.authUrl?.let(::openBrowser)
+        cloudflare.authUrl?.let(openBrowser)
     }
     LaunchedEffect(cloudflare.signedIn) {
         if (!cloudflare.signedIn) {
@@ -444,6 +428,23 @@ fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberSignInTabLauncher(snackbar: SnackbarHostState): (String) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val unavailableMessage = stringResource(R.string.remote_browser_unavailable)
+
+    return remember(context, scope, snackbar, unavailableMessage) {
+        { url ->
+            try {
+                CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+            } catch (_: ActivityNotFoundException) {
+                scope.launch { snackbar.showSnackbar(unavailableMessage) }
             }
         }
     }
