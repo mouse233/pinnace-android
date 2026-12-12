@@ -56,7 +56,7 @@ data class HostProfile(
     val name: String,
     val hostName: String? = null,
     val addresses: List<HostAddress> = emptyList(),
-    /** Direct addresses or a WireGuard tunnel; the choice is the person's, never an automatic fallback. */
+    /** Legacy route choice. New profiles use [wireGuardOnly] for isolation. */
     val connectionMode: ConnectionMode = ConnectionMode.Direct,
     /** WireGuard tunnel and endpoint for this host, usable in parallel or in isolation. */
     val wireGuard: WireGuardBinding? = null,
@@ -91,7 +91,7 @@ data class HostProfile(
     val isPaired: Boolean get() = hostKey != null
 
     /** Whether this profile is isolated inside an explicit WireGuard tunnel. */
-    val usesWireGuardOnly: Boolean get() = wireGuardOnly && wireGuard != null
+    val usesWireGuardOnly: Boolean get() = wireGuardOnly || connectionMode == ConnectionMode.WireGuard
 
     /** A short route name for the device list when the profile has no direct address. */
     val remoteRouteLabel: String?

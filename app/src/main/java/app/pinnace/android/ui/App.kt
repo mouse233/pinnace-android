@@ -287,6 +287,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
 @Composable
 fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     SessionFailure.NoAddresses -> stringResource(R.string.failure_no_addresses)
+    SessionFailure.LocalNetworkPermissionRequired -> stringResource(R.string.local_network_denied)
     is SessionFailure.Unreachable -> stringResource(R.string.failure_unreachable)
     is SessionFailure.WireGuardUnavailable ->
         stringResource(R.string.failure_wireguard, failure.detail)

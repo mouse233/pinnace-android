@@ -10,6 +10,7 @@ import app.pinnace.core.ffi.PathGroup
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -195,8 +196,7 @@ class CloudflareManager(
         val iceJobs = CopyOnWriteArrayList<Job>()
         val agents = CopyOnWriteArrayList<IceAgent>()
         val result = CompletableDeferred<Boolean>()
-        val attemptHandle = CloudflareAttempt(jobs, agents, result)
-        val remaining = AtomicInteger(plans.size)
+        val attemptHandle = CloudflareAttempt(jobs, agents, result, plans.size)
 
         if (includeProfileAddresses && profile.addresses.isNotEmpty()) {
             jobs += scope.launch {
@@ -230,14 +230,8 @@ class CloudflareManager(
 
         plans.forEach { (servers, relay) ->
             val job = scope.launch {
-                try {
-                    if (attempt(group, mailbox, own, targetKey, relay, servers, agents, attemptHandle)) {
-                        result.complete(true)
-                    }
-                } finally {
-                    if (remaining.decrementAndGet() == 0 && !result.isCompleted) {
-                        result.complete(false)
-                    }
+                attemptHandle.runIceAttempt {
+                    attempt(group, mailbox, own, targetKey, relay, servers, agents, attemptHandle)
                 }
             }
             iceJobs += job
@@ -299,10 +293,6 @@ class CloudflareManager(
                 )
                 return joined
             }
-            return false
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
             return false
         } finally {
             if (!joined) {
@@ -403,15 +393,34 @@ class CloudflareAttempt(
     private val jobs: List<Job>,
     private val agents: List<IceAgent>,
     private val result: CompletableDeferred<Boolean>,
+    iceAttemptCount: Int,
 ) {
     private val cancelled = AtomicBoolean(false)
+    private val remaining = AtomicInteger(iceAttemptCount)
+    private val firstFailure = AtomicReference<Exception?>()
 
     val isCancelled: Boolean get() = cancelled.get()
 
     suspend fun await(): Boolean = result.await()
 
+    internal suspend fun runIceAttempt(connect: suspend () -> Boolean) {
+        try {
+            if (connect()) result.complete(true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            firstFailure.compareAndSet(null, error)
+        } finally {
+            if (remaining.decrementAndGet() == 0) {
+                val failure = firstFailure.get()
+                if (failure == null) result.complete(false) else result.completeExceptionally(failure)
+            }
+        }
+    }
+
     fun cancel() {
         cancelled.set(true)
+        result.complete(false)
         jobs.forEach { it.cancel() }
         agents.forEach { agent ->
             try {
@@ -430,11 +439,23 @@ private class CloudflareSession(
 ) {
     private val mutex = Mutex()
     private var tokens = initial
+    private var refreshAllowedAt = 0L
 
     suspend fun token(forceRefresh: Boolean = false): String = mutex.withLock {
         val now = System.currentTimeMillis() / 1000
         if (!forceRefresh && tokens.expiryEpochSeconds > now + 60) return tokens.accessToken
-        val fresh = oauth.refresh(tokens)
+        if (now < refreshAllowedAt) {
+            throw CloudflareException(
+                "Cloudflare is rate limiting sign-in. Try again shortly.",
+                retryAfterSeconds = refreshAllowedAt - now,
+            )
+        }
+        val fresh = try {
+            oauth.refresh(tokens)
+        } catch (error: CloudflareException) {
+            error.retryAfterSeconds?.let { refreshAllowedAt = System.currentTimeMillis() / 1000 + it }
+            throw error
+        }
         tokens = fresh
         save(fresh)
         fresh.accessToken

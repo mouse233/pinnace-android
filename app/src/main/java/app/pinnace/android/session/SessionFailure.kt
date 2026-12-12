@@ -12,6 +12,9 @@ sealed interface SessionFailure {
     /** The profile has no address yet. */
     data object NoAddresses : SessionFailure
 
+    /** The available addresses require Android's local-network permission. */
+    data object LocalNetworkPermissionRequired : SessionFailure
+
     /** No route to the host was confirmed within the timeout. */
     data class Unreachable(val detail: String) : SessionFailure
 
