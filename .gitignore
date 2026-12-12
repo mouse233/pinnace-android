@@ -11,7 +11,8 @@ captures/
 
 # Rust / native
 target/
-core/protocol/src/main/jniLibs/
+# libpinnace_ffi.so is committed (see docs/testing.md) so Android builds do not
+# need the native/PinnaceHost submodule. WireGuard is rebuilt by Gradle from Go.
 core/wireguard/src/main/jniLibs/
 
 # IDE

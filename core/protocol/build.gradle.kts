@@ -19,7 +19,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // libpinnace_ffi.so is cross-compiled by scripts/build-native.sh into src/main/jniLibs.
+    // libpinnace_ffi.so is prebuilt and committed under src/main/jniLibs;
+    // scripts/build-native.sh refreshes it when the core or toolchain changes.
     packaging {
         jniLibs {
             useLegacyPackaging = false

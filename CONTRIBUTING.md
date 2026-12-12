@@ -18,13 +18,18 @@ results, and pull requests are all welcome.
 
 ## Development setup
 
-Initialize the submodule and build the native libraries as documented in [docs/testing.md](docs/testing.md):
+The FFI libraries for both ABIs are committed, so a normal Android build does
+not need the submodule. Initialize it and rebuild them only when bumping the
+core or toolchain, as documented in [docs/testing.md](docs/testing.md):
 
 ```sh
 git submodule update --init --recursive
 scripts/build-native.sh release
 scripts/build-wireguard.sh
 ```
+
+When you rebuild `libpinnace_ffi.so`, commit both ABI files together with the
+regenerated bindings so a fresh checkout keeps working.
 
 - Do not hand-edit `core/protocol/src/main/java/app/pinnace/core/ffi/pinnace_ffi.kt`. If you bump
   the `native/PinnaceHost` submodule, regenerate bindings with `scripts/generate-bindings.sh`,

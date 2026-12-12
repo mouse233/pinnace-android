@@ -28,6 +28,12 @@ NDK because it does not compile Rust.
 
 ## Commands
 
+Normal Android builds use the committed prebuilt `libpinnace_ffi.so` for
+`arm64-v8a` and `x86_64`, so they do not need the submodule. Initialize it and
+rebuild the libraries only when bumping `native/PinnaceHost` or the native
+toolchain; commit the refreshed `.so` files together with the regenerated
+bindings.
+
 ```sh
 git submodule update --init --recursive
 

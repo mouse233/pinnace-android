@@ -36,8 +36,8 @@ First run:
 
 ## CI
 
-`.github/workflows/ci.yml` runs on Ubuntu and does not use prebuilt native libraries or developer
-paths:
+`.github/workflows/ci.yml` runs on Ubuntu and rebuilds the native libraries from the pinned
+submodule (cached by revision); it does not use developer paths:
 
 1. checkout with recursive submodules;
 2. JDK 21, Android SDK platform `android-37.2`, build tools `36.0.0`, NDK `30.0.16248370`;
