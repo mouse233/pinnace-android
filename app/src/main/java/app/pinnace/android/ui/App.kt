@@ -136,14 +136,22 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                             SettingsScreen(
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
+                                onTailscale = { navigator.openTailscale() },
+                                onCloudflare = { navigator.openCloudflare() },
                                 onWireGuard = { navigator.openWireGuard() },
-                                onRemoteAccess = { navigator.openRemoteAccess() },
                                 onLegalDocument = { navigator.openLegalDocument(it) },
                             )
                         }
 
-                        entry<Route.RemoteAccess>(metadata = routeDepthMetadata(DepthDetail)) {
-                            app.pinnace.android.ui.remote.RemoteAccessScreen(
+                        entry<Route.TailscaleSettings>(metadata = routeDepthMetadata(DepthDetail)) {
+                            app.pinnace.android.ui.remote.TailscaleSettingsScreen(
+                                container = container,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                            )
+                        }
+
+                        entry<Route.CloudflareSettings>(metadata = routeDepthMetadata(DepthDetail)) {
+                            app.pinnace.android.ui.remote.CloudflareSettingsScreen(
                                 container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                             )
@@ -192,6 +200,8 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 draftName = route.draftName,
                                 draftHost = route.draftHost,
                                 draftPort = route.draftPort,
+                                tailnet = container.tailnet,
+                                cloudflare = container.cloudflare,
                             )
                         }
 
@@ -262,6 +272,8 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                     remoteSkin = settings.remoteSkin,
                                     pip = pip,
                                     reconnect = reconnect,
+                                    tailnet = container.tailnet,
+                                    cloudflare = container.cloudflare,
                                 )
                             }
                         }

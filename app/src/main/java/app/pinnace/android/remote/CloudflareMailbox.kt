@@ -56,14 +56,14 @@ internal class CloudflareMailbox(
             CloudflareHost(host.key, host.name, addresses.filter { it.isNotBlank() }.take(3))
         }
 
-    suspend fun iceServers(key: String, api: CloudflareApi): List<CloudflareIceServer> {
+    suspend fun iceServers(key: String, api: CloudflareApi): List<CloudflareIceServer>? {
         val rows = api.query(
             accountId, databaseId,
             "SELECT iceServers FROM host WHERE key = ?1", listOf(key),
         )
         val row = rows.firstOrNull()?.let {
             runCatching { json.decodeFromJsonElement<IceServersRow>(it) }.getOrNull()
-        } ?: return emptyList()
+        } ?: return null
         return runCatching {
             json.decodeFromString<List<CloudflareIceServer>>(row.iceServers)
         }.getOrDefault(emptyList())

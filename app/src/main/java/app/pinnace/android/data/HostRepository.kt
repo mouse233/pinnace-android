@@ -76,7 +76,11 @@ class HostRepository(private val context: Context) {
         mutate { current ->
             current.map { profile ->
                 if (profile.wireGuard?.tunnelId == tunnelId) {
-                    profile.copy(connectionMode = ConnectionMode.Direct, wireGuard = null)
+                    profile.copy(
+                        connectionMode = ConnectionMode.Direct,
+                        wireGuard = null,
+                        wireGuardOnly = false,
+                    )
                 } else {
                     profile
                 }

@@ -5,10 +5,10 @@ import app.pinnace.android.connection.DirectRouteProvider
 import app.pinnace.android.connection.RouteLease
 import app.pinnace.android.connection.RouteProvider
 import app.pinnace.android.connection.RouteUnavailable
-import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
+import app.pinnace.android.remote.CloudflareException
 import app.pinnace.core.ffi.ActivePath
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.Connection
@@ -17,9 +17,14 @@ import app.pinnace.core.ffi.Identity
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.PinnaceException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -46,14 +51,19 @@ class HostConnector(
         val lease = try {
             routeProvider.acquire(profile)
         } catch (error: RouteUnavailable) {
-            val failure = when (profile.connectionMode) {
-                ConnectionMode.WireGuard ->
+            val failure = when {
+                profile.usesWireGuardOnly ||
+                    (profile.addresses.isEmpty() &&
+                        profile.wireGuard != null &&
+                        profile.tailnetIp == null &&
+                        profile.cloudflareTargetKey == null) ->
                     SessionFailure.WireGuardUnavailable(error.message ?: "The WireGuard tunnel is unavailable.")
 
-                ConnectionMode.Tailscale, ConnectionMode.Cloudflare ->
+                profile.addresses.isEmpty() &&
+                    (profile.tailnetIp != null || profile.cloudflareTargetKey != null || profile.hostKey != null) ->
                     SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route is unavailable.")
 
-                ConnectionMode.Direct -> SessionFailure.NoAddresses
+                else -> SessionFailure.NoAddresses
             }
             throw SessionException(failure, error)
         }
@@ -78,47 +88,13 @@ class HostConnector(
 
         var connection: Connection? = null
         try {
+            val ownKey = identity.key()
             // Tailscale and Cloudflare add their own way here; a direct lease only adds its
             // addresses. The budget covers a mailbox round trip and the ICE attempts, not the
             // QUIC/TCP race that follows.
             val prepared = try {
                 withTimeout(lease.prepareBudgetMs) {
-                    withContext(Dispatchers.IO) { lease.prepare(group) }
-                }
-            } catch (timedOut: TimeoutCancellationException) {
-                throw SessionException(
-                    SessionFailure.Unreachable(unreachableDetail(profile.displayName)),
-                    timedOut,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                val failure = if (profile.connectionMode == ConnectionMode.Tailscale ||
-                    profile.connectionMode == ConnectionMode.Cloudflare
-                ) {
-                    SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route failed.")
-                } else {
-                    SessionFailure.Unreachable(error.message ?: unreachableDetail(profile.displayName))
-                }
-                throw SessionException(failure, error)
-            }
-            if (!prepared) {
-                throw SessionException(
-                    SessionFailure.Unreachable(unreachableDetail(profile.displayName)),
-                )
-            }
-
-            // connect() owns the upstream QUIC/TCP race: it starts a TLS/TCP
-            // handshake beside the QUIC one and uses TCP if QUIC has not finished
-            // its head start. confirmed() observes only QUIC probes, so waiting
-            // for it first would strand TCP-only networks. The outer timeout is
-            // finite and cancelling it frees the Rust future (and its sockets).
-            val live = try {
-                // The timeout runs on the caller's dispatcher; the blocking
-                // poll of the Rust future runs on IO. Otherwise a busy UniFFI
-                // poll can starve the timer and hang the main thread.
-                withTimeout(connectTimeoutMs.toLong()) {
-                    withContext(Dispatchers.IO) { group.connect() }
+                    withContext(Dispatchers.IO) { lease.prepare(group, ownKey) }
                 }
             } catch (timedOut: TimeoutCancellationException) {
                 val failure = if (group.refusedKey()) {
@@ -127,6 +103,88 @@ class HostConnector(
                     SessionFailure.Unreachable(unreachableDetail(profile.displayName))
                 }
                 throw SessionException(failure, timedOut)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (group.refusedKey() || (error is PinnaceException && error.indicatesKeyMismatch())) {
+                    throw SessionException(SessionFailure.HostIdentityMismatch, error)
+                }
+                val failure = when {
+                    error is RouteUnavailable ||
+                        (error is CloudflareException && error.signInExpired) ||
+                        error is IllegalStateException ->
+                        SessionFailure.RemoteRouteUnavailable(error.message ?: "The remote route failed.")
+
+                    error is PinnaceException -> error.asSessionFailure()
+                    profile.addresses.isEmpty() ->
+                        SessionFailure.Network(error.message ?: "The remote route failed.")
+
+                    else ->
+                        SessionFailure.Unreachable(error.message ?: unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure, error)
+            }
+            if (!prepared) {
+                val failure = if (group.refusedKey()) {
+                    SessionFailure.HostIdentityMismatch
+                } else {
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure)
+            }
+
+            // connect() owns the upstream QUIC/TCP race: it starts a TLS/TCP
+            // handshake beside the QUIC one and uses TCP if QUIC has not finished
+            // its head start. confirmed() observes only QUIC probes, so waiting
+            // for it first would strand TCP-only networks. The outer timeout is
+            // finite and cancelling it frees the Rust future (and its sockets).
+            val connectBudget = maxOf(connectTimeoutMs.toLong(), lease.connectBudgetMs)
+            val exhaustedEarly = AtomicBoolean(false)
+            val live = try {
+                // The timeout runs on the caller's dispatcher; the blocking
+                // poll of the Rust future runs on IO. Otherwise a busy UniFFI
+                // poll can starve the timer and hang the main thread.
+                withTimeout(connectBudget) {
+                    coroutineScope {
+                        val connectDeferred = async(Dispatchers.IO) { group.connect() }
+                        val exhaustWatcher = if (lease.connectBudgetMs > connectTimeoutMs.toLong()) {
+                            launch {
+                                val startedAt = System.currentTimeMillis()
+                                lease.awaitExhausted()
+                                withContext(Dispatchers.IO) { group.settled() }
+                                val remainingTcpWindow = connectTimeoutMs.toLong() -
+                                    (System.currentTimeMillis() - startedAt)
+                                if (remainingTcpWindow > 0) delay(remainingTcpWindow)
+                                exhaustedEarly.set(true)
+                                connectDeferred.cancel()
+                            }
+                        } else {
+                            null
+                        }
+                        try {
+                            connectDeferred.await()
+                        } finally {
+                            exhaustWatcher?.cancel()
+                        }
+                    }
+                }
+            } catch (timedOut: TimeoutCancellationException) {
+                val failure = if (group.refusedKey()) {
+                    SessionFailure.HostIdentityMismatch
+                } else {
+                    SessionFailure.Unreachable(unreachableDetail(profile.displayName))
+                }
+                throw SessionException(failure, timedOut)
+            } catch (cancelled: CancellationException) {
+                if (exhaustedEarly.get()) {
+                    val failure = if (group.refusedKey()) {
+                        SessionFailure.HostIdentityMismatch
+                    } else {
+                        SessionFailure.Unreachable(unreachableDetail(profile.displayName))
+                    }
+                    throw SessionException(failure, cancelled)
+                }
+                throw cancelled
             } catch (error: PinnaceException) {
                 if (group.refusedKey() || error.indicatesKeyMismatch()) {
                     throw SessionException(SessionFailure.HostIdentityMismatch, error)
@@ -134,6 +192,13 @@ class HostConnector(
                 throw SessionException(error.asSessionFailure(), error)
             }
             connection = live
+            if (!profile.usesWireGuardOnly) {
+                val target = profile.cloudflareTargetKey
+                val peerKey = runCatching { live.peerKey() }.getOrNull()
+                if (target != null && peerKey != null && peerKey != target) {
+                    throw SessionException(SessionFailure.HostIdentityMismatch)
+                }
+            }
             onState(AdmissionState.Connecting)
 
             val outcome = try {
@@ -141,7 +206,7 @@ class HostConnector(
                     channel = ConnectionAdmissionChannel(live),
                     hostName = profile.displayName,
                     clientName = clientName,
-                    ownKey = identity.key(),
+                    ownKey = ownKey,
                     trustedKey = profile.hostKey,
                     prompts = prompts,
                     listener = onState,
@@ -150,7 +215,7 @@ class HostConnector(
                 throw SessionException(error.asSessionFailure(), error)
             }
 
-            if (profile.connectionMode == ConnectionMode.Cloudflare) {
+            if (!profile.usesWireGuardOnly) {
                 val target = profile.cloudflareTargetKey
                 if (target != null && outcome.hostKey != target) {
                     throw SessionException(SessionFailure.HostIdentityMismatch)

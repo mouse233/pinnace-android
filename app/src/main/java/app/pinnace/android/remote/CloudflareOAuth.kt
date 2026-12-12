@@ -27,7 +27,7 @@ internal data class CloudflareTokens(
 )
 
 @Serializable
-private data class TokenResponse(
+internal data class TokenResponse(
     @SerialName("access_token") val accessToken: String? = null,
     @SerialName("refresh_token") val refreshToken: String? = null,
     @SerialName("expires_in") val expiresIn: Long? = null,
@@ -46,7 +46,7 @@ internal class CloudflareOAuth(private val clientId: String) {
 
     val scopes = listOf("account-settings.read", "d1.read", "d1.write", "offline_access")
 
-    suspend fun signIn(open: (String) -> Unit): CloudflareTokens {
+    suspend fun signIn(open: (String) -> Unit): CloudflareTokens = withContext(Dispatchers.IO) {
         val redirect = LoopbackRedirect()
         try {
             val verifier = CloudflarePkce.randomString()
@@ -57,7 +57,7 @@ internal class CloudflareOAuth(private val clientId: String) {
                 throw CloudflareException(params["error_description"] ?: error)
             }
             val code = params["code"] ?: throw CloudflareException("Cloudflare returned no code.")
-            return exchange(code, verifier, redirect.url)
+            exchange(code, verifier, redirect.url)
         } finally {
             redirect.close()
         }
@@ -72,7 +72,7 @@ internal class CloudflareOAuth(private val clientId: String) {
                 "client_id" to clientId,
             ),
         )
-        val response = decodeToken(reply)
+        val response = decodeToken(reply, isRefresh = true)
         return CloudflareTokens(
             accessToken = response.accessToken ?: throw CloudflareException("Cloudflare returned no access token.", true),
             refreshToken = response.refreshToken ?: tokens.refreshToken,
@@ -81,7 +81,7 @@ internal class CloudflareOAuth(private val clientId: String) {
     }
 
     suspend fun revoke(tokens: CloudflareTokens) {
-        runCatching {
+        try {
             Http.postForm(
                 revokeEndpoint,
                 mapOf(
@@ -90,6 +90,7 @@ internal class CloudflareOAuth(private val clientId: String) {
                     "client_id" to clientId,
                 ),
             )
+        } catch (_: Exception) {
         }
     }
 
@@ -104,7 +105,7 @@ internal class CloudflareOAuth(private val clientId: String) {
                 "client_id" to clientId,
             ),
         )
-        val response = decodeToken(reply)
+        val response = decodeToken(reply, isRefresh = true)
         return CloudflareTokens(
             accessToken = response.accessToken ?: throw CloudflareException("Cloudflare returned no access token."),
             refreshToken = response.refreshToken ?: throw CloudflareException("Cloudflare returned no refresh token."),
@@ -112,13 +113,20 @@ internal class CloudflareOAuth(private val clientId: String) {
         )
     }
 
-    private fun decodeToken(reply: HttpReply): TokenResponse {
+    internal fun decodeToken(reply: HttpReply, isRefresh: Boolean = false): TokenResponse {
         val response = runCatching { json.decodeFromString<TokenResponse>(reply.body) }.getOrNull()
-            ?: throw CloudflareException("Cloudflare's token reply could not be read.", reply.status == 401)
+            ?: throw CloudflareException(
+                "Cloudflare's token reply could not be read.",
+                signInExpired = reply.status == 401 || (isRefresh && reply.status in 400..499),
+            )
         if (reply.status !in 200..299 || response.error != null) {
+            val expired = reply.status == 401 ||
+                reply.status == 403 ||
+                response.error in ExpiredGrantErrors ||
+                (isRefresh && reply.status in 400..499)
             throw CloudflareException(
                 response.errorDescription ?: response.error ?: "Cloudflare refused the sign-in (${reply.status}).",
-                reply.status == 401 || reply.status == 403,
+                signInExpired = expired,
             )
         }
         return response
@@ -146,6 +154,7 @@ internal class CloudflareOAuth(private val clientId: String) {
         const val authorizeEndpoint = "https://dash.cloudflare.com/oauth2/auth"
         const val tokenEndpoint = "https://dash.cloudflare.com/oauth2/token"
         const val revokeEndpoint = "https://dash.cloudflare.com/oauth2/revoke"
+        val ExpiredGrantErrors = setOf("invalid_grant", "invalid_client", "unauthorized_client")
     }
 }
 
@@ -171,37 +180,45 @@ internal class LoopbackRedirect : Closeable {
                     } catch (_: SocketTimeoutException) {
                         continue
                     }
-                    val params = socket.use { connection ->
-                        val reader = connection.getInputStream().bufferedReader(Charsets.UTF_8)
-                        val request = reader.readLine().orEmpty()
-                        val target = request.split(' ').getOrNull(1).orEmpty()
-                        val query = target.substringAfter('?', "")
-                        val values = query.split('&').filter { it.isNotBlank() }.associate { pair ->
-                            val name = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
-                            val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
-                            name to value
+                    val params = runCatching {
+                        socket.use { connection ->
+                            connection.soTimeout = 5_000
+                            val reader = connection.getInputStream().bufferedReader(Charsets.UTF_8)
+                            val request = reader.readLine().orEmpty()
+                            // Drain request headers before replying so the browser does not see a reset.
+                            while (!reader.readLine().isNullOrEmpty()) {}
+                            val parts = request.split(' ')
+                            val method = parts.getOrNull(0).orEmpty()
+                            val target = parts.getOrNull(1).orEmpty()
+                            if (method == "GET" && target.startsWith("/favicon.ico")) {
+                                connection.getOutputStream().use { output ->
+                                    output.write(
+                                        "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                                            .toByteArray(Charsets.UTF_8),
+                                    )
+                                }
+                                return@use emptyMap()
+                            }
+                            val values = if (method == "GET") parseQuery(target) else emptyMap()
+                            val response = if (isCallback(values, state)) {
+                                "Sign-in received. You can return to Pinnace."
+                            } else {
+                                "Waiting for the Cloudflare sign-in to finish."
+                            }
+                            val body = "<!doctype html><meta charset=utf-8><p>$response</p>"
+                            val bodyBytes = body.toByteArray(Charsets.UTF_8)
+                            connection.getOutputStream().use { output ->
+                                output.write(
+                                    ("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
+                                        "Cache-Control: no-store\r\nConnection: close\r\n" +
+                                        "Content-Length: ${bodyBytes.size}\r\n\r\n")
+                                        .toByteArray(Charsets.UTF_8) + bodyBytes,
+                                )
+                            }
+                            values
                         }
-                        val response = if (values["state"] == state &&
-                            (values.containsKey("code") || values.containsKey("error"))
-                        ) {
-                            "Sign-in received. You can return to Pinnace."
-                        } else {
-                            "Waiting for the Cloudflare sign-in to finish."
-                        }
-                        val body = "<!doctype html><meta charset=utf-8><p>$response</p>"
-                        connection.getOutputStream().use { output ->
-                            output.write(
-                                ("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
-                                    "Cache-Control: no-store\r\nConnection: close\r\n" +
-                                    "Content-Length: ${body.toByteArray(Charsets.UTF_8).size}\r\n\r\n$body")
-                                    .toByteArray(Charsets.UTF_8),
-                            )
-                        }
-                        values
-                    }
-                    if (params["state"] == state &&
-                        (params.containsKey("code") || params.containsKey("error"))
-                    ) {
+                    }.getOrDefault(emptyMap())
+                    if (isCallback(params, state)) {
                         return@withTimeout params
                     }
                 }
@@ -210,6 +227,22 @@ internal class LoopbackRedirect : Closeable {
         }
 
     override fun close() {
-        runCatching { server.close() }
+        try {
+            server.close()
+        } catch (_: Exception) {
+        }
     }
+
+    private fun parseQuery(target: String): Map<String, String> = runCatching {
+        val query = target.substringAfter('?', "")
+        if (query.isEmpty()) return@runCatching emptyMap()
+        query.split('&').filter { it.isNotBlank() }.associate { pair ->
+            val name = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
+            val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+            name to value
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun isCallback(values: Map<String, String>, state: String): Boolean =
+        values["state"] == state && (values.containsKey("code") || values.containsKey("error"))
 }

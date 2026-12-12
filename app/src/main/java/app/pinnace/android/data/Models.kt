@@ -58,9 +58,11 @@ data class HostProfile(
     val addresses: List<HostAddress> = emptyList(),
     /** Direct addresses or a WireGuard tunnel; the choice is the person's, never an automatic fallback. */
     val connectionMode: ConnectionMode = ConnectionMode.Direct,
-    /** Set when [connectionMode] is [ConnectionMode.WireGuard]. */
+    /** WireGuard tunnel and endpoint for this host, usable in parallel or in isolation. */
     val wireGuard: WireGuardBinding? = null,
-    /** The peer's Tailnet address when [connectionMode] is [ConnectionMode.Tailscale]. */
+    /** When true, isolate this device inside [wireGuard] and do not race Direct, Tailscale, or Cloudflare. */
+    val wireGuardOnly: Boolean = false,
+    /** The peer's Tailnet address when discovered or added via Tailscale. */
     val tailnetIp: String? = null,
     /**
      * The key a Cloudflare mailbox row names for this host, used to address signals. It is not
@@ -88,11 +90,15 @@ data class HostProfile(
 ) {
     val isPaired: Boolean get() = hostKey != null
 
+    /** Whether this profile is isolated inside an explicit WireGuard tunnel. */
+    val usesWireGuardOnly: Boolean get() = wireGuardOnly && wireGuard != null
+
     /** A short route name for the device list when the profile has no direct address. */
     val remoteRouteLabel: String?
-        get() = when (connectionMode) {
-            ConnectionMode.Tailscale -> tailnetIp?.let { "Tailscale · $it" } ?: "Tailscale"
-            ConnectionMode.Cloudflare -> "Cloudflare"
+        get() = when {
+            wireGuard != null -> "WireGuard · ${wireGuard.targetHost}"
+            tailnetIp != null -> "Tailscale · $tailnetIp"
+            cloudflareTargetKey != null -> "Cloudflare"
             else -> null
         }
 

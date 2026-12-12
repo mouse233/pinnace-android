@@ -43,9 +43,14 @@ class PinnaceNavigator(
         backStack.add(Route.WireGuardTunnels)
     }
 
-    fun openRemoteAccess() {
+    fun openTailscale() {
         if (backStack.lastOrNull() !is Route.Settings) return
-        backStack.add(Route.RemoteAccess)
+        backStack.add(Route.TailscaleSettings)
+    }
+
+    fun openCloudflare() {
+        if (backStack.lastOrNull() !is Route.Settings) return
+        backStack.add(Route.CloudflareSettings)
     }
 
     fun editWireGuardTunnel(tunnelId: String?) {

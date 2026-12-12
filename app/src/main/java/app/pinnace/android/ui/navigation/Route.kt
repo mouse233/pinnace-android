@@ -30,9 +30,13 @@ sealed interface Route : NavKey {
     @Serializable
     data object WireGuardTunnels : Route
 
-    /** Tailscale and Cloudflare sign-in, and the hosts they make discoverable. */
+    /** Tailscale sign-in, node status, and discovered peers. */
     @Serializable
-    data object RemoteAccess : Route
+    data object TailscaleSettings : Route
+
+    /** Cloudflare sign-in and discovered D1 mailbox hosts. */
+    @Serializable
+    data object CloudflareSettings : Route
 
     @Serializable
     data class WireGuardEdit(val tunnelId: String? = null) : Route

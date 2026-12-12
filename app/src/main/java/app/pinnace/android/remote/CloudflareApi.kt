@@ -80,8 +80,12 @@ internal class CloudflareApi(private val token: String) {
         runCatching { json.decodeFromString<T>(reply.body) }.getOrNull()
 
     private fun <T> unwrap(reply: HttpReply, envelope: Envelope<T>?): T? {
-        if (reply.status == 401 || reply.status == 403) {
-            throw CloudflareException("Cloudflare sign-in expired.", true)
+        if (reply.status == 401) {
+            throw CloudflareException("Cloudflare sign-in expired.", signInExpired = true)
+        }
+        if (reply.status == 403) {
+            val detail = envelope?.errors?.joinToString("; ") { it.message }?.ifBlank { null }
+            throw CloudflareException(detail ?: "Cloudflare refused the request (403).")
         }
         if (envelope == null) {
             throw CloudflareException("Cloudflare's reply could not be read (${reply.status}).")
