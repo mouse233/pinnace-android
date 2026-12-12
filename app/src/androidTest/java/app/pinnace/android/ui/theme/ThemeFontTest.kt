@@ -27,7 +27,9 @@ class ThemeFontTest {
     fun pinnaceThemeResolvesConfiguredSystemFontFamilies() {
         var resolvedBody: Typeface? = null
         var resolvedBodyMedium: Typeface? = null
+        var resolvedTitleMedium: Typeface? = null
         var resolvedHeadline: Typeface? = null
+        var resolvedEmphasized: Typeface? = null
         var configuredBody: String? = null
         var configuredHeadline: String? = null
 
@@ -51,9 +53,21 @@ class ThemeFontTest {
                     fontStyle = FontStyle.Normal,
                     fontSynthesis = FontSynthesis.All,
                 ).value as Typeface
+                resolvedTitleMedium = resolver.resolve(
+                    fontFamily = typography.titleMedium.fontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontStyle = FontStyle.Normal,
+                    fontSynthesis = FontSynthesis.All,
+                ).value as Typeface
                 resolvedHeadline = resolver.resolve(
                     fontFamily = typography.headlineSmall.fontFamily,
                     fontWeight = FontWeight.Normal,
+                    fontStyle = FontStyle.Normal,
+                    fontSynthesis = FontSynthesis.All,
+                ).value as Typeface
+                resolvedEmphasized = resolver.resolve(
+                    fontFamily = typography.bodyLargeEmphasized.fontFamily,
+                    fontWeight = FontWeight.Medium,
                     fontStyle = FontStyle.Normal,
                     fontSynthesis = FontSynthesis.All,
                 ).value as Typeface
@@ -62,21 +76,49 @@ class ThemeFontTest {
 
         compose.waitForIdle()
 
-        val expectedBody = expectedDeviceTypeface(configuredBody, weight = 400)
-        val expectedBodyMedium = expectedDeviceTypeface(configuredBody, weight = 500)
-        val expectedHeadline = expectedDeviceTypeface(configuredHeadline ?: configuredBody, weight = 400)
+        val allowsExpressive = isGoogleSansOrUnset(configuredBody) && isGoogleSansOrUnset(configuredHeadline)
+        val flexAvailable = allowsExpressive && isAvailable("google-sans-flex")
+        val bodyTarget = when {
+            allowsExpressive && isAvailable("variable-body-large") -> "variable-body-large"
+            flexAvailable -> "google-sans-flex"
+            else -> configuredBody
+        }
+        val bodyMediumTarget = when {
+            flexAvailable -> "google-sans-flex"
+            else -> configuredBody
+        }
+        val titleMediumTarget = when {
+            allowsExpressive && isAvailable("variable-title-medium") -> "variable-title-medium"
+            flexAvailable -> "google-sans-flex"
+            else -> configuredBody
+        }
+        val headlineTarget = when {
+            allowsExpressive && isAvailable("variable-headline-small") -> "variable-headline-small"
+            flexAvailable -> "google-sans-flex"
+            else -> configuredHeadline ?: configuredBody
+        }
+        val emphasizedTarget = when {
+            allowsExpressive && isAvailable("variable-body-large-emphasized") -> "variable-body-large-emphasized"
+            flexAvailable -> "google-sans-flex"
+            else -> configuredBody
+        }
 
-        assertEquals(expectedBody, resolvedBody)
-        assertEquals(expectedBodyMedium, resolvedBodyMedium)
-        assertEquals(expectedHeadline, resolvedHeadline)
+        assertEquals(expectedDeviceTypeface(bodyTarget, weight = 400), resolvedBody)
+        assertEquals(expectedDeviceTypeface(bodyMediumTarget, weight = 500), resolvedBodyMedium)
+        assertEquals(expectedDeviceTypeface(titleMediumTarget, weight = 500), resolvedTitleMedium)
+        assertEquals(expectedDeviceTypeface(headlineTarget, weight = 400), resolvedHeadline)
+        assertEquals(expectedDeviceTypeface(emphasizedTarget, weight = 500), resolvedEmphasized)
 
-        if (!configuredBody.isNullOrBlank() && !configuredBody.equals("sans-serif", ignoreCase = true)) {
-            val base = Typeface.create(configuredBody, Typeface.NORMAL)
-            if (base != Typeface.DEFAULT) {
-                assertNotEquals(Typeface.DEFAULT, resolvedBody)
-            }
+        if (bodyTarget != null && isAvailable(bodyTarget)) {
+            assertNotEquals(Typeface.DEFAULT, resolvedBody)
         }
     }
+
+    private fun isGoogleSansOrUnset(familyName: String?): Boolean =
+        familyName == null || familyName.startsWith("google-sans", ignoreCase = true)
+
+    private fun isAvailable(familyName: String): Boolean =
+        Typeface.create(familyName, Typeface.NORMAL) != Typeface.DEFAULT
 
     @Test
     fun unknownDeviceFontFamilyFallsBackToDefaultTypeface() {
