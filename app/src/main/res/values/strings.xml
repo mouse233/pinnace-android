@@ -431,6 +431,9 @@
     <string name="remote_control_hint">Leave blank for Tailscale; set a URL for Headscale.</string>
     <string name="remote_auth_key_hint">Signs in without a browser.</string>
     <string name="remote_cancel">Cancel</string>
+    <string name="remote_reset">Reset</string>
+    <string name="remote_reset_title">Reset Tailscale on this phone?</string>
+    <string name="remote_reset_body">This deletes the Tailscale sign-in, the device key and the Android Keystore keys that protect them. Signing in again registers a new device; remove the old one in the Tailscale admin console.</string>
     <string name="remote_connected">Connected</string>
     <string name="remote_connecting">Connecting…</string>
     <string name="remote_signed_out">Not signed in</string>

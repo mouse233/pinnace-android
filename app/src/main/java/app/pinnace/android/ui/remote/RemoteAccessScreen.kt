@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +79,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var advancedOpen by remember { mutableStateOf(false) }
+    var resetOpen by remember { mutableStateOf(false) }
     var controlUrl by remember { mutableStateOf("") }
     var authKey by remember { mutableStateOf("") }
 
@@ -157,6 +161,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                     onReopenBrowser = openBrowser,
                     onCancelSignIn = { container.tailnet.cancelSignIn() },
                     onAdvanced = { advancedOpen = true },
+                    onReset = { resetOpen = true },
                     onCopyIp = { ip ->
                         scope.launch {
                             clipboard.setClipEntry(ClipData.newPlainText("Tailnet IP", ip).toClipEntry())
@@ -165,6 +170,32 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                     },
                     onSignOut = { scope.launch { container.tailnet.signOut() } },
                 )
+                if (resetOpen) {
+                    AlertDialog(
+                        onDismissRequest = { resetOpen = false },
+                        title = { Text(stringResource(R.string.remote_reset_title)) },
+                        text = { Text(stringResource(R.string.remote_reset_body)) },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    resetOpen = false
+                                    scope.launch { container.tailnet.reset() }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.remote_reset))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { resetOpen = false }) {
+                                Text(stringResource(R.string.remote_cancel))
+                            }
+                        },
+                    )
+                }
                 if (advancedOpen) {
                     OutlinedTextField(
                         value = controlUrl,
@@ -463,6 +494,7 @@ private fun TailscaleControls(
     onReopenBrowser: (String) -> Unit,
     onCancelSignIn: () -> Unit,
     onAdvanced: () -> Unit,
+    onReset: () -> Unit,
     onCopyIp: (String) -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -488,6 +520,15 @@ private fun TailscaleControls(
             } else {
                 TextButton(onClick = onSignIn) { Text(stringResource(R.string.remote_sign_in)) }
                 TextButton(onClick = onAdvanced) { Text(stringResource(R.string.remote_advanced)) }
+                Button(
+                    onClick = onReset,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text(stringResource(R.string.remote_reset))
+                }
             }
         }
         return

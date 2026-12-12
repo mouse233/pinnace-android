@@ -52,4 +52,16 @@ internal class SecretStore(
     suspend fun delete() = withContext(Dispatchers.IO) {
         mutex.withLock { file.delete() }
     }
+
+    /** Deletes the file and its Keystore key, so the next write starts with a fresh key. */
+    suspend fun reset() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            file.delete()
+            try {
+                KeystoreAesGcm.deleteKey(alias)
+            } catch (_: Exception) {
+                // A key that cannot even be deleted is replaced on the next write or stays unusable.
+            }
+        }
+    }
 }
