@@ -57,6 +57,7 @@ import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
+import app.pinnace.android.ui.components.TonalCircleIconSize
 import app.pinnace.android.ui.components.TrailingChevron
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
 import app.pinnace.android.ui.navigation.LegalDocumentKind
