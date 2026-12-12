@@ -45,9 +45,15 @@ class EditHostSettingsChangeTest {
             hasSessionChanges(
                 base,
                 base.copy(
-                    connectionMode = ConnectionMode.WireGuard,
                     wireGuard = WireGuardBinding("wg-1", "10.0.0.2"),
+                    wireGuardOnly = false,
                 ),
+            ),
+        )
+        assertTrue(
+            hasSessionChanges(
+                base.copy(wireGuard = WireGuardBinding("wg-1", "10.0.0.2"), wireGuardOnly = false),
+                base.copy(wireGuard = WireGuardBinding("wg-1", "10.0.0.2"), wireGuardOnly = true),
             ),
         )
     }

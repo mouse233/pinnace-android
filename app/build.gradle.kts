@@ -49,6 +49,12 @@ android {
         versionCode = baseVersionCode
         versionName = resolvedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // A release build that wants Cloudflare remote access supplies its OAuth client here.
+        // Cloudflare does not accept a client secret from a native app, so this value is public.
+        val cloudflareClientId = System.getenv("PINNACE_CLOUDFLARE_CLIENT_ID")
+            ?: providers.gradleProperty("pinnaceCloudflareClientId").orNull
+            ?: ""
+        buildConfigField("String", "PINNACE_CLOUDFLARE_CLIENT_ID", "\"${cloudflareClientId.replace("\"", "\\\"")}\"")
         if (!splitAbiEnabled) {
             ndk {
                 // arm64-v8a is the shipping target; x86_64 exists for the emulator. No 32-bit ABIs.
@@ -98,6 +104,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

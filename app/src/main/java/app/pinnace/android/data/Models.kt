@@ -23,6 +23,15 @@ enum class ConnectionMode {
 
     /** A saved WireGuard tunnel and the PinnaceHost address inside it. */
     WireGuard,
+
+    /** A Pinnace host reached over the embedded userspace Tailnet node. */
+    Tailscale,
+
+    /**
+     * A Pinnace host found through the person's Cloudflare account: the D1 mailbox for ICE
+     * signaling, then a punched pair or Cloudflare's TURN relay.
+     */
+    Cloudflare,
 }
 
 /**
@@ -49,8 +58,17 @@ data class HostProfile(
     val addresses: List<HostAddress> = emptyList(),
     /** Direct addresses or a WireGuard tunnel; the choice is the person's, never an automatic fallback. */
     val connectionMode: ConnectionMode = ConnectionMode.Direct,
-    /** Set when [connectionMode] is [ConnectionMode.WireGuard]. */
+    /** WireGuard tunnel and endpoint for this host, usable in parallel or in isolation. */
     val wireGuard: WireGuardBinding? = null,
+    /** When true, isolate this device inside [wireGuard] and do not race Direct, Tailscale, or Cloudflare. */
+    val wireGuardOnly: Boolean = false,
+    /** The peer's Tailnet address when discovered or added via Tailscale. */
+    val tailnetIp: String? = null,
+    /**
+     * The key a Cloudflare mailbox row names for this host, used to address signals. It is not
+     * trust: only [hostKey], written after a proven admission, pins the host's identity.
+     */
+    val cloudflareTargetKey: String? = null,
     /** The host's device key, saved only after admission succeeds. Null means "not paired". */
     val hostKey: String? = null,
     val audioEnabled: Boolean = true,
@@ -71,6 +89,18 @@ data class HostProfile(
     val lastSeenEpochMs: Long? = null,
 ) {
     val isPaired: Boolean get() = hostKey != null
+
+    /** Whether this profile is isolated inside an explicit WireGuard tunnel. */
+    val usesWireGuardOnly: Boolean get() = wireGuardOnly && wireGuard != null
+
+    /** A short route name for the device list when the profile has no direct address. */
+    val remoteRouteLabel: String?
+        get() = when {
+            wireGuard != null -> "WireGuard · ${wireGuard.targetHost}"
+            tailnetIp != null -> "Tailscale · $tailnetIp"
+            cloudflareTargetKey != null -> "Cloudflare"
+            else -> null
+        }
 
     /** A stable display name: the alias, else the verified host name, else the first address. */
     val displayName: String
