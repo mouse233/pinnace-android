@@ -52,4 +52,32 @@ class TwoFingerIntentTrackerTest {
         assertEquals(TwoFingerIntent.Pending, tracker.observe(1.02f, 15f, expandedPanSlop))
         assertEquals(TwoFingerIntent.Pinch, tracker.observe(1.03f, 15f, expandedPanSlop))
     }
+
+    @Test
+    fun `wide-finger pinch-in resolves as pinch by pixel spread even before ratio threshold`() {
+        val tracker = TwoFingerIntentTracker()
+        val expandedPanSlop = slop * 2.5f
+        // Fingers 800px apart pinching inward by 26px: ratio is only -3.25% (< 4.5%),
+        // yet pixel spread change exceeds touch slop while centroid moved less.
+        assertEquals(
+            TwoFingerIntent.Pending,
+            tracker.observe(
+                zoom = 0.985f,
+                centroidTravel = 6f,
+                slop = expandedPanSlop,
+                spreadDelta = -12f,
+                spreadSlop = slop,
+            ),
+        )
+        assertEquals(
+            TwoFingerIntent.Pinch,
+            tracker.observe(
+                zoom = 0.982f,
+                centroidTravel = 7f,
+                slop = expandedPanSlop,
+                spreadDelta = -14f,
+                spreadSlop = slop,
+            ),
+        )
+    }
 }
