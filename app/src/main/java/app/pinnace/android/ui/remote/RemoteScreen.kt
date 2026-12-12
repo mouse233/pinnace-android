@@ -9,16 +9,8 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -100,9 +92,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -112,18 +101,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -137,7 +121,6 @@ import app.pinnace.android.connection.HostProbe
 import app.pinnace.android.connection.isMeteredNetwork
 import app.pinnace.android.data.CredentialStore
 import app.pinnace.android.data.HostRepository
-import app.pinnace.android.data.LauncherIconCache
 import app.pinnace.android.data.PreviewCache
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.WireGuardRepository
@@ -148,8 +131,8 @@ import app.pinnace.android.session.ActiveWindow
 import app.pinnace.android.session.ConnectedHost
 import app.pinnace.android.session.MenuBarInfo
 import app.pinnace.android.session.MenuInfo
-import app.pinnace.android.session.RemoteMode
 import app.pinnace.android.session.ReconnectStatus
+import app.pinnace.android.session.RemoteMode
 import app.pinnace.android.session.RemoteSession
 import app.pinnace.android.session.RemoteSessionState
 import app.pinnace.android.session.TouchBarButtonInfo
@@ -157,6 +140,7 @@ import app.pinnace.android.session.TouchBarEntry
 import app.pinnace.android.session.TouchBarInfo
 import app.pinnace.android.session.TouchBarSliderInfo
 import app.pinnace.android.session.streamLimits
+import app.pinnace.android.ui.components.WavyProgressIndicator
 import app.pinnace.android.ui.edit.EditHostScreen
 import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.android.ui.theme.PinnaceRemoteTheme
@@ -171,48 +155,25 @@ import app.pinnace.core.ffi.HostPlatform
 import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.ScrollGesturePhase
-import app.pinnace.core.ffi.SessionRole
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.UnlockTarget
 import app.pinnace.core.ffi.VideoCodec
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
 private const val NETWORK_CHANGE_DEBOUNCE_MS = 1_000L
 private const val VIEWPORT_SETTLE_MS = 120L
 
-/** How long the launcher's first frame may wait for the session to send its contents. */
-private const val LAUNCHER_PREPARE_TIMEOUT_MS = 10_000L
-
 /** Factor applied to single-finger touch slop before two-finger travel commits to a pan over a pinch. */
 private const val TWO_FINGER_PAN_SLOP_FACTOR = 2.5f
-
-/**
- * The loading indicator's stages, one step for each thing the session finished. The wavy
- * indicator travels to [progress] when the stage advances.
- */
-private enum class LauncherLoadingStage(val progress: Float) {
-    Connecting(0.08f),
-    SessionReady(0.18f),
-    Contents(0.32f),
-    Icons(0.58f),
-    Previews(0.78f),
-    Decoding(0.93f),
-}
 
 private val BITRATE_OPTIONS = listOf(
     3_000_000L,
@@ -243,11 +204,12 @@ private val OLED_DOCK_TRAY = Color(0x1AFFFFFF)
 @Composable
 fun RemoteScreen(
     connected: ConnectedHost,
+    session: RemoteSession,
+    initialLauncherPrepared: Boolean = false,
     hostName: String,
     hosts: HostRepository,
     previews: PreviewCache,
     credentials: CredentialStore,
-    launcherIcons: LauncherIconCache,
     wireGuard: WireGuardRepository,
     probe: HostProbe,
     onLeave: () -> Unit,
@@ -259,8 +221,6 @@ fun RemoteScreen(
     autoKeyboard: Boolean = false,
     onAutoKeyboardChange: (Boolean) -> Unit = {},
     pip: PipController? = null,
-    /** Rebuilds the connection after a transport failure; nil disables reconnection. */
-    reconnect: (suspend () -> ConnectedHost)? = null,
     tailnet: TailnetManager? = null,
     cloudflare: CloudflareManager? = null,
 ) {
@@ -269,42 +229,9 @@ fun RemoteScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val view = LocalView.current
-    val metrics = resources.displayMetrics
-    val container = LocalWindowInfo.current.containerSize
-    val initialWidth = container.width.takeIf { it > 0 } ?: metrics.widthPixels
-    val initialHeight = container.height.takeIf { it > 0 } ?: metrics.heightPixels
     // The host advertises whether it can share sound at all; the profile says whether this person
     // wants it by default.
     val audioSupported = connected.audioEnabled && HostFeature.AUDIO in connected.host.features
-    // The profile's stream settings are fixed for the life of the connection the host admitted,
-    // so they are read once rather than re-keying the session (and leaking it) on recomposition.
-    // Automatic mode follows the metering of the network the person is on right now.
-    val metered = remember(connected) { isMeteredNetwork(context) }
-    val limits = remember(connected, metered) {
-        streamLimits(
-            automatic = connected.automaticPerformance,
-            customMaxBitrateBps = connected.maxBitrate,
-            customMaxFps = connected.maxFps,
-            metered = metered,
-        )
-    }
-    val session = remember(connected) {
-        RemoteSession(
-            connected = connected,
-            scope = scope,
-            // The host's stage is measured in points; the phone measures in pixels.
-            display = viewportOf(initialWidth, initialHeight, density.density, connected.desktopSize),
-            audioEnabled = connected.audioEnabled &&
-                HostFeature.AUDIO in connected.host.features,
-            initialMaxBitrate = limits.maxBitrateBps,
-            maxFps = limits.maxFps,
-            hdrAllowed = connected.hdrEnabled,
-            initialFitsContent = connected.fitsContent,
-            role = if (connected.observeOnly) SessionRole.OBSERVE else SessionRole.CONTROL,
-            reconnect = reconnect,
-            iconCache = launcherIcons,
-        )
-    }
 
     val state by session.state.collectAsState()
     val quality by session.quality.collectAsState()
@@ -319,14 +246,27 @@ fun RemoteScreen(
     // must come from the one in use now.
     val link by session.link.collectAsState()
     val mode by session.mode.collectAsState()
+    val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
     // the same frame as the sheet instead of chasing it with a second animation.
-    var launcherFraction by remember { mutableFloatStateOf(0f) }
+    var launcherFraction by remember(session) {
+        mutableFloatStateOf(
+            if (mode == RemoteMode.LAUNCHER && (!launcherSupported || initialLauncherPrepared)) {
+                1f
+            } else {
+                0f
+            },
+        )
+    }
     val launcherTop = remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val backdrop = launcherBackdrop(launcherFraction)
     val launcher by session.launcher.collectAsState()
-    val iconBlobs = remember(session) { KeyedBlobs<String>() }
-    val thumbnailBlobs = remember(session) { KeyedBlobs<Long>() }
+    val iconBlobs = remember(session) {
+        KeyedBlobs<String>().apply { updateFrom(session.icons.value) }
+    }
+    val thumbnailBlobs = remember(session) {
+        KeyedBlobs<Long>().apply { updateFrom(session.thumbnails.value) }
+    }
     LaunchedEffect(session) {
         launch { session.icons.collect { iconBlobs.updateFrom(it) } }
         launch { session.thumbnails.collect { thumbnailBlobs.updateFrom(it) } }
@@ -353,65 +293,28 @@ fun RemoteScreen(
     val maxBitrate by session.maxBitrate.collectAsState()
     val fitsContent by session.fitsContent.collectAsState()
 
-    val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
     val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
     val textInputSupported = HostFeature.TEXT_INPUT in connected.host.features
 
-    // The picture sizes the launcher draws at. The drawer's width is the window minus the sides
-    // the system reserves; mirroring it here fills the same decode buckets the cards ask for.
-    val iconTargetPx = with(density) { ICON_TARGET_DP.dp.toPx() }.roundToInt()
-    val layoutDirection = LocalLayoutDirection.current
-    val thumbnailTargetPx = with(density) {
-        val windowWidth = container.width.takeIf { it > 0 } ?: metrics.widthPixels
-        val safe = WindowInsets.safeDrawing.getLeft(this, layoutDirection) +
-            WindowInsets.safeDrawing.getRight(this, layoutDirection)
-        launcherCardHeight((windowWidth - safe).coerceAtLeast(1).toDp()).toPx()
-    }.roundToInt()
+    val targets = rememberLauncherDecodeTargets()
     // The launcher's first frame waits for its pictures, so no icon or window preview pops in
-    // after the sheet appears. The drawer itself opens underneath the preparing overlay, which
-    // also warms its text layout and first-frame composition. Reconnects and later opens keep it.
-    var launcherAssetsReady by remember(session) { mutableStateOf(!launcherSupported) }
+    // after the sheet appears. Normally ConnectScreen completes this before entering; this
+    // fallback still covers entering straight onto a locked Mac (unlocked later) or reconnects.
+    var launcherAssetsReady by remember(session) {
+        mutableStateOf(!launcherSupported || initialLauncherPrepared)
+    }
     var loadingStage by remember(session) { mutableStateOf(LauncherLoadingStage.Connecting) }
     val blobCache = LocalBlobImages.current
-    LaunchedEffect(session, launcherSupported, iconTargetPx, thumbnailTargetPx) {
+    LaunchedEffect(session, launcherSupported, targets.iconTargetPx, targets.thumbnailTargetPx) {
         if (!launcherSupported || launcherAssetsReady) return@LaunchedEffect
-        val snapshot = withTimeoutOrNull(LAUNCHER_PREPARE_TIMEOUT_MS) {
-            session.launcher.filterNotNull().first()
-        }
-        if (snapshot == null) {
-            // The session's own timeout falls back to the display; do not cover it forever.
-            launcherAssetsReady = true
-            return@LaunchedEffect
-        }
-        loadingStage = LauncherLoadingStage.Contents
-        val assets = launcherAssets(snapshot)
-        loadingStage = LauncherLoadingStage.Icons
-        awaitLauncherAssets(
-            icons = session.icons,
-            thumbnails = session.thumbnails,
-            assets = assets,
-            onProgress = { iconsReady, previewsReady ->
-                loadingStage = when {
-                    !iconsReady -> LauncherLoadingStage.Icons
-                    !previewsReady -> LauncherLoadingStage.Previews
-                    else -> LauncherLoadingStage.Decoding
-                }
-            },
+        prepareLauncherAssets(
+            session = session,
+            blobCache = blobCache,
+            iconTargetPx = targets.iconTargetPx,
+            thumbnailTargetPx = targets.thumbnailTargetPx,
+            onStage = { loadingStage = it },
         )
-        loadingStage = LauncherLoadingStage.Decoding
-        val iconsNow = session.icons.value
-        val thumbnailsNow = session.thumbnails.value
-        coroutineScope {
-            assets.iconPaths.forEach { path ->
-                iconsNow[path]?.let { bytes -> launch { blobCache.load(bytes, iconTargetPx) } }
-            }
-            assets.windowIds.forEach { id ->
-                thumbnailsNow[id]?.let { bytes ->
-                    launch { blobCache.load(bytes, thumbnailTargetPx) }
-                }
-            }
-        }
         launcherAssetsReady = true
     }
 
@@ -1811,67 +1714,6 @@ private fun SessionLoadingOverlay(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-    }
-}
-
-/**
- * Material 3 expressive's wavy progress indicator: a quiet straight track with a moving wave for
- * the loaded part. It is determinate, so each finished stage travels to its own fraction.
- */
-@Composable
-private fun WavyProgressIndicator(progress: Float, modifier: Modifier = Modifier) {
-    val loaded = animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 450),
-        label = "loading progress",
-    )
-    val transition = rememberInfiniteTransition(label = "wavy progress")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wave phase",
-    )
-    val waveColor = MaterialTheme.colorScheme.primary
-    val trackColor = waveColor.copy(alpha = 0.3f)
-    Canvas(
-        modifier = modifier
-            .height(12.dp)
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(loaded.value, 0f..1f) },
-    ) {
-        val stroke = 4.dp.toPx()
-        val mid = size.height / 2f
-        val amplitude = 2.5.dp.toPx()
-        val wavelength = 12.dp.toPx()
-        val tau = (2.0 * PI).toFloat()
-        drawLine(
-            color = trackColor,
-            start = Offset(0f, mid),
-            end = Offset(size.width, mid),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-        val end = size.width * loaded.value
-        if (end <= 0f) return@Canvas
-        fun waveY(x: Float): Float =
-            mid + sin((x / wavelength * tau + phase).toDouble()).toFloat() * amplitude
-        val step = 2.dp.toPx()
-        val path = Path()
-        path.moveTo(0f, waveY(0f))
-        var x = 0f
-        while (x < end) {
-            path.lineTo(x, waveY(x))
-            x += step
-        }
-        path.lineTo(end, waveY(end))
-        drawPath(
-            path = path,
-            color = waveColor,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
     }
 }
 

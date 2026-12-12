@@ -98,7 +98,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun DevicesScreen(
     container: AppContainer,
     onAdd: () -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (String, String) -> Unit,
     onEdit: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -345,7 +345,7 @@ fun DevicesScreen(
                             profile = profile,
                             preview = previews[profile.id],
                             status = statuses[profile.id],
-                            onClick = { onOpen(profile.id) },
+                            onClick = { onOpen(profile.id, profile.displayName) },
                             onEdit = { onEdit(profile.id) },
                             onTest = { test(profile) },
                             onDelete = { deleting = profile },
@@ -366,7 +366,7 @@ fun DevicesScreen(
                             profile = profile,
                             preview = previews[profile.id],
                             status = statuses[profile.id],
-                            onClick = { onOpen(profile.id) },
+                            onClick = { onOpen(profile.id, profile.displayName) },
                             onEdit = { onEdit(profile.id) },
                             onTest = { test(profile) },
                             onDelete = { deleting = profile },
