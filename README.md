@@ -42,8 +42,8 @@ and [docs/release.md](docs/release.md) for compatibility notes and release packa
   person's own account for the D1 ICE mailbox and Realtime TURN relay. Both still use pinned-key TLS
   and the normal pairing/password admission, and race automatically alongside direct addresses unless
   the host is pinned to WireGuard only.
-- **Identity & pairing:** Keystore-wrapped P-256 device identity with passphrase-protected
-  backup/restore, 6-digit pairing verification with pinned host keys, Mac login password prompts,
+- **Identity & pairing:** Keystore-wrapped P-256 device identity, 6-digit pairing verification
+  with pinned host keys, Mac login password prompts,
   and optional biometric/device-credential unlock for locked Macs and macOS auth prompts.
 - **Video & audio:** Hardware-accelerated (`MediaCodec`) HEVC/H.264 decoding onto `SurfaceView`,
   capability-gated HDR and 4:4:4, 48 kHz stereo AAC-ELD/Opus audio (probed from `MediaCodec`),

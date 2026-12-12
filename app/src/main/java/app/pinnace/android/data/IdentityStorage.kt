@@ -40,74 +40,6 @@ class IdentityStorage(private val context: Context) {
         }
     }
 
-    /** What an imported archive did to the pairings made with the previous key. */
-    data class ImportOutcome(val keyChanged: Boolean)
-
-    /**
-     * Seals the current identity under [passphrase] so it can be kept or moved to another device.
-     * The Keystore-wrapped file itself is not portable: it is bound to this install.
-     */
-    suspend fun export(passphrase: CharArray): ByteArray = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val identity = readOrNull() ?: generateAndStore()
-            try {
-                IdentityArchive.seal(encode(identity), passphrase)
-            } finally {
-                identity.destroy()
-            }
-        }
-    }
-
-    /**
-     * Replaces the stored identity with the one in [archive], which must have been made by
-     * [export] with the same passphrase. Hosts paired with the same key stay paired; a different
-     * key means their saved trust is unusable, which [ImportOutcome.keyChanged] reports.
-     */
-    suspend fun importArchive(archive: ByteArray, passphrase: CharArray): ImportOutcome =
-        withContext(Dispatchers.IO) {
-            val payload = IdentityArchive.open(archive, passphrase)
-            val (certificate, privateKey) = decode(payload)
-            val imported = try {
-                Identity.fromDer(certificate, privateKey)
-            } catch (error: Exception) {
-                throw IdentityArchive.InvalidArchiveException(
-                    "The file does not contain a usable identity.",
-                    error,
-                )
-            }
-            val importedKey = imported.key()
-            imported.destroy()
-            mutex.withLock {
-                val existingKey = try {
-                    readOrNull()?.let { existing ->
-                        try {
-                            existing.key()
-                        } finally {
-                            existing.destroy()
-                        }
-                    }
-                } catch (_: IdentityUnavailableException) {
-                    null
-                }
-                write(payload)
-                ImportOutcome(keyChanged = existingKey != null && existingKey != importedKey)
-            }
-        }
-
-    /**
-     * Deletes the local identity and creates a new one. Every host that paired with the old device
-     * key must pair again; the UI must say so before calling this.
-     */
-    suspend fun reset(): Identity = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            synchronized(lock) {
-                file.delete()
-                deleteKeystoreKey()
-                generateAndStore()
-            }
-        }
-    }
-
     private fun readOrNull(): Identity? {
         if (!file.exists()) return null
         val bytes = file.readBytes()
@@ -116,7 +48,7 @@ class IdentityStorage(private val context: Context) {
             Identity.fromDer(certificate, privateKey)
         } catch (error: Exception) {
             throw IdentityUnavailableException(
-                "The saved device identity can't be decrypted. Reset it and pair again.",
+                "The saved device identity can't be decrypted. Clear this app's data and pair again.",
                 error,
             )
         }
@@ -200,11 +132,6 @@ class IdentityStorage(private val context: Context) {
                 .build(),
         )
         generator.generateKey()
-    }
-
-    private fun deleteKeystoreKey() {
-        val keystore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (keystore.containsAlias(alias)) keystore.deleteEntry(alias)
     }
 
     private companion object {

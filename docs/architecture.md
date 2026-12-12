@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Client milestones M0–M11, DNS-SD discovery, identity backup/restore, Picture-in-Picture,
+Status: Client milestones M0–M11, DNS-SD discovery, Picture-in-Picture,
 the embedded WireGuard extension (ADR 0005), the Tailscale/Cloudflare remote routes (ADR 0006),
 and the PinnaceHost v0.1.6 protocol sync are implemented; release preparation is recorded in
 [release.md](release.md). The native core, identity storage, host profiles, direct, WireGuard,
@@ -52,7 +52,7 @@ Rules enforced from the start:
 | --- | --- |
 | `core:protocol` | Generated UniFFI Kotlin bindings, JNA runtime, prebuilt `libpinnace_ffi.so` per ABI |
 | `core:wireguard` | Generated gomobile bindings, typed JSON bridge, `WireGuardTunnelManager` (ref-counted tunnels and forwarders), tunnel models |
-| `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage`/`IdentityArchive`, `CredentialStore`, `WireGuardRepository` and `WireGuardConfigStore` (Keystore-sealed tunnel documents) |
+| `app/data` | `HostRepository` (profiles in DataStore), `SettingsRepository`, `IdentityStorage`, `CredentialStore`, `WireGuardRepository` and `WireGuardConfigStore` (Keystore-sealed tunnel documents) |
 | `app/connection` | Strict IP/port parsing, `RouteProvider`/`ConnectionRoute` (Direct, WireGuard, Tailscale, Cloudflare), TCP reachability probe, `NearbyDiscovery` (DNS-SD), `HostProbe` (authenticated reachability) |
 | `app/remote` | `TailnetManager` (embedded Tailnet login/resume/join), `CloudflareManager` (OAuth/PKCE, D1 mailbox, TURN credential consumption, two ICE attempts), `CloudflareApi`/`CloudflareMailbox`, `SignalCodec`, Keystore-sealed `SecretStore` |
 | `app/session` | `AdmissionClient`, `PairingClient`, `HostConnector`, `RemoteSession`, `ReconnectPolicy`, failure and state types |
@@ -199,12 +199,10 @@ Rules enforced from the start:
 - Statistics show codec, encoded resolution, rendered frames, frames/s, target bitrate, QUIC RTT
   and the live path/carrier from the native connection; absent values read "N/A" rather than a
   fabricated number.
-- Settings: System/Light/Dark theme, and the device identity's lifecycle. The identity can be
-  backed up and restored through the system file picker as a PBKDF2-HMAC-SHA256 + AES-256-GCM
-  archive under a passphrase (`IdentityArchive`); restoring the same key keeps existing pairings,
-  while a different key drops every saved host key and password. Reset deletes the
-  Keystore-wrapped identity, creates a new one, and drops every saved host key: those keys were
-  tied to the old identity and could never verify again, so the next connection must pair.
+- Settings: System/Light/Dark theme and the remote skin, beside Network, Diagnostics and About.
+  The device identity has no user-facing controls: it is generated on first use and kept in
+  app-private storage, so clearing app data or reinstalling starts a new identity and every Mac
+  must pair again.
 
 ## Launcher and display correctness (M7)
 
@@ -287,7 +285,7 @@ an upstream change.
   the platform `BiometricPrompt` (`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`); only a successful
   prompt releases the password. This is an app-level gate: a device-credential prompt cannot
   reliably authorize an auth-bound cipher, so the key is not auth-bound. A saved password the
-  host rejects is deleted; a profile deletion and an identity reset delete saved passwords too.
+  host rejects is deleted, and a saved password is deleted with its profile.
 - **Close control.** `ControlResponse.CloseButton` carries the active window's traffic-light
   cluster in display fractions. `CloseButtonOverlay` blocks that area (so it never becomes
   pointer input), and tapping it draws a larger client-side close button; a second tap sends
@@ -364,7 +362,7 @@ there is something real to separate.
 Steps 1–8 are implemented (M2–M5); step 9 is implemented for user disconnect and for host/network
 errors, with Android backgrounding still leaving the session to the OS.
 
-1. Generate or restore the device `Identity` (done: `IdentityStorage`).
+1. Generate the device `Identity` (done: `IdentityStorage`).
 2. Validate user-entered IP literals; create a `PathGroup` with the pinned host key (or no key
    during first pairing) and add the saved addresses (done).
 3. Call `connect()` under a finite timeout; it owns the QUIC/TCP race (done).
