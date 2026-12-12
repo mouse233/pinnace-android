@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +14,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -82,6 +85,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
@@ -147,7 +152,6 @@ fun EditHostScreen(
     val resources = LocalResources.current
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val motion = MaterialTheme.motionScheme
 
     // A discovered host arrives with a draft address; the plain manual entry does not.
     val addingManually = profileId == null && draftHost.isNullOrBlank()
@@ -702,7 +706,7 @@ fun EditHostScreen(
                 ExpressiveGroupCard {
                     if (!isolatedWireGuard) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column {
                                 val collapsedSummary = formatAddressSummary(addresses)
                                 Row(
                                     modifier = Modifier
@@ -719,10 +723,7 @@ fun EditHostScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(22.dp),
                                     )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -744,7 +745,10 @@ fun EditHostScreen(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
-                                        if (!addressesExpanded) {
+                                        CollapsibleContent(
+                                            visible = !addressesExpanded,
+                                            spacing = 2.dp,
+                                        ) {
                                             Text(
                                                 text = collapsedSummary
                                                     ?: stringResource(R.string.edit_addresses_none),
@@ -763,12 +767,9 @@ fun EditHostScreen(
                                     )
                                 }
 
-                                AnimatedVisibility(
+                                CollapsibleContent(
                                     visible = addressesExpanded,
-                                    enter = expandVertically(motion.defaultSpatialSpec()) +
-                                        fadeIn(motion.defaultEffectsSpec()),
-                                    exit = shrinkVertically(motion.fastSpatialSpec()) +
-                                        fadeOut(motion.fastEffectsSpec()),
+                                    spacing = 10.dp,
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         if (addresses.isEmpty()) {
@@ -894,7 +895,7 @@ fun EditHostScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -975,12 +976,9 @@ fun EditHostScreen(
                             }
                         }
 
-                        AnimatedVisibility(
+                        CollapsibleContent(
                             visible = wireGuardEnabled && wireGuardExpanded,
-                            enter = expandVertically(motion.defaultSpatialSpec()) +
-                                fadeIn(motion.defaultEffectsSpec()),
-                            exit = shrinkVertically(motion.fastSpatialSpec()) +
-                                fadeOut(motion.fastEffectsSpec()),
+                            spacing = 10.dp,
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val selectedName = tunnels
@@ -1133,50 +1131,49 @@ fun EditHostScreen(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        FilledTonalButton(
-                            onClick = ::test,
-                            enabled = !testing,
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (testing) {
-                                LoadingIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.symbol_network_check),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.edit_test_connection))
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = testResult != null,
-                        enter = expandVertically(motion.defaultSpatialSpec()) +
-                            fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.fastSpatialSpec()) +
-                            fadeOut(motion.fastEffectsSpec()),
-                    ) {
-                        testResult?.let { feedback ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = pinnaceNestedSurface(),
-                                modifier = Modifier.fillMaxWidth(),
+                            FilledTonalButton(
+                                onClick = ::test,
+                                enabled = !testing,
                             ) {
-                                Text(
-                                    text = feedback,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(12.dp),
-                                )
+                                if (testing) {
+                                    LoadingIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.symbol_network_check),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.edit_test_connection))
+                            }
+                        }
+
+                        CollapsibleContent(
+                            visible = testResult != null,
+                            spacing = 12.dp,
+                        ) {
+                            testResult?.let { feedback ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = pinnaceNestedSurface(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = feedback,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1198,7 +1195,7 @@ fun EditHostScreen(
                         shapes = ListItemDefaults.segmentedShapes(1, 2),
                         colors = segmentedColors,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1222,14 +1219,12 @@ fun EditHostScreen(
                                         },
                                     )
                                 },
+                                modifier = Modifier.padding(top = 12.dp),
                             )
 
-                            AnimatedVisibility(
+                            CollapsibleContent(
                                 visible = !automaticPerformance,
-                                enter = expandVertically(motion.defaultSpatialSpec()) +
-                                    fadeIn(motion.defaultEffectsSpec()),
-                                exit = shrinkVertically(motion.fastSpatialSpec()) +
-                                    fadeOut(motion.fastEffectsSpec()),
+                                spacing = 12.dp,
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1586,6 +1581,49 @@ internal fun hasSessionChanges(previous: HostProfile, updated: HostProfile): Boo
     if (previous.fitsContent != updated.fitsContent) return true
     if (previous.observeOnly != updated.observeOnly) return true
     return false
+}
+
+/**
+ * Expanding body or summary for an inline section.
+ *
+ * The spacing above the body lives inside the animated content on purpose. An
+ * [AnimatedVisibility] node stops being emitted once its exit transition finishes, so a gap
+ * supplied by the parent's `Arrangement.spacedBy` would disappear a beat after the animation
+ * has visually collapsed and make the rows below jump.
+ */
+// Section heights use critically damped springs. The expressive spatial specs deliberately
+// overshoot (damping 0.8 on enter, 0.6 on exit); on a collapsing section that rebound reads as
+// the content below bouncing after the animation.
+private val SectionExpandSpec = spring<IntSize>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 380f,
+)
+private val SectionCollapseSpec = spring<IntSize>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 800f,
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CollapsibleContent(
+    visible: Boolean,
+    spacing: Dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(animationSpec = SectionExpandSpec) +
+            fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(animationSpec = SectionCollapseSpec) +
+            fadeOut(motion.fastEffectsSpec()),
+    ) {
+        Column(
+            modifier = Modifier.padding(top = spacing),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            content = content,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
