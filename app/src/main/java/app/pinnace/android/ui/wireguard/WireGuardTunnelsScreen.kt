@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +56,9 @@ import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.data.WireGuardTunnelSummary
+import app.pinnace.android.ui.theme.pinnaceCardBackground
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.wireguard.WireGuardStatus
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -178,6 +182,7 @@ fun WireGuardTunnelsScreen(
     }
 
     Scaffold(
+        containerColor = pinnacePageBackground(),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.wireguard_title)) },
@@ -189,6 +194,7 @@ fun WireGuardTunnelsScreen(
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -298,7 +304,10 @@ private fun TunnelCard(
     onDelete: () -> Unit,
 ) {
     var failed by remember(summary.id) { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = pinnaceCardBackground()),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

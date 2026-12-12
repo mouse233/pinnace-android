@@ -9,11 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,7 +41,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,7 +57,6 @@ import androidx.compose.ui.platform.toClipEntry
 import android.content.ClipData
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -69,7 +65,6 @@ import app.pinnace.android.R
 import app.pinnace.android.data.AppSettings
 import app.pinnace.android.data.RemoteSkin
 import app.pinnace.android.data.ThemeMode
-import app.pinnace.android.diagnostics.CoreLog
 import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.ExpressiveSingleChoiceGroup
 import app.pinnace.android.ui.components.SectionHeader
@@ -78,8 +73,8 @@ import app.pinnace.android.ui.components.TonalCircleIconSize
 import app.pinnace.android.ui.components.TrailingChevron
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
 import app.pinnace.android.ui.navigation.LegalDocumentKind
-import java.text.DateFormat
-import java.util.Date
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +87,7 @@ fun SettingsScreen(
     onTailscale: () -> Unit,
     onCloudflare: () -> Unit,
     onWireGuard: () -> Unit,
+    onDiagnostics: () -> Unit,
     onLegalDocument: (LegalDocumentKind) -> Unit,
 ) {
     val settings by container.settings.settings.collectAsState(AppSettings())
@@ -117,8 +113,6 @@ fun SettingsScreen(
     var pendingExportPass by remember { mutableStateOf<CharArray?>(null) }
     var pendingArchive by remember { mutableStateOf<ByteArray?>(null) }
     var identityBusy by remember { mutableStateOf(false) }
-    // Re-reading the ring buffer is manual: logs are for support, not a live console.
-    var logTick by remember { mutableIntStateOf(0) }
     val versionName = remember {
         try {
             @Suppress("DEPRECATION")
@@ -191,6 +185,7 @@ fun SettingsScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
@@ -202,6 +197,7 @@ fun SettingsScreen(
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -341,9 +337,6 @@ fun SettingsScreen(
                         colors = segmentedColors,
                         verticalAlignment = Alignment.CenterVertically,
                         leadingContent = { TonalCircleIcon(R.drawable.symbol_wireguard) },
-                        supportingContent = {
-                            Text(stringResource(R.string.settings_wireguard_body))
-                        },
                         trailingContent = { TrailingChevron() },
                     ) {
                         Row(
@@ -365,12 +358,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Text(
-                    text = stringResource(R.string.settings_remote_connections_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -449,69 +436,15 @@ fun SettingsScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(stringResource(R.string.settings_diagnostics))
-                ExpressiveGroupCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TonalCircleIcon(R.drawable.symbol_terminal)
-                        Text(
-                            text = stringResource(R.string.settings_core_log_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val logEntries = remember(logTick) { CoreLog.snapshot() }
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (logEntries.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.settings_core_log_empty),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        } else {
-                            val time = remember { DateFormat.getTimeInstance(DateFormat.MEDIUM) }
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                logEntries.takeLast(8).forEach { entry ->
-                                    Text(
-                                        text = "${time.format(Date(entry.atMillis))} ${entry.level} " +
-                                            "${entry.target}: ${entry.message}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { logTick++ }) {
-                            Icon(painter = painterResource(R.drawable.symbol_refresh), contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_core_log_refresh))
-                        }
-                        TextButton(
-                            onClick = {
-                                CoreLog.clear()
-                                logTick++
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.symbol_delete_sweep),
-                                contentDescription = null,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_core_log_clear))
-                        }
-                    }
+                SegmentedListItem(
+                    onClick = onDiagnostics,
+                    shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    colors = segmentedColors,
+                    verticalAlignment = Alignment.CenterVertically,
+                    leadingContent = { TonalCircleIcon(R.drawable.symbol_terminal) },
+                    trailingContent = { TrailingChevron() },
+                ) {
+                    Text(stringResource(R.string.settings_diagnostics_info))
                 }
             }
 

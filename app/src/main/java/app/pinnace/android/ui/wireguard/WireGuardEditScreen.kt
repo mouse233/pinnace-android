@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +40,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
+import app.pinnace.android.ui.theme.pinnaceCardBackground
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.wireguard.DEFAULT_MTU
 import app.pinnace.wireguard.WireGuardConfig
 import app.pinnace.wireguard.WireGuardNative
@@ -172,6 +176,7 @@ fun WireGuardEditScreen(
     }
 
     Scaffold(
+        containerColor = pinnacePageBackground(),
         topBar = {
             TopAppBar(
                 title = {
@@ -195,6 +200,7 @@ fun WireGuardEditScreen(
                         Text(stringResource(R.string.save))
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
             )
         },
     ) { insets ->
@@ -272,7 +278,10 @@ fun WireGuardEditScreen(
                 }
             }
             peers.forEachIndexed { index, peer ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = pinnaceCardBackground()),
+                ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -28,6 +28,9 @@ sealed interface Route : NavKey {
     data class LegalDocument(val kind: LegalDocumentKind) : Route
 
     @Serializable
+    data object Diagnostics : Route
+
+    @Serializable
     data object WireGuardTunnels : Route
 
     /** Tailscale sign-in, node status, and discovered peers. */

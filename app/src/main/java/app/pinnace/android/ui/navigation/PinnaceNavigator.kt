@@ -38,6 +38,11 @@ class PinnaceNavigator(
         backStack.add(Route.LegalDocument(kind))
     }
 
+    fun openDiagnostics() {
+        if (backStack.lastOrNull() !is Route.Settings) return
+        backStack.add(Route.Diagnostics)
+    }
+
     fun openWireGuard() {
         if (backStack.lastOrNull() !is Route.Settings) return
         backStack.add(Route.WireGuardTunnels)
