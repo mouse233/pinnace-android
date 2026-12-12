@@ -128,6 +128,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                         port = found.port,
                                     )
                                 },
+                                onOpenTailnetHost = { navigator.openDiscoveredTailnetHost(it.id, it.isPaired) },
                                 onManual = dropUnlessResumed { navigator.addHostManually() },
                             )
                         }

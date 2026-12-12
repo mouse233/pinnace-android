@@ -41,7 +41,7 @@ sealed interface Route : NavKey {
     @Serializable
     data class WireGuardEdit(val tunnelId: String? = null) : Route
 
-    /** Choosing between nearby discovery and the manual form. */
+    /** Choosing a host from local or Tailnet discovery or entering an address manually. */
     @Serializable
     data object AddDevice : Route
 

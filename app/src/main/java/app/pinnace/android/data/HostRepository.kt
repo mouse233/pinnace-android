@@ -35,10 +35,17 @@ class HostRepository(private val context: Context) {
     suspend fun get(id: String): HostProfile? = hosts.first().firstOrNull { it.id == id }
 
     suspend fun upsert(profile: HostProfile) {
+        mutate { current -> current.upserting(profile) }
+    }
+
+    /** Resolve and save in one transaction so repeated discoveries share one profile. */
+    internal suspend fun saveDiscoveredTailnetHost(discovered: DiscoveredTailnetHost): HostProfile {
+        lateinit var saved: HostProfile
         mutate { current ->
-            val index = current.indexOfFirst { it.id == profile.id }
-            if (index >= 0) current.toMutableList().also { it[index] = profile } else current + profile
+            saved = discovered.profileFor(current)
+            current.upserting(saved)
         }
+        return saved
     }
 
     suspend fun add(name: String, addresses: List<HostAddress>): HostProfile {
@@ -66,7 +73,7 @@ class HostRepository(private val context: Context) {
     suspend fun forgetTrust(id: String) {
         mutate { current ->
             current.map { profile ->
-                if (profile.id == id) profile.copy(hostKey = null) else profile
+                if (profile.id == id) profile.copy(hostKey = null, tailnetDiscoveredKey = null) else profile
             }
         }
     }
@@ -90,7 +97,7 @@ class HostRepository(private val context: Context) {
 
     /** Drops every saved host key, for when the device identity itself was replaced. */
     suspend fun forgetAllTrust() {
-        mutate { current -> current.map { it.copy(hostKey = null) } }
+        mutate { current -> current.map { it.copy(hostKey = null, tailnetDiscoveredKey = null) } }
     }
 
     suspend fun markSeen(id: String, epochMs: Long) {
@@ -99,6 +106,11 @@ class HostRepository(private val context: Context) {
                 if (profile.id == id) profile.copy(lastSeenEpochMs = epochMs) else profile
             }
         }
+    }
+
+    private fun List<HostProfile>.upserting(profile: HostProfile): List<HostProfile> {
+        val index = indexOfFirst { it.id == profile.id }
+        return if (index >= 0) toMutableList().also { it[index] = profile } else this + profile
     }
 
     private suspend fun mutate(block: (List<HostProfile>) -> List<HostProfile>) {

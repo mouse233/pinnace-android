@@ -87,6 +87,8 @@ data class HostProfile(
     /** Start sessions as a watcher (`SessionRole.OBSERVE`) until the person takes control. */
     val observeOnly: Boolean = false,
     val lastSeenEpochMs: Long? = null,
+    /** Key observed on the Tailnet before pairing verifies trust in the host. */
+    val tailnetDiscoveredKey: String? = null,
 ) {
     val isPaired: Boolean get() = hostKey != null
 
@@ -124,6 +126,7 @@ data class HostProfile(
     fun withTrustedKey(key: String, computerName: String?, seenEpochMs: Long): HostProfile =
         copy(
             hostKey = key,
+            tailnetDiscoveredKey = null,
             hostName = computerName?.takeIf { it.isNotBlank() } ?: hostName,
             lastSeenEpochMs = seenEpochMs,
         )

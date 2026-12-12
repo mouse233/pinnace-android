@@ -95,6 +95,15 @@ class PinnaceNavigator(
         )
     }
 
+    fun openDiscoveredTailnetHost(profileId: String, isPaired: Boolean) {
+        if (backStack.lastOrNull() !is Route.AddDevice) return
+        if (isPaired) {
+            backStack.add(Route.EditHost(profileId))
+        } else {
+            backStack[backStack.lastIndex] = Route.Connect(profileId)
+        }
+    }
+
     fun connect(profileId: String) {
         if (backStack.lastOrNull() !is Route.Devices) return
         backStack.add(Route.Connect(profileId))

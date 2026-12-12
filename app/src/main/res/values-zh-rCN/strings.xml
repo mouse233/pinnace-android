@@ -11,6 +11,10 @@
     <string name="nearby_searching">正在查找此网络中的主机…</string>
     <string name="nearby_key_hint">广播的密钥只是提示；是否信任主机由六位配对码决定。</string>
     <string name="nearby_devices">附近设备</string>
+    <string name="tailnet_devices">Tailnet 主机</string>
+    <string name="tailnet_no_hosts">此 Tailnet 中没有 Pinnace 主机响应。</string>
+    <string name="tailnet_save_failed">无法保存这台 Tailnet 主机。</string>
+    <string name="device_already_added">已添加</string>
     <string name="nearby_none_title">附近没有设备</string>
     <string name="nearby_none_body">请确认 Mac 上正在运行 PinnaceHost 且配对窗口已打开。已添加的设备不会重复显示。</string>
     <string name="nearby_scan_failed_title">无法扫描本地网络</string>

@@ -1,5 +1,6 @@
 package app.pinnace.android.connection
 
+import app.pinnace.android.data.DiscoveredTailnetHost
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.IdentityStorage
@@ -7,9 +8,12 @@ import app.pinnace.android.data.WireGuardRepository
 import app.pinnace.android.remote.CloudflareAttempt
 import app.pinnace.android.remote.CloudflareManager
 import app.pinnace.android.remote.TailnetManager
+import app.pinnace.core.ffi.Identity
 import app.pinnace.core.ffi.PathGroup
 import app.pinnace.core.ffi.PathKind
 import app.pinnace.core.ffi.PinnaceException
+import app.pinnace.core.ffi.TailnetPeer
+import app.pinnace.core.ffi.use
 import app.pinnace.wireguard.WireGuardProbeOutcome
 import app.pinnace.wireguard.WireGuardTunnelManager
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,9 +25,15 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * How a saved host answers right now.
@@ -233,6 +243,53 @@ class HostProbe(
         } finally {
             wgLease.release()
         }
+    }
+
+    /** Identifies Pinnace hosts by their Tailnet transport handshake before admission. */
+    internal fun discoverTailnetHosts(peers: List<TailnetPeer>): Flow<DiscoveredTailnetHost> = channelFlow {
+        val manager = tailnet ?: return@channelFlow
+        val identity = try {
+            identityStorage.loadOrCreate()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return@channelFlow
+        }
+        identity.use {
+            coroutineScope {
+                val permits = Semaphore(4)
+                for (peer in peers) {
+                    launch {
+                        val key = permits.withPermit { confirmTailnetHostKey(manager, identity, peer) }
+                        if (key != null) send(DiscoveredTailnetHost(peer.name.ifBlank { peer.ip }, peer.ip, key))
+                    }
+                }
+            }
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private suspend fun confirmTailnetHostKey(
+        manager: TailnetManager,
+        identity: Identity,
+        peer: TailnetPeer,
+    ): String? = try {
+        withTimeoutOrNull(10_000L) {
+            PathGroup(identity, null).use { group ->
+                // An explicit IP and no key keep this probe on this peer alone.
+                if (!manager.join(group, null, peer.ip, peer.name)) return@use null
+                group.connect().use { connection ->
+                    try {
+                        connection.peerKey()
+                    } finally {
+                        connection.close()
+                    }
+                }
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     /** Probes whether [profile] is reachable via the embedded Tailscale node, or null if unavailable. */
