@@ -332,7 +332,12 @@ private fun AddManuallyItem(onClick: () -> Unit) {
         color = pinnaceCardBackground(),
     ) {
         ListItem(
-            headlineContent = { Text(stringResource(R.string.add_manually)) },
+            headlineContent = {
+                Text(
+                    text = stringResource(R.string.add_manually),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            },
             supportingContent = { Text(stringResource(R.string.add_manually_body)) },
             leadingContent = {
                 Box(
