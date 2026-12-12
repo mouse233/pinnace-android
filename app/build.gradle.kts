@@ -107,6 +107,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     packaging {
         jniLibs {
             // JNA's AAR ships 32-bit and MIPS dispatch libraries; exclude them so universal APKs
