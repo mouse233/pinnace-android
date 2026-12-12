@@ -23,11 +23,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalAbsoluteTonalElevation
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,7 +40,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -173,7 +174,10 @@ internal fun LauncherDrawer(
         // settling and opening animate it from wherever it currently is. When the drawer starts
         // open (after ConnectScreen finishes preparing the launcher), begin at the expanded height
         // so entering RemoteScreen shows the launcher in place without popping up mid-transition.
-        var heightPx by remember { mutableFloatStateOf(if (open) expandedPx else closedPx) }
+        val heightState = remember { mutableFloatStateOf(if (open) expandedPx else closedPx) }
+        // Read through [heightState] in layout/layer/draw; the delegate is for the drag, settle
+        // and effect code below, none of which runs during composition.
+        var heightPx by heightState
         var launchCloseStart by remember { mutableFloatStateOf(0f) }
         var settleJob by remember { mutableStateOf<Job?>(null) }
         val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
@@ -212,7 +216,11 @@ internal fun LauncherDrawer(
         // dozen cards in the first frame after the finger lifts. A drag from the bar pays this
         // cost once, at the moment the compact sheet is first fully visible, not at the swap.
         var warmExpanded by remember { mutableStateOf(open) }
-        val compactReached = open || heightPx >= compactPx - 0.5f
+        // Derived, not read directly: the drag changes the height on every frame, and only the
+        // moment the compact detent is reached may recompose (to warm the expanded content).
+        val compactReached by remember(open) {
+            derivedStateOf { open || heightState.floatValue >= compactPx - 0.5f }
+        }
         LaunchedEffect(compactReached) {
             if (compactReached) warmExpanded = true
         }
@@ -320,8 +328,13 @@ internal fun LauncherDrawer(
         }
         // A programmatic close keeps the stage it was showing until the sheet is gone; reset it
         // only once the bar is back, so the next swipe from the bar starts at the compact level.
-        LaunchedEffect(open, heightPx, closedPx) {
-            if (!open && heightPx <= closedPx + 0.5f) {
+        // Derived, not keyed on the height itself: keying an effect on the moving height made
+        // every drag frame recompose the drawer and its whole launcher subtree.
+        val fullyClosed by remember(open, closedPx) {
+            derivedStateOf { !open && heightState.floatValue <= closedPx + 0.5f }
+        }
+        LaunchedEffect(fullyClosed) {
+            if (fullyClosed) {
                 switchStage(LauncherStage.Compact, animate = false)
                 warmExpanded = false
             }
@@ -331,24 +344,7 @@ internal fun LauncherDrawer(
         // recomposing the launcher.
         val expanded by remember { derivedStateOf { stageFraction.floatValue >= 1f } }
         val fraction = remember { { stageFraction.floatValue } }
-        val fade = progressFor(heightPx)
         val selecting = !open && launchCloseStart > closedPx + 1f
-        val contentOpacity = if (selecting) {
-            ((heightPx - closedPx) / (launchCloseStart - closedPx)).coerceIn(0f, 1f)
-        } else {
-            fade
-        }
-        val shape = RoundedCornerShape(
-            topStart = SHEET_CORNER,
-            topEnd = SHEET_CORNER,
-            bottomStart = SHEET_CORNER * (1f - fade),
-            bottomEnd = SHEET_CORNER * (1f - fade),
-        )
-        // The pill rides in the gap between the picture and the bar's container and disappears as
-        // the drawer opens. The container itself starts below the pill at rest and grows to the
-        // sheet's top edge, so an open launcher reserves no space for a handle.
-        val handleArea = HANDLE_GAP_HEIGHT * (1f - fade)
-        val horizontalInset = BAR_SIDE_INSET * (1f - fade)
         val surfaceColor = MaterialTheme.colorScheme.surface
         val oled = LocalRemoteBlackSkin.current
         // Material 3 tints an elevated surface with the primary colour. Under the OLED skin that
@@ -361,8 +357,41 @@ internal fun LauncherDrawer(
                 LocalAbsoluteTonalElevation.current + 3.dp,
             )
         }
+        val sheetContentColor = contentColorFor(surfaceColor)
 
-        val showLauncher = open || heightPx > closedPx + 1f
+        // Everything below that follows the finger is read in the layout, layer or draw phase,
+        // never here: a drag must not recompose this composable, or the launcher's hundreds of
+        // nodes (and their semantics) are rebuilt on every frame and a fast swipe drops frames.
+        val currentFade = { progressFor(heightState.floatValue) }
+        val currentContentOpacity = {
+            val height = heightState.floatValue
+            if (selecting) {
+                ((height - closedPx) / (launchCloseStart - closedPx)).coerceIn(0f, 1f)
+            } else {
+                progressFor(height)
+            }
+        }
+        fun sheetShape(fade: Float) = RoundedCornerShape(
+            topStart = SHEET_CORNER,
+            topEnd = SHEET_CORNER,
+            bottomStart = SHEET_CORNER * (1f - fade),
+            bottomEnd = SHEET_CORNER * (1f - fade),
+        )
+        // The pill rides in the gap between the picture and the bar's container and disappears as
+        // the drawer opens. The container itself starts below the pill at rest and grows to the
+        // sheet's top edge, so an open launcher reserves no space for a handle.
+        val handleAreaPx = with(density) { HANDLE_GAP_HEIGHT.toPx() }
+        val sideInsetPx = with(density) { BAR_SIDE_INSET.toPx() }
+        val bottomGapPx = with(density) { (BAR_BOTTOM_GAP + bottomInset).toPx() }
+        fun handleArea() = (handleAreaPx * (1f - currentFade())).roundToInt()
+        fun horizontalInset() = (sideInsetPx * (1f - currentFade())).roundToInt()
+        fun bottomInsetPx() = (bottomGapPx * (1f - currentFade())).roundToInt()
+        fun barBottomInset() = (bottomGapPx * currentFade()).roundToInt()
+
+        // Only leaving the closed state composes the launcher; the rest of the drag just clips it.
+        val showLauncher by remember(open) {
+            derivedStateOf { open || heightState.floatValue > closedPx + 1f }
+        }
 
         // The launcher is laid out once at the size it has when the sheet is fully open. It is
         // measured at that size even while the surface around it is still short, and placed at
@@ -374,7 +403,7 @@ internal fun LauncherDrawer(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(with(density) { heightPx.toDp() })
+                .heightFromState { heightState.floatValue.roundToInt() }
                 .nestedScroll(sheetNestedScroll)
                 .testTag("launcher-drawer")
                 .draggable(
@@ -391,112 +420,128 @@ internal fun LauncherDrawer(
                     onDragStopped = { velocity -> settleAfterDrag(velocity) },
                 ),
         ) {
-            Surface(
+            // The sheet: its rounded outline, shadow, insets and background. The shape and the
+            // shadow elevation are applied in the layer phase and the insets are read while
+            // measuring, so the finger moves and fades the sheet without recomposing it.
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(with(density) { (heightPx - handleArea.toPx()).toDp() })
-                    .padding(
-                        start = horizontalInset,
-                        end = horizontalInset,
-                        bottom = (BAR_BOTTOM_GAP + bottomInset) * (1f - fade),
-                    ),
-                shape = shape,
-                color = if (selecting) Color.Transparent else surfaceColor,
-                contentColor = contentColorFor(surfaceColor),
-                tonalElevation = if (oled) 0.dp else 3.dp,
-                shadowElevation = 8.dp + 8.dp * fade,
+                    .sheetInset(
+                        start = { horizontalInset() },
+                        end = { horizontalInset() },
+                        top = { handleArea() },
+                        bottom = { bottomInsetPx() },
+                    )
+                    .graphicsLayer {
+                        val fade = currentFade()
+                        shape = sheetShape(fade)
+                        shadowElevation = (8.dp + 8.dp * fade).toPx()
+                    }
+                    .graphicsLayer {
+                        shape = sheetShape(currentFade())
+                        clip = true
+                    }
+                    .background(if (selecting) Color.Transparent else drawerColor),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onGloballyPositioned { latestOnTopChange(it.boundsInRoot().top) }
-                        .clip(shape)
-                        .drawBehind {
-                            if (selecting) {
-                                // The bar travels with the sheet's top edge. Keep its background
-                                // solid and fade the rest of the panel along with the launcher.
-                                val barBottom = (barHeight - HANDLE_GAP_HEIGHT).toPx()
-                                    .coerceIn(0f, size.height)
-                                drawRect(drawerColor, size = Size(size.width, barBottom))
-                                drawRect(
-                                    drawerColor.copy(alpha = contentOpacity),
-                                    topLeft = Offset(0f, barBottom),
-                                    size = Size(size.width, size.height - barBottom),
-                                )
-                            }
-                        },
+                CompositionLocalProvider(
+                    LocalContentColor provides sheetContentColor,
+                    LocalAbsoluteTonalElevation provides LocalAbsoluteTonalElevation.current +
+                        (if (oled) 0.dp else 3.dp),
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            // The fixed-size content is taller than this area while the sheet is
-                            // part-way open; clip it at the content edge so it never paints over
-                            // the container's top edge.
-                            .clipToBounds(),
+                            .fillMaxSize()
+                            .onGloballyPositioned { latestOnTopChange(it.boundsInRoot().top) }
+                            .drawBehind {
+                                if (selecting) {
+                                    // The bar travels with the sheet's top edge. Keep its
+                                    // background solid and fade the rest of the panel along with
+                                    // the launcher.
+                                    val barBottom = (barHeight - HANDLE_GAP_HEIGHT).toPx()
+                                        .coerceIn(0f, size.height)
+                                    drawRect(drawerColor, size = Size(size.width, barBottom))
+                                    drawRect(
+                                        drawerColor.copy(alpha = currentContentOpacity()),
+                                        topLeft = Offset(0f, barBottom),
+                                        size = Size(size.width, size.height - barBottom),
+                                    )
+                                }
+                            },
                     ) {
-                        // Following a selection, the bar travels with the sheet's top edge as
-                        // it lowers. The regular drag keeps the bar anchored at the bottom.
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(1f - contentOpacity),
-                            contentAlignment = if (selecting) Alignment.TopCenter else Alignment.BottomCenter,
+                                .fillMaxWidth()
+                                .weight(1f)
+                                // The fixed-size content is taller than this area while the
+                                // sheet is part-way open; clip it at the content edge so it never
+                                // paints over the container's top edge.
+                                .clipToBounds(),
                         ) {
-                            // The surface around the bar grows wider and taller as it opens. These
-                            // insets cancel that growth, so the bar keeps the exact size and place
-                            // it had at rest and only its opacity changes.
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        start = BAR_SIDE_INSET * fade,
-                                        end = BAR_SIDE_INSET * fade,
-                                        bottom = (BAR_BOTTOM_GAP + bottomInset) * fade,
-                                    ),
-                            ) {
-                                bar()
-                            }
-                        }
-                        if (showLauncher) {
-                            // The launcher is attached to the sheet's top edge. While the finger
-                            // drags, the content stays on its stage and the surface only reveals more
-                            // of it from below; the release swaps the stage.
+                            // Following a selection, the bar travels with the sheet's top edge
+                            // as it lowers. The regular drag keeps the bar anchored at the
+                            // bottom.
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { alpha = contentOpacity },
-                                contentAlignment = Alignment.TopCenter,
+                                    .graphicsLayer { alpha = 1f - currentContentOpacity() },
+                                contentAlignment = if (selecting) {
+                                    Alignment.TopCenter
+                                } else {
+                                    Alignment.BottomCenter
+                                },
                             ) {
-                                LauncherContent(
-                                    cardHeight = cardHeight,
-                                    query = query,
-                                    onQueryChange = { query = it },
-                                    isController = isController,
-                                    snapshot = snapshot,
-                                    icons = icons,
-                                    thumbnails = thumbnails,
-                                    iconLookup = iconLookup,
-                                    thumbnailLookup = thumbnailLookup,
-                                    problem = problem,
-                                    isBusy = isBusy,
-                                    stageFraction = fraction,
-                                    warmExpanded = warmExpanded,
-                                    scrollEnabled = expanded,
-                                    onOpenApp = { app -> onOpenApp(app.path, app.name) },
-                                    onShowWindow = onShowWindow,
-                                    onWindowLongPress = { windowActions = it },
-                                    onAppLongPress = onFetchDockMenu,
-                                    onRetry = onRetry,
-                                    onMore = onMore,
-                                    moreExpanded = moreExpanded,
-                                    moreMenu = moreMenu,
+                                // The surface around the bar grows wider and taller as it opens.
+                                // These insets cancel that growth, so the bar keeps the exact
+                                // size and place it had at rest and only its opacity changes.
+                                Box(
+                                    modifier = Modifier.barInset(
+                                        start = { (sideInsetPx * currentFade()).roundToInt() },
+                                        end = { (sideInsetPx * currentFade()).roundToInt() },
+                                        bottom = { barBottomInset() },
+                                    ),
+                                ) {
+                                    bar()
+                                }
+                            }
+                            if (showLauncher) {
+                                // The launcher is attached to the sheet's top edge. While the
+                                // finger drags, the content stays on its stage and the surface
+                                // only reveals more of it from below; the release swaps the
+                                // stage.
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fixedHeightFromTop(expandedContentHeightPx)
-                                        .padding(bottom = bottomInset),
-                                )
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = currentContentOpacity() },
+                                    contentAlignment = Alignment.TopCenter,
+                                ) {
+                                    LauncherContent(
+                                        cardHeight = cardHeight,
+                                        query = query,
+                                        onQueryChange = { query = it },
+                                        isController = isController,
+                                        snapshot = snapshot,
+                                        icons = icons,
+                                        thumbnails = thumbnails,
+                                        iconLookup = iconLookup,
+                                        thumbnailLookup = thumbnailLookup,
+                                        problem = problem,
+                                        isBusy = isBusy,
+                                        stageFraction = fraction,
+                                        warmExpanded = warmExpanded,
+                                        scrollEnabled = expanded,
+                                        onOpenApp = { app -> onOpenApp(app.path, app.name) },
+                                        onShowWindow = onShowWindow,
+                                        onWindowLongPress = { windowActions = it },
+                                        onAppLongPress = onFetchDockMenu,
+                                        onRetry = onRetry,
+                                        onMore = onMore,
+                                        moreExpanded = moreExpanded,
+                                        moreMenu = moreMenu,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .fixedHeightFromTop(expandedContentHeightPx)
+                                            .padding(bottom = bottomInset),
+                                    )
+                                }
                             }
                         }
                     }
@@ -511,8 +556,8 @@ internal fun LauncherDrawer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(handleArea)
-                    .alpha(1f - fade),
+                    .heightFromState { handleArea() }
+                    .graphicsLayer { alpha = 1f - currentFade() },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -614,6 +659,64 @@ private fun Modifier.fixedHeightFromTop(heightPx: Int): Modifier = layout { meas
     )
     layout(constraints.maxWidth, constraints.maxHeight) {
         placeable.place(0, 0)
+    }
+}
+
+/**
+ * Sizes the node from [height] while measuring. The value is read in the layout phase, so the
+ * finger can resize the sheet without recomposing anything.
+ */
+private fun Modifier.heightFromState(height: () -> Int): Modifier = layout { measurable, constraints ->
+    val px = height().coerceIn(0, constraints.maxHeight)
+    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, px))
+    layout(constraints.maxWidth, px) {
+        placeable.place(0, 0)
+    }
+}
+
+/**
+ * Insets the child while measuring. The node still reports the parent's bounds, so the sheet's
+ * alignment stays put while its own edges move with the drag.
+ */
+private fun Modifier.sheetInset(
+    start: () -> Int,
+    end: () -> Int,
+    top: () -> Int,
+    bottom: () -> Int,
+): Modifier = layout { measurable, constraints ->
+    val left = start().coerceAtLeast(0)
+    val right = end().coerceAtLeast(0)
+    val topPx = top().coerceAtLeast(0)
+    val bottomPx = bottom().coerceAtLeast(0)
+    val width = (constraints.maxWidth - left - right).coerceAtLeast(0)
+    val height = (constraints.maxHeight - topPx - bottomPx).coerceAtLeast(0)
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place(left, topPx)
+    }
+}
+
+/**
+ * Insets a wrapping child horizontally and adds space below it, read while measuring. The node
+ * reports the parent's width plus that space, so its bottom alignment does the rest.
+ */
+private fun Modifier.barInset(
+    start: () -> Int,
+    end: () -> Int,
+    bottom: () -> Int,
+): Modifier = layout { measurable, constraints ->
+    val left = start().coerceAtLeast(0)
+    val right = end().coerceAtLeast(0)
+    val bottomPx = bottom().coerceAtLeast(0)
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = 0,
+            maxWidth = (constraints.maxWidth - left - right).coerceAtLeast(0),
+            minHeight = 0,
+        ),
+    )
+    layout(constraints.maxWidth, placeable.height + bottomPx) {
+        placeable.place(left, 0)
     }
 }
 
