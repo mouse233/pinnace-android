@@ -208,13 +208,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 profileId = route.profileId,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                                 onSaved = dropUnlessResumed {
-                                    // A manual entry (no discovered draft) is the end of the add
-                                    // flow, so save returns home instead of to the scan page.
-                                    if (route.profileId == null && route.draftHost == null) {
-                                        navigator.finishAddingManually()
-                                    } else {
-                                        navigator.goBack()
-                                    }
+                                    navigator.finishEditingHost()
                                 },
                                 draftName = route.draftName,
                                 draftHost = route.draftHost,
