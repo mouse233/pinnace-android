@@ -1203,7 +1203,10 @@ fun EditHostScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 TonalCircleIcon(R.drawable.symbol_speed)
-                                Text(stringResource(R.string.connection_performance))
+                                Text(
+                                    text = stringResource(R.string.connection_performance),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
                             }
                             ExpressiveSingleChoiceGroup(
                                 options = listOf(true, false),
@@ -1380,7 +1383,7 @@ fun EditHostScreen(
                         TonalCircleIcon(R.drawable.symbol_desktop_mac)
                         Text(
                             text = stringResource(R.string.desktop_size_title),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -1473,13 +1476,14 @@ fun EditHostScreen(
                     },
                 ) {
                     Text(
-                        stringResource(
+                        text = stringResource(
                             if (current?.isPaired == true) {
                                 R.string.status_paired
                             } else {
                                 R.string.status_not_paired
                             },
                         ),
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
             }
@@ -1548,7 +1552,10 @@ private fun ToggleableSettingItem(
             )
         },
     ) {
-        Text(title)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+        )
     }
 }
 

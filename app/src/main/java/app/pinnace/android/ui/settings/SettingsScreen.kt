@@ -246,7 +246,7 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = stringResource(R.string.remote_skin_body),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -306,7 +306,10 @@ fun SettingsScreen(
                             }
                         },
                     ) {
-                        Text(stringResource(R.string.settings_tailscale))
+                        Text(
+                            text = stringResource(R.string.settings_tailscale),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
 
                     SegmentedListItem(
@@ -328,7 +331,10 @@ fun SettingsScreen(
                         },
                         trailingContent = { TrailingChevron() },
                     ) {
-                        Text(stringResource(R.string.settings_cloudflare))
+                        Text(
+                            text = stringResource(R.string.settings_cloudflare),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
 
                     SegmentedListItem(
@@ -343,7 +349,10 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(R.string.settings_wireguard))
+                            Text(
+                                text = stringResource(R.string.settings_wireguard),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -375,10 +384,13 @@ fun SettingsScreen(
                             ) {
                                 TonalCircleIcon(R.drawable.symbol_key)
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(stringResource(R.string.identity_title))
+                                    Text(
+                                        text = stringResource(R.string.identity_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
                                     Text(
                                         text = stringResource(R.string.identity_body),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -428,6 +440,7 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.reset_identity),
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -444,7 +457,10 @@ fun SettingsScreen(
                     leadingContent = { TonalCircleIcon(R.drawable.symbol_terminal) },
                     trailingContent = { TrailingChevron() },
                 ) {
-                    Text(stringResource(R.string.settings_diagnostics_info))
+                    Text(
+                        text = stringResource(R.string.settings_diagnostics_info),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
 
@@ -468,7 +484,10 @@ fun SettingsScreen(
                             Text(stringResource(R.string.about_version, versionName.removePrefix("v")))
                         },
                     ) {
-                        Text(stringResource(R.string.app_name))
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
 
                     SegmentedListItem(
@@ -492,7 +511,10 @@ fun SettingsScreen(
                             )
                         },
                     ) {
-                        Text(stringResource(R.string.about_repository))
+                        Text(
+                            text = stringResource(R.string.about_repository),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
 
                     SegmentedListItem(
@@ -504,7 +526,10 @@ fun SettingsScreen(
                         supportingContent = { Text(stringResource(R.string.about_license_name)) },
                         trailingContent = { TrailingChevron() },
                     ) {
-                        Text(stringResource(R.string.about_license))
+                        Text(
+                            text = stringResource(R.string.about_license),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
 
                     SegmentedListItem(
@@ -516,7 +541,10 @@ fun SettingsScreen(
                         supportingContent = { Text(stringResource(R.string.about_third_party_subtitle)) },
                         trailingContent = { TrailingChevron() },
                     ) {
-                        Text(stringResource(R.string.about_third_party_licenses))
+                        Text(
+                            text = stringResource(R.string.about_third_party_licenses),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
                 }
             }
