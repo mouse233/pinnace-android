@@ -17,8 +17,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-internal val LocalPinnaceDarkTheme = staticCompositionLocalOf { false }
-
 /**
  * Material 3 theme. The minimum SDK is 31, so Android 12+ dynamic color is always available;
  * a fixed fallback palette is only needed if dynamic color is disabled in Settings.
@@ -32,23 +30,20 @@ fun PinnaceTheme(
     val colorScheme =
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     // Expressive motion is the single source of truth for component and navigation motion.
-    CompositionLocalProvider(LocalPinnaceDarkTheme provides darkTheme) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
-            content = content,
-        )
-    }
+    MaterialTheme(
+        colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
+        content = content,
+    )
 }
 
 /**
- * Page backdrop for Material 3 Expressive screens: light mode uses the soft tinted
- * `surfaceContainer` canvas so `surfaceBright` cards stand forward rather than appearing darker
- * than the page; dark mode keeps `background` darker than elevated cards.
+ * Page backdrop for Material 3 Expressive screens: uses `surfaceContainer` in both light and dark
+ * modes so `surfaceBright` cards stand forward consistently (matching system Settings).
  */
 @Composable
 internal fun pinnacePageBackground(): Color =
-    if (LocalRemoteBlackSkin.current || LocalPinnaceDarkTheme.current) {
+    if (LocalRemoteBlackSkin.current) {
         MaterialTheme.colorScheme.background
     } else {
         MaterialTheme.colorScheme.surfaceContainer
@@ -57,7 +52,7 @@ internal fun pinnacePageBackground(): Color =
 /** Card and grouped list container color paired with [pinnacePageBackground]. */
 @Composable
 internal fun pinnaceCardBackground(): Color =
-    if (LocalRemoteBlackSkin.current || LocalPinnaceDarkTheme.current) {
+    if (LocalRemoteBlackSkin.current) {
         MaterialTheme.colorScheme.surfaceContainerLow
     } else {
         MaterialTheme.colorScheme.surfaceBright
@@ -66,7 +61,7 @@ internal fun pinnaceCardBackground(): Color =
 /** Recessed container color for nested controls and status/log boxes inside cards. */
 @Composable
 internal fun pinnaceNestedSurface(): Color =
-    if (LocalRemoteBlackSkin.current || LocalPinnaceDarkTheme.current) {
+    if (LocalRemoteBlackSkin.current) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainer
@@ -74,18 +69,15 @@ internal fun pinnaceNestedSurface(): Color =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun pinnaceTopAppBarColors(): TopAppBarColors {
-    val pageBackground = pinnacePageBackground()
-    val scrolled = if (LocalRemoteBlackSkin.current || LocalPinnaceDarkTheme.current) {
-        MaterialTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    return TopAppBarDefaults.topAppBarColors(
-        containerColor = pageBackground,
-        scrolledContainerColor = scrolled,
+internal fun pinnaceTopAppBarColors(): TopAppBarColors =
+    TopAppBarDefaults.topAppBarColors(
+        containerColor = pinnacePageBackground(),
+        scrolledContainerColor = if (LocalRemoteBlackSkin.current) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
     )
-}
 
 /**
  * True while the remote controls are painted with the OLED skin. Surfaces that would otherwise
