@@ -1,5 +1,7 @@
 package app.pinnace.android.ui.theme
 
+import android.annotation.SuppressLint
+import android.content.res.Resources
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButtonColors
@@ -16,12 +18,103 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 
-// Material 3's default Typography() falls back to FontFamily.SansSerif ("sans-serif") rather than
-// FontFamily.Default (Typeface.DEFAULT), which skips OEM/user system fonts on some Android devices.
-internal val PinnaceTypography = Typography(fontFamily = FontFamily.Default)
+private const val ANDROID_RESOURCE_PACKAGE = "android"
+private const val CONFIG_BODY_FONT_FAMILY = "config_bodyFontFamily"
+private const val CONFIG_HEADLINE_FONT_FAMILY = "config_headlineFontFamily"
+
+private val SystemFontWeights = listOf(
+    FontWeight.Thin,
+    FontWeight.ExtraLight,
+    FontWeight.Light,
+    FontWeight.Normal,
+    FontWeight.Medium,
+    FontWeight.SemiBold,
+    FontWeight.Bold,
+    FontWeight.ExtraBold,
+    FontWeight.Black,
+)
+
+private val SystemFontStyles = listOf(
+    FontStyle.Normal,
+    FontStyle.Italic,
+)
+
+private fun normalizeDeviceFontFamilyName(familyName: String?): String? =
+    familyName
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.equals("sans-serif", ignoreCase = true) }
+
+internal fun deviceFontFamilyOrDefault(familyName: String?): FontFamily {
+    val normalized = normalizeDeviceFontFamilyName(familyName) ?: return FontFamily.Default
+    val descriptor = DeviceFontFamilyName(normalized)
+    val fonts = SystemFontWeights.flatMap { weight ->
+        SystemFontStyles.map { style ->
+            Font(descriptor, weight = weight, style = style)
+        }
+    }
+    return FontFamily(fonts)
+}
+
+internal fun createPinnaceTypography(
+    bodyFontFamilyName: String? = null,
+    headlineFontFamilyName: String? = null,
+): Typography {
+    val bodyFontFamily = deviceFontFamilyOrDefault(bodyFontFamilyName)
+    val headlineFontFamily =
+        if (normalizeDeviceFontFamilyName(headlineFontFamilyName) != null) {
+            deviceFontFamilyOrDefault(headlineFontFamilyName)
+        } else {
+            bodyFontFamily
+        }
+    val base = Typography(fontFamily = bodyFontFamily)
+    if (headlineFontFamily == bodyFontFamily) return base
+    return base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = headlineFontFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = headlineFontFamily),
+        displaySmall = base.displaySmall.copy(fontFamily = headlineFontFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = headlineFontFamily),
+        headlineMedium = base.headlineMedium.copy(fontFamily = headlineFontFamily),
+        headlineSmall = base.headlineSmall.copy(fontFamily = headlineFontFamily),
+        titleLarge = base.titleLarge.copy(fontFamily = headlineFontFamily),
+        displayLargeEmphasized = base.displayLargeEmphasized.copy(fontFamily = headlineFontFamily),
+        displayMediumEmphasized = base.displayMediumEmphasized.copy(fontFamily = headlineFontFamily),
+        displaySmallEmphasized = base.displaySmallEmphasized.copy(fontFamily = headlineFontFamily),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.copy(fontFamily = headlineFontFamily),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.copy(fontFamily = headlineFontFamily),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.copy(fontFamily = headlineFontFamily),
+        titleLargeEmphasized = base.titleLargeEmphasized.copy(fontFamily = headlineFontFamily),
+    )
+}
+
+// AOSP exposes OEM/user-configured system fonts (e.g. Pixel's Google Sans) via hidden framework
+// string resources, whereas FontFamily.Default / Typeface.DEFAULT still maps to "sans-serif" (Roboto).
+@SuppressLint("DiscouragedApi")
+private fun readFrameworkString(resources: Resources, name: String): String? {
+    val id = resources.getIdentifier(name, "string", ANDROID_RESOURCE_PACKAGE)
+    if (id == 0) return null
+    return try {
+        resources.getString(id)
+    } catch (_: Resources.NotFoundException) {
+        null
+    }
+}
+
+private fun systemPinnaceTypography(resources: Resources): Typography =
+    createPinnaceTypography(
+        bodyFontFamilyName = readFrameworkString(resources, CONFIG_BODY_FONT_FAMILY),
+        headlineFontFamilyName = readFrameworkString(resources, CONFIG_HEADLINE_FONT_FAMILY),
+    )
+
+internal val PinnaceTypography = createPinnaceTypography()
 
 /**
  * Material 3 theme. The minimum SDK is 31, so Android 12+ dynamic color is always available;
@@ -33,12 +126,17 @@ fun PinnaceTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
     val colorScheme =
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val typography = remember(resources, configuration) {
+        systemPinnaceTypography(resources)
+    }
     // Expressive motion is the single source of truth for component and navigation motion.
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = PinnaceTypography,
+        typography = typography,
         motionScheme = MotionScheme.expressive(),
         content = content,
     )
