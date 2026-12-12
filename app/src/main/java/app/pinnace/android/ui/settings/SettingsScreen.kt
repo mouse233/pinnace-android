@@ -72,6 +72,7 @@ fun SettingsScreen(
     onTailscale: () -> Unit,
     onCloudflare: () -> Unit,
     onWireGuard: () -> Unit,
+    onDataUsage: () -> Unit,
     onDiagnostics: () -> Unit,
     onLegalDocument: (LegalDocumentKind) -> Unit,
 ) {
@@ -294,6 +295,24 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(stringResource(R.string.settings_data))
+                SegmentedListItem(
+                    onClick = onDataUsage,
+                    shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    colors = segmentedColors,
+                    verticalAlignment = Alignment.CenterVertically,
+                    leadingContent = { TonalCircleIcon(R.drawable.symbol_data_usage) },
+                    supportingContent = { Text(stringResource(R.string.settings_data_usage_body)) },
+                    trailingContent = { TrailingChevron() },
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_data_usage),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
 

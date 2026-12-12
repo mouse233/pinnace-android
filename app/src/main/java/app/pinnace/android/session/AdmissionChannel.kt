@@ -1,7 +1,7 @@
 package app.pinnace.android.session
 
 import app.pinnace.core.ffi.Channel
-import app.pinnace.core.ffi.Connection
+import app.pinnace.core.ffi.ConnectionInterface
 import app.pinnace.core.ffi.ControlRequest
 import app.pinnace.core.ffi.ControlResponse
 import app.pinnace.core.ffi.Frame
@@ -23,8 +23,10 @@ interface AdmissionChannel {
     fun close()
 }
 
-/** [AdmissionChannel] over a live [Connection] whose TLS handshake has finished. */
-class ConnectionAdmissionChannel(private val connection: Connection) : AdmissionChannel {
+/** [AdmissionChannel] over a live [ConnectionInterface] whose TLS handshake has finished. */
+class ConnectionAdmissionChannel(
+    private val connection: ConnectionInterface,
+) : AdmissionChannel {
 
     override fun peerKey(): String = connection.peerKey()
 

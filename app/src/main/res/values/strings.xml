@@ -282,6 +282,24 @@
     <string name="about_legal_load_failed">The bundled license text could not be read.</string>
     <string name="about_link_failed">No app could open %1$s.</string>
 
+    <!-- Data usage -->
+    <string name="settings_data">Data</string>
+    <string name="settings_data_usage">Data Usage</string>
+    <string name="settings_data_usage_body">Traffic used by remote connections</string>
+    <string name="data_usage_title">Data Usage</string>
+    <string name="data_usage_last_7_days">Last 7 Days</string>
+    <string name="data_usage_total">Total</string>
+    <string name="data_usage_unmetered">Unmetered</string>
+    <string name="data_usage_metered">Metered</string>
+    <string name="data_usage_metered_footer">Metered networks include cellular, Personal Hotspot, and networks the system reports as metered.</string>
+    <string name="data_usage_empty">No data usage recorded in the last 7 days.</string>
+    <string name="data_usage_by_mac">By Mac</string>
+    <string name="data_usage_host_detail">Unmetered %1$s · Metered %2$s</string>
+    <string name="data_usage_clear">Clear Data Usage</string>
+    <string name="data_usage_clear_title">Clear data usage?</string>
+    <string name="data_usage_clear_body">This removes the traffic recorded on this phone for every Mac. It cannot be undone.</string>
+    <string name="data_usage_clear_confirm">Clear</string>
+
     <!-- WireGuard routes and tunnels -->
     <string name="failure_wireguard">The WireGuard tunnel is unavailable: %1$s</string>
     <string name="connection_route_title">Connection route</string>

@@ -280,6 +280,24 @@
     <string name="about_legal_load_failed">无法读取随应用打包的许可证文本。</string>
     <string name="about_link_failed">没有可以打开 %1$s 的应用。</string>
 
+    <!-- 数据用量 -->
+    <string name="settings_data">数据</string>
+    <string name="settings_data_usage">数据用量</string>
+    <string name="settings_data_usage_body">远程连接使用的网络流量</string>
+    <string name="data_usage_title">数据用量</string>
+    <string name="data_usage_last_7_days">过去 7 天</string>
+    <string name="data_usage_total">总计</string>
+    <string name="data_usage_unmetered">非计费</string>
+    <string name="data_usage_metered">计费</string>
+    <string name="data_usage_metered_footer">计费网络包括蜂窝网络、个人热点，以及系统标记为按流量计费的网络。</string>
+    <string name="data_usage_empty">过去 7 天没有记录数据用量。</string>
+    <string name="data_usage_by_mac">按 Mac</string>
+    <string name="data_usage_host_detail">非计费 %1$s · 计费 %2$s</string>
+    <string name="data_usage_clear">清除数据用量</string>
+    <string name="data_usage_clear_title">清除数据用量？</string>
+    <string name="data_usage_clear_body">这会移除此手机上为所有 Mac 记录的流量，且无法撤销。</string>
+    <string name="data_usage_clear_confirm">清除</string>
+
     <!-- WireGuard 路由与隧道 -->
     <string name="failure_wireguard">WireGuard 隧道不可用：%1$s</string>
     <string name="connection_route_title">连接路由</string>

@@ -1,7 +1,7 @@
 package app.pinnace.android.input
 
 import app.pinnace.core.ffi.Channel
-import app.pinnace.core.ffi.Connection
+import app.pinnace.core.ffi.ConnectionInterface
 import app.pinnace.core.ffi.ControlRequest
 import app.pinnace.core.ffi.Frame
 import app.pinnace.core.ffi.InputEvent
@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
  * session is the controller, so the UI can also show the truth.
  */
 class InputSender(
-    private val connection: Connection,
+    private val connection: ConnectionInterface,
     scope: CoroutineScope,
 ) {
 
