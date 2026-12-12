@@ -61,6 +61,7 @@ Direct dependencies, all under the Apache License 2.0 unless noted:
 | AndroidX Navigation 3 (runtime, ui) | 1.3.0-alpha06 | Apache-2.0 |
 | AndroidX DataStore Preferences | 1.3.0 | Apache-2.0 |
 | Jetpack Compose (BOM, UI, Material 3) | 2026.12.00 / Material3 1.6.0-alpha02 | Apache-2.0 |
+| Vico (Compose Material 3 charts) | 2.5.2 | Apache-2.0 |
 | Kotlin standard library and kotlinx.coroutines | 2.5.0 / 1.11.0 | Apache-2.0 |
 | kotlinx.serialization | 1.13.0 | Apache-2.0 |
 | JNA | 5.19.1 | Apache-2.0 or LGPL-2.1 |

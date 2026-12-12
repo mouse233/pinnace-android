@@ -64,6 +64,11 @@ class PinnaceNavigator(
         backStack.add(Route.Diagnostics)
     }
 
+    fun openDataUsage() {
+        if (backStack.lastOrNull() !is Route.Settings) return
+        backStack.add(Route.DataUsage)
+    }
+
     fun openWireGuard() {
         if (backStack.lastOrNull() !is Route.Settings) return
         backStack.add(Route.WireGuardTunnels)

@@ -200,6 +200,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
+    // Stacked column chart for the Data Usage screen.
+    implementation(libs.vico.compose.m3)
     // Pure-Java QR decoding for WireGuard config import; no Google Play services.
     implementation(libs.zxing.core)
 

@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -284,6 +285,48 @@ fun PinnaceTheme(
         content = content,
     )
 }
+
+/**
+ * Fixed semantic colors for the two network classes shown by Data Usage. They deliberately do not
+ * follow the wallpaper palette: blue must always mean unmetered and orange must always mean metered
+ * for the chart, legend and share bars to stay unambiguous. The surrounding surfaces and controls
+ * still use the dynamic Material 3 scheme.
+ */
+internal data class TrafficColors(
+    val unmetered: Color,
+    val unmeteredContainer: Color,
+    val onUnmeteredContainer: Color,
+    val metered: Color,
+    val meteredContainer: Color,
+    val onMeteredContainer: Color,
+)
+
+private val LightTrafficColors = TrafficColors(
+    unmetered = Color(0xFF0061A4),
+    unmeteredContainer = Color(0xFFD3E3FD),
+    onUnmeteredContainer = Color(0xFF001D36),
+    metered = Color(0xFFC05A00),
+    meteredContainer = Color(0xFFFFDCC0),
+    onMeteredContainer = Color(0xFF2E1500),
+)
+
+private val DarkTrafficColors = TrafficColors(
+    unmetered = Color(0xFF9ECAFF),
+    unmeteredContainer = Color(0xFF00497D),
+    onUnmeteredContainer = Color(0xFFD3E3FD),
+    metered = Color(0xFFFFB870),
+    meteredContainer = Color(0xFF5E3A00),
+    onMeteredContainer = Color(0xFFFFDCC0),
+)
+
+/** The blue/orange traffic colors for the current light or dark appearance. */
+@Composable
+internal fun pinnaceTrafficColors(): TrafficColors =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        DarkTrafficColors
+    } else {
+        LightTrafficColors
+    }
 
 /**
  * Page backdrop for Material 3 Expressive screens: uses `surfaceContainer` in both light and dark

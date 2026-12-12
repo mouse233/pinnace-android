@@ -30,6 +30,10 @@ sealed interface Route : NavKey {
     @Serializable
     data object Diagnostics : Route
 
+    /** Traffic the app moved for remote sessions, grouped by day and host. */
+    @Serializable
+    data object DataUsage : Route
+
     @Serializable
     data object WireGuardTunnels : Route
 
