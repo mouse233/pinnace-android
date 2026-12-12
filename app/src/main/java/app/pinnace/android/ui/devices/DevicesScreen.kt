@@ -87,6 +87,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -113,7 +114,10 @@ fun DevicesScreen(
     val listState = rememberLazyListState()
     var deleting by remember { mutableStateOf<HostProfile?>(null) }
     var pendingTest by remember { mutableStateOf<HostProfile?>(null) }
-    var statuses by remember { mutableStateOf<Map<String, HostReachability>>(emptyMap()) }
+    // Reachability outlives this composition so a return to the list can keep showing the last
+    // result while the new foreground probe runs, instead of flashing "Checking…".
+    val statusModel: DevicesStatusViewModel = viewModel()
+    val statuses = statusModel.statuses
     var statusTick by remember { mutableStateOf(0) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -182,12 +186,12 @@ fun DevicesScreen(
     }
     LaunchedEffect(hosts, statusTick) {
         if (hosts.isEmpty()) {
-            statuses = emptyMap()
+            statusModel.clear()
             return@LaunchedEffect
         }
         val canReachLan = LocalNetworkPermission.isGranted(context)
         val tailnetSignedIn = container.tailnet.state.value.signedIn
-        statuses = hosts.associate { profile ->
+        val plans = hosts.map { profile ->
             val hasWireGuard = profile.wireGuard != null
             val tailscaleEligible = !profile.usesWireGuardOnly &&
                 tailnetSignedIn &&
@@ -195,39 +199,34 @@ fun DevicesScreen(
             val directEligible = !profile.usesWireGuardOnly &&
                 profile.addresses.isNotEmpty() &&
                 canReachLan
-            profile.id to if (!directEligible && !hasWireGuard && !tailscaleEligible) {
-                HostReachability.Unknown
-            } else {
-                HostReachability.Checking
-            }
+            // Foreground list never polls Cloudflare D1; only Direct/WireGuard/Tailscale run.
+            ProbePlan(
+                profile = profile,
+                eligible = directEligible || hasWireGuard || tailscaleEligible,
+                // A cold WireGuard or Tailscale handshake may need longer than a LAN one;
+                // the timeout must not mark a reachable host offline.
+                slowRoute = hasWireGuard || tailscaleEligible,
+            )
         }
+        statusModel.beginProbe(
+            present = plans.mapTo(mutableSetOf()) { it.profile.id },
+            probed = plans.filter { it.eligible }.mapTo(mutableSetOf()) { it.profile.id },
+        )
         val results = coroutineScope {
-            hosts.map { profile ->
+            plans.mapNotNull { plan ->
+                if (!plan.eligible) return@mapNotNull null
                 async {
-                    val hasWireGuard = profile.wireGuard != null
-                    val tailscaleEligible = !profile.usesWireGuardOnly &&
-                        tailnetSignedIn &&
-                        (profile.hostKey != null || profile.tailnetIp != null)
-                    val directEligible = !profile.usesWireGuardOnly &&
-                        profile.addresses.isNotEmpty() &&
-                        canReachLan
-                    // Foreground list never polls Cloudflare D1; only Direct/WireGuard/Tailscale run.
-                    if (!directEligible && !hasWireGuard && !tailscaleEligible) {
-                        return@async profile.id to HostReachability.Unknown
-                    }
-                    // A cold WireGuard or Tailscale handshake may need longer than a LAN one;
-                    // the timeout must not mark a reachable host offline.
-                    val budget = when {
-                        hasWireGuard || tailscaleEligible -> 15_000L
-                        else -> 8_000L
-                    }
-                    profile.id to withTimeoutOrNull(budget) {
-                        container.probe.probe(profile, allowCloudflare = false)
+                    val budget = if (plan.slowRoute) 15_000L else 8_000L
+                    plan.profile.id to withTimeoutOrNull(budget) {
+                        container.probe.probe(plan.profile, allowCloudflare = false)
                     }
                 }
             }.awaitAll()
         }
-        statuses = results.mapNotNull { (id, result) -> result?.let { id to it } }.toMap()
+        statusModel.publish(
+            present = plans.mapTo(mutableSetOf()) { it.profile.id },
+            results = results.mapNotNull { (id, result) -> result?.let { id to it } }.toMap(),
+        )
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -400,6 +399,13 @@ fun DevicesScreen(
         )
     }
 }
+
+/** What one saved host contributes to a foreground probe round. */
+private data class ProbePlan(
+    val profile: HostProfile,
+    val eligible: Boolean,
+    val slowRoute: Boolean,
+)
 
 @Composable
 private fun EmptyDevices(modifier: Modifier, onAdd: () -> Unit) {
