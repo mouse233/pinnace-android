@@ -2,14 +2,7 @@ package app.pinnace.android.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +11,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
@@ -36,20 +29,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,8 +44,6 @@ import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
 import app.pinnace.android.ui.theme.pinnaceCardBackground
 import app.pinnace.android.ui.theme.pinnaceNestedSurface
-import kotlin.math.PI
-import kotlin.math.sin
 
 /** Section eyebrow above a grouped card or segmented list, using the primary accent color. */
 @Composable
@@ -243,62 +228,26 @@ internal fun expressiveSegmentedListColors(): ListItemColors =
     )
 
 /**
- * Material 3 expressive's wavy progress indicator: a quiet straight track with a moving wave for
- * the loaded part. It is determinate, so each finished stage travels to its own fraction.
+ * Official Material 3 Expressive linear wavy progress indicator: smoothly animates between discrete
+ * loading stages while keeping the active wavy segment, track gap, and stop indicator on spec.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun WavyProgressIndicator(progress: Float, modifier: Modifier = Modifier) {
+internal fun WavyProgressIndicator(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    color: Color = WavyProgressIndicatorDefaults.indicatorColor,
+    trackColor: Color = WavyProgressIndicatorDefaults.trackColor,
+) {
     val loaded = animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = WavyProgressIndicatorDefaults.ProgressAnimationSpec,
         label = "loading progress",
     )
-    val transition = rememberInfiniteTransition(label = "wavy progress")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wave phase",
+    LinearWavyProgressIndicator(
+        progress = { loaded.value },
+        modifier = modifier,
+        color = color,
+        trackColor = trackColor,
     )
-    val waveColor = MaterialTheme.colorScheme.primary
-    val trackColor = waveColor.copy(alpha = 0.3f)
-    Canvas(
-        modifier = modifier
-            .height(12.dp)
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(loaded.value, 0f..1f) },
-    ) {
-        val stroke = 4.dp.toPx()
-        val mid = size.height / 2f
-        val amplitude = 2.5.dp.toPx()
-        val wavelength = 12.dp.toPx()
-        val tau = (2.0 * PI).toFloat()
-        drawLine(
-            color = trackColor,
-            start = Offset(0f, mid),
-            end = Offset(size.width, mid),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-        val end = size.width * loaded.value
-        if (end <= 0f) return@Canvas
-        fun waveY(x: Float): Float =
-            mid + sin((x / wavelength * tau + phase).toDouble()).toFloat() * amplitude
-        val step = 2.dp.toPx()
-        val path = Path()
-        path.moveTo(0f, waveY(0f))
-        var x = 0f
-        while (x < end) {
-            path.lineTo(x, waveY(x))
-            x += step
-        }
-        path.lineTo(end, waveY(end))
-        drawPath(
-            path = path,
-            color = waveColor,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-    }
 }

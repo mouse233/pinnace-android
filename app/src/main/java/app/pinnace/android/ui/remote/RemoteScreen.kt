@@ -1701,6 +1701,7 @@ private fun SessionLoadingOverlay(
             WavyProgressIndicator(
                 progress = progress,
                 modifier = Modifier.width(180.dp),
+                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
             )
             Spacer(Modifier.height(20.dp))
             Text(
