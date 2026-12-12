@@ -47,9 +47,11 @@ import app.pinnace.android.ui.navigation.Route
 import app.pinnace.android.ui.navigation.routeDepthMetadata
 import app.pinnace.android.ui.remote.PipController
 import app.pinnace.android.ui.remote.RemoteScreen
+import app.pinnace.android.ui.settings.DiagnosticsScreen
 import app.pinnace.android.ui.settings.LegalDocumentScreen
 import app.pinnace.android.ui.settings.SettingsScreen
 import app.pinnace.android.ui.theme.PinnaceTheme
+import app.pinnace.android.ui.theme.pinnacePageBackground
 import app.pinnace.core.ffi.AuthenticationFailure
 import app.pinnace.core.ffi.CodeRejection
 import app.pinnace.core.ffi.Failure
@@ -89,7 +91,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
         // background stable; only the scenes animate above it.
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
+            color = pinnacePageBackground(),
         ) {
             SharedTransitionLayout {
                 NavDisplay(
@@ -140,6 +142,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 onTailscale = { navigator.openTailscale() },
                                 onCloudflare = { navigator.openCloudflare() },
                                 onWireGuard = { navigator.openWireGuard() },
+                                onDiagnostics = { navigator.openDiagnostics() },
                                 onLegalDocument = { navigator.openLegalDocument(it) },
                             )
                         }
@@ -161,6 +164,12 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                         entry<Route.LegalDocument>(metadata = routeDepthMetadata(DepthDetail)) { route ->
                             LegalDocumentScreen(
                                 kind = route.kind,
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                            )
+                        }
+
+                        entry<Route.Diagnostics>(metadata = routeDepthMetadata(DepthDetail)) {
+                            DiagnosticsScreen(
                                 onBack = dropUnlessResumed { navigator.goBack() },
                             )
                         }

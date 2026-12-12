@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.R
 import app.pinnace.android.ui.navigation.LegalDocumentKind
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -79,6 +81,7 @@ fun LegalDocumentScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(titleRes)) },
@@ -91,6 +94,7 @@ fun LegalDocumentScreen(
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },

@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +76,10 @@ import app.pinnace.android.AppContainer
 import app.pinnace.android.R
 import app.pinnace.android.ui.remote.pathLabel
 import app.pinnace.android.ui.remote.rememberBlobImage
+import app.pinnace.android.ui.theme.pinnaceCardBackground
+import app.pinnace.android.ui.theme.pinnaceNestedSurface
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.android.connection.HostReachability
 import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostProfile
@@ -257,6 +262,7 @@ fun DevicesScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.devices_title)) },
@@ -291,6 +297,7 @@ fun DevicesScreen(
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scroll,
             )
         },
@@ -426,7 +433,7 @@ private fun EmptyDevices(modifier: Modifier, onAdd: () -> Unit) {
 private fun HostPreview(bytes: ByteArray?, modifier: Modifier = Modifier) {
     val image = rememberBlobImage(bytes)
     Box(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = modifier.background(pinnaceNestedSurface()),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) {
@@ -458,7 +465,11 @@ private fun GridHostCard(
     onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = pinnaceCardBackground()),
+    ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -502,7 +513,11 @@ private fun ListHostCard(
     onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = pinnaceCardBackground()),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

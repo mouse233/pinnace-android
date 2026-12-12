@@ -52,6 +52,8 @@ import app.pinnace.android.remote.CloudflareHost
 import app.pinnace.android.remote.TailnetState
 import app.pinnace.android.ui.components.ExpressiveGroupCard
 import app.pinnace.android.ui.components.SectionHeader
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.core.ffi.TailnetPeer
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -117,6 +119,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.remote_tailscale_title)) },
@@ -128,6 +131,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -307,6 +311,7 @@ fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.remote_cloudflare_title)) },
@@ -318,6 +323,7 @@ fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },

@@ -63,6 +63,10 @@ import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.connection.NearbyDiscovery
 import app.pinnace.android.data.DiscoveredTailnetHost
+import app.pinnace.android.ui.theme.pinnaceCardBackground
+import app.pinnace.android.ui.theme.pinnaceNestedSurface
+import app.pinnace.android.ui.theme.pinnacePageBackground
+import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import java.util.concurrent.atomic.AtomicBoolean
@@ -173,6 +177,7 @@ fun AddDeviceScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = pinnacePageBackground(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             LargeFlexibleTopAppBar(
@@ -185,6 +190,7 @@ fun AddDeviceScreen(
                         )
                     }
                 },
+                colors = pinnaceTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -323,7 +329,7 @@ private fun AddManuallyItem(onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = pinnaceCardBackground(),
     ) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.add_manually)) },
@@ -379,7 +385,7 @@ private fun DiscoveredDeviceRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = pinnaceCardBackground(),
         ),
         shape = RoundedCornerShape(20.dp),
     ) {
@@ -391,7 +397,7 @@ private fun DiscoveredDeviceRow(
                 modifier = Modifier
                     .size(44.dp)
                     .background(
-                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        pinnaceNestedSurface(),
                         RoundedCornerShape(14.dp),
                     ),
                 contentAlignment = Alignment.Center,
@@ -446,7 +452,7 @@ private fun InfoCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = pinnaceCardBackground(),
         ),
         shape = RoundedCornerShape(20.dp),
     ) {

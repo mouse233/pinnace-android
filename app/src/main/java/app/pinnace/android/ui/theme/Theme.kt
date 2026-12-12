@@ -1,10 +1,13 @@
 package app.pinnace.android.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -33,6 +36,48 @@ fun PinnaceTheme(
         content = content,
     )
 }
+
+/**
+ * Page backdrop for Material 3 Expressive screens: uses `surfaceContainer` in both light and dark
+ * modes so `surfaceBright` cards stand forward consistently (matching system Settings).
+ */
+@Composable
+internal fun pinnacePageBackground(): Color =
+    if (LocalRemoteBlackSkin.current) {
+        MaterialTheme.colorScheme.background
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+
+/** Card and grouped list container color paired with [pinnacePageBackground]. */
+@Composable
+internal fun pinnaceCardBackground(): Color =
+    if (LocalRemoteBlackSkin.current) {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    } else {
+        MaterialTheme.colorScheme.surfaceBright
+    }
+
+/** Recessed container color for nested controls and status/log boxes inside cards. */
+@Composable
+internal fun pinnaceNestedSurface(): Color =
+    if (LocalRemoteBlackSkin.current) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun pinnaceTopAppBarColors(): TopAppBarColors =
+    TopAppBarDefaults.topAppBarColors(
+        containerColor = pinnacePageBackground(),
+        scrolledContainerColor = if (LocalRemoteBlackSkin.current) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+    )
 
 /**
  * True while the remote controls are painted with the OLED skin. Surfaces that would otherwise
