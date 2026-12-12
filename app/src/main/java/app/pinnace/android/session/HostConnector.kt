@@ -95,8 +95,9 @@ class HostConnector(
             lease.close()
             throw error
         }
+        val expectedKey = profile.hostKey ?: profile.tailnetDiscoveredKey
         val group = try {
-            PathGroup(identity, profile.hostKey?.let { listOf(it) })
+            PathGroup(identity, expectedKey?.let { listOf(it) })
         } catch (error: PinnaceException) {
             identity.destroy()
             lease.close()

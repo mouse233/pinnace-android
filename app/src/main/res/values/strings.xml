@@ -12,6 +12,10 @@
     <string name="nearby_searching">Looking for hosts on this network…</string>
     <string name="nearby_key_hint">The advertised key is only a hint; the six-digit code decides whether to trust the host.</string>
     <string name="nearby_devices">Nearby devices</string>
+    <string name="tailnet_devices">Tailnet hosts</string>
+    <string name="tailnet_no_hosts">No Pinnace hosts responded on this tailnet.</string>
+    <string name="tailnet_save_failed">Could not save this Tailnet host.</string>
+    <string name="device_already_added">Already added</string>
     <string name="nearby_none_title">No nearby devices</string>
     <string name="nearby_none_body">Make sure PinnaceHost is running on your Mac with its pairing window open. Devices you have already added are not listed.</string>
     <string name="nearby_scan_failed_title">Couldn’t scan the local network</string>

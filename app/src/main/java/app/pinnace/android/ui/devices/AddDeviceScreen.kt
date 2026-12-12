@@ -33,6 +33,8 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -43,12 +45,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,13 +62,15 @@ import app.pinnace.android.R
 import app.pinnace.android.connection.Addresses
 import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.connection.NearbyDiscovery
+import app.pinnace.android.data.DiscoveredTailnetHost
 import app.pinnace.android.data.HostAddress
+import app.pinnace.android.data.HostProfile
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
- * The single entry point for adding a device. It starts discovery as soon as it is shown, lists
- * the hosts that answer under "Nearby devices", and keeps one manual entry pinned to the bottom so
- * a Mac whose address the person already knows never waits for the network.
+ * The single entry point for nearby and Tailnet discovery, with manual entry always visible.
  *
  * Discovery is a collected flow, so leaving this screen cancels the collector and stops NSD in
  * [NearbyDiscovery]'s `awaitClose`; nothing keeps scanning in the background.
@@ -75,10 +81,51 @@ fun AddDeviceScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onConfigure: (NearbyDiscovery.Found) -> Unit,
+    onOpenTailnetHost: (HostProfile) -> Unit,
     onManual: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     val hosts by container.hosts.hosts.collectAsState(emptyList())
+    val tailnet by container.tailnet.state.collectAsState()
+    val tailnetPeers = remember(tailnet.signedIn, tailnet.peers) {
+        if (!tailnet.signedIn) emptyList()
+        else tailnet.peers
+            .filter { it.isPinnace || it.os.equals("macos", ignoreCase = true) || it.os.equals("darwin", ignoreCase = true) }
+            .distinctBy { it.ip }
+    }
+    var foundTailnet by remember(tailnetPeers) { mutableStateOf<List<DiscoveredTailnetHost>>(emptyList()) }
+    var scanningTailnet by remember(tailnetPeers) { mutableStateOf(tailnetPeers.isNotEmpty()) }
+    var openingTailnetHost by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tailnetPeers) {
+        if (tailnetPeers.isEmpty()) return@LaunchedEffect
+        try {
+            container.probe.discoverTailnetHosts(tailnetPeers).collect { host ->
+                if (foundTailnet.none { it.key == host.key }) foundTailnet = foundTailnet + host
+            }
+        } finally {
+            scanningTailnet = false
+        }
+    }
+
+    fun openTailnetHost(host: DiscoveredTailnetHost) {
+        if (openingTailnetHost) return
+        openingTailnetHost = true
+        scope.launch {
+            try {
+                onOpenTailnetHost(container.hosts.saveDiscoveredTailnetHost(host))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                snackbar.showSnackbar(resources.getString(R.string.tailnet_save_failed))
+            } finally {
+                openingTailnetHost = false
+            }
+        }
+    }
 
     var permissionGranted by remember { mutableStateOf(LocalNetworkPermission.isGranted(context)) }
     var scanGeneration by remember { mutableIntStateOf(0) }
@@ -126,6 +173,7 @@ fun AddDeviceScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.add_device)) },
@@ -155,25 +203,38 @@ fun AddDeviceScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "nearby-header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.nearby_devices),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
+                if (tailnet.signedIn) {
+                    item(key = "tailnet-header") {
+                        DiscoverySectionHeader(stringResource(R.string.tailnet_devices), scanningTailnet)
+                    }
+                    items(foundTailnet, key = { "tailnet:${it.key}" }) { host ->
+                        val saved = host.savedProfile(hosts)
+                        val status = when {
+                            saved?.isPaired == true -> stringResource(R.string.device_already_added)
+                            saved != null -> stringResource(R.string.status_not_paired)
+                            else -> null
+                        }
+                        DiscoveredDeviceRow(
+                            name = saved?.deviceName ?: host.name,
+                            address = host.ip,
+                            icon = R.drawable.symbol_tailscale,
+                            status = status,
+                            onClick = { openTailnetHost(host) },
                         )
-                        if (scanning) {
-                            // The Expressive loading indicator doubles as the scan's progress
-                            // signal, so the list needs no second progress bar.
-                            LoadingIndicator(
-                                modifier = Modifier.size(28.dp),
-                                color = MaterialTheme.colorScheme.primary,
+                    }
+                    if (!scanningTailnet && foundTailnet.isEmpty()) {
+                        item(key = "tailnet-empty") {
+                            Text(
+                                text = stringResource(R.string.tailnet_no_hosts),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
+                }
+
+                item(key = "nearby-header") {
+                    DiscoverySectionHeader(stringResource(R.string.nearby_devices), scanning)
                 }
 
                 when {
@@ -190,8 +251,9 @@ fun AddDeviceScreen(
 
                     visible.isNotEmpty() -> {
                         items(visible, key = { "${it.host}:${it.port}" }) { foundHost ->
-                            NearbyDeviceRow(
-                                found = foundHost,
+                            DiscoveredDeviceRow(
+                                name = foundHost.name,
+                                address = Addresses.display(HostAddress(foundHost.host, foundHost.port)),
                                 onClick = { onConfigure(foundHost) },
                             )
                         }
@@ -294,9 +356,25 @@ private fun AddManuallyItem(onClick: () -> Unit) {
     }
 }
 
-/** One discovered host: its name, its address and a chevron into the host editor. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun NearbyDeviceRow(found: NearbyDiscovery.Found, onClick: () -> Unit) {
+private fun DiscoverySectionHeader(title: String, scanning: Boolean) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (scanning) {
+            LoadingIndicator(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun DiscoveredDeviceRow(
+    name: String,
+    address: String,
+    onClick: () -> Unit,
+    icon: Int = R.drawable.symbol_computer,
+    status: String? = null,
+) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -319,7 +397,7 @@ private fun NearbyDeviceRow(found: NearbyDiscovery.Found, onClick: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.symbol_computer),
+                    painter = painterResource(icon),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -327,17 +405,25 @@ private fun NearbyDeviceRow(found: NearbyDiscovery.Found, onClick: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = found.name,
+                    text = name,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = Addresses.display(HostAddress(found.host, found.port)),
+                    text = address,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (status != null) {
+                Text(
+                    text = status,
+                    modifier = Modifier.padding(start = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             Icon(
