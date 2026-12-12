@@ -199,30 +199,28 @@ fun ConnectScreen(
     val state = remember(profileId) {
         ConnectState(container, scope, profileId, onAdmitted)
     }
-    var permissionDenied by remember { mutableStateOf(false) }
-    var awaitingPermission by remember { mutableStateOf(false) }
+    var permissionDenied by remember(state) { mutableStateOf(false) }
+    var awaitingPermission by remember(state) { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         awaitingPermission = false
         if (granted) {
             permissionDenied = false
-            state.start()
+            state.retry()
         } else {
             permissionDenied = true
         }
     }
     androidx.compose.runtime.LaunchedEffect(state) {
-        // A WireGuard profile connects to a loopback forwarder and reaches the
-        // host through the tunnel's own UDP socket; only a direct route opens a
-        // LAN socket that Android 17 gates.
-        val profile = container.hosts.get(profileId)
-        val requiresLocalNetwork =
-            profile?.connectionMode == app.pinnace.android.data.ConnectionMode.Direct
-        if (!requiresLocalNetwork || LocalNetworkPermission.isGranted(context)) {
-            awaitingPermission = false
-            state.start()
-        } else {
+        state.start()
+    }
+    val needsLocalNetwork = state.failure == SessionFailure.LocalNetworkPermissionRequired
+    androidx.compose.runtime.LaunchedEffect(state, needsLocalNetwork) {
+        if (!needsLocalNetwork) return@LaunchedEffect
+        if (LocalNetworkPermission.isGranted(context)) {
+            state.retry()
+        } else if (!awaitingPermission && !permissionDenied) {
             awaitingPermission = true
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         }
@@ -247,10 +245,12 @@ fun ConnectScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, state) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && LocalNetworkPermission.isGranted(context)) {
+            if (event == Lifecycle.Event.ON_RESUME &&
+                permissionDenied && LocalNetworkPermission.isGranted(context)
+            ) {
                 permissionDenied = false
                 awaitingPermission = false
-                state.start()
+                state.retry()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -303,7 +303,7 @@ fun ConnectScreen(
             val password = state.passwordPrompt
 
             when {
-                awaitingPermission || permissionDenied -> {
+                needsLocalNetwork -> {
                     Text(
                         text = stringResource(R.string.local_network_rationale),
                         style = MaterialTheme.typography.bodyLarge,

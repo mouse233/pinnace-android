@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import app.pinnace.android.connection.HostProbe
+import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.connection.NearbyDiscovery
 import app.pinnace.android.connection.SavedRouteProvider
 import app.pinnace.android.data.CredentialStore
@@ -48,7 +49,9 @@ class AppContainer(context: Context) {
         identity,
         BuildConfig.PINNACE_CLOUDFLARE_CLIENT_ID,
     )
-    private val routes = SavedRouteProvider(tunnels, wireGuard, tailnet, cloudflare)
+    private val routes = SavedRouteProvider(tunnels, wireGuard, tailnet, cloudflare) {
+        LocalNetworkPermission.isGranted(appContext)
+    }
     val connector = HostConnector(identityStorage = identity, hosts = hosts, routeProvider = routes)
     val probe = HostProbe(
         identityStorage = identity,

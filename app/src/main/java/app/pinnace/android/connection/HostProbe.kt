@@ -96,6 +96,7 @@ class HostProbe(
                 ?: return@withContext HostReachability.Failed("No address is saved.")
             val hostKey = profile.hostKey
             if (hostKey == null) {
+                val directAddresses = lease.routes.filterIsInstance<ConnectionRoute.Direct>().map { it.address }
                 val wgRoute = lease.routes.filterIsInstance<ConnectionRoute.WireGuard>().firstOrNull()
                 val hasTailOrCf = lease.routes.any {
                     it is ConnectionRoute.Tailscale || it is ConnectionRoute.Cloudflare
@@ -104,17 +105,17 @@ class HostProbe(
                     profile.usesWireGuardOnly && wgRoute != null ->
                         probeRemoteTcp(lease, wgRoute, wireGuardProbeTimeout(timeoutMs))
 
-                    profile.addresses.isEmpty() && wgRoute != null && !hasTailOrCf ->
+                    directAddresses.isEmpty() && wgRoute != null && !hasTailOrCf ->
                         probeRemoteTcp(lease, wgRoute, wireGuardProbeTimeout(timeoutMs))
 
                     lease.routes.all { it is ConnectionRoute.Direct } ->
-                        probeFirstDirectTcp(profile.addresses)
+                        probeFirstDirectTcp(directAddresses)
 
-                    profile.addresses.isEmpty() && wgRoute == null ->
+                    directAddresses.isEmpty() && wgRoute == null ->
                         probeRemoteWay(lease, route, timeoutMs)
 
                     else -> probeUnpairedMultiRoute(
-                        addresses = profile.addresses,
+                        addresses = directAddresses,
                         lease = lease,
                         route = route,
                         wgRoute = wgRoute,
@@ -390,13 +391,13 @@ class HostProbe(
             val connection = try {
                 withTimeout(wait) {
                     coroutineScope {
-                        val connectDeferred = async(Dispatchers.IO) { group.connect() }
+                        val beganAt = System.nanoTime()
+                        val connectDeferred = async(Dispatchers.IO) { lease.connect(group) }
                         val exhaustWatcher = if (wait > directWaitMs) {
                             launch {
-                                val beganAt = System.currentTimeMillis()
                                 lease.awaitExhausted()
                                 withContext(Dispatchers.IO) { group.settled() }
-                                val remaining = directWaitMs - (System.currentTimeMillis() - beganAt)
+                                val remaining = lease.remainingTcpWindowMs(beganAt, directWaitMs)
                                 if (remaining > 0) delay(remaining)
                                 exhaustedEarly.set(true)
                                 connectDeferred.cancel()

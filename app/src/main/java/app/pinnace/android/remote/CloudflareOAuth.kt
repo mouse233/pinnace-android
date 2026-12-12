@@ -6,6 +6,9 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -17,6 +20,7 @@ import kotlinx.serialization.json.Json
 internal class CloudflareException(
     message: String,
     val signInExpired: Boolean = false,
+    val retryAfterSeconds: Long? = null,
 ) : Exception(message)
 
 @Serializable
@@ -74,7 +78,7 @@ internal class CloudflareOAuth(private val clientId: String) {
         )
         val response = decodeToken(reply, isRefresh = true)
         return CloudflareTokens(
-            accessToken = response.accessToken ?: throw CloudflareException("Cloudflare returned no access token.", true),
+            accessToken = response.accessToken ?: throw CloudflareException("Cloudflare returned no access token."),
             refreshToken = response.refreshToken ?: tokens.refreshToken,
             expiryEpochSeconds = expiresAt(response.expiresIn),
         )
@@ -105,7 +109,7 @@ internal class CloudflareOAuth(private val clientId: String) {
                 "client_id" to clientId,
             ),
         )
-        val response = decodeToken(reply, isRefresh = true)
+        val response = decodeToken(reply)
         return CloudflareTokens(
             accessToken = response.accessToken ?: throw CloudflareException("Cloudflare returned no access token."),
             refreshToken = response.refreshToken ?: throw CloudflareException("Cloudflare returned no refresh token."),
@@ -114,22 +118,30 @@ internal class CloudflareOAuth(private val clientId: String) {
     }
 
     internal fun decodeToken(reply: HttpReply, isRefresh: Boolean = false): TokenResponse {
-        val response = runCatching { json.decodeFromString<TokenResponse>(reply.body) }.getOrNull()
-            ?: throw CloudflareException(
-                "Cloudflare's token reply could not be read.",
-                signInExpired = reply.status == 401 || (isRefresh && reply.status in 400..499),
+        if (reply.status == 429) {
+            throw CloudflareException(
+                "Cloudflare is rate limiting sign-in. Try again shortly.",
+                retryAfterSeconds = retryAfterSeconds(reply.retryAfter),
             )
+        }
+        val response = runCatching { json.decodeFromString<TokenResponse>(reply.body) }.getOrNull()
+            ?: throw CloudflareException("Cloudflare's token reply could not be read.")
         if (reply.status !in 200..299 || response.error != null) {
-            val expired = reply.status == 401 ||
-                reply.status == 403 ||
-                response.error in ExpiredGrantErrors ||
-                (isRefresh && reply.status in 400..499)
             throw CloudflareException(
                 response.errorDescription ?: response.error ?: "Cloudflare refused the sign-in (${reply.status}).",
-                signInExpired = expired,
+                signInExpired = isRefresh && reply.status in 400..499 && response.error == "invalid_grant",
             )
         }
         return response
+    }
+
+    private fun retryAfterSeconds(header: String?): Long {
+        val value = header?.trim() ?: return 30
+        val seconds = value.toLongOrNull() ?: runCatching {
+            ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond() -
+                Instant.now().epochSecond
+        }.getOrDefault(30)
+        return seconds.coerceIn(0, Int.MAX_VALUE.toLong())
     }
 
     private fun authorizeUrl(redirect: String, challenge: String, state: String): String {
@@ -154,7 +166,6 @@ internal class CloudflareOAuth(private val clientId: String) {
         const val authorizeEndpoint = "https://dash.cloudflare.com/oauth2/auth"
         const val tokenEndpoint = "https://dash.cloudflare.com/oauth2/token"
         const val revokeEndpoint = "https://dash.cloudflare.com/oauth2/revoke"
-        val ExpiredGrantErrors = setOf("invalid_grant", "invalid_client", "unauthorized_client")
     }
 }
 

@@ -6,7 +6,7 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class HttpReply(val status: Int, val body: String)
+internal data class HttpReply(val status: Int, val body: String, val retryAfter: String? = null)
 
 /**
  * The small HTTP surface the Cloudflare client needs, on `HttpURLConnection` so the app does not
@@ -38,7 +38,7 @@ internal object Http {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            HttpReply(status, text)
+            HttpReply(status, text, connection.getHeaderField("Retry-After"))
         } finally {
             connection.disconnect()
         }
