@@ -1,6 +1,5 @@
 package app.pinnace.android.connection
 
-import app.pinnace.android.data.ConnectionMode
 import app.pinnace.android.data.HostAddress
 import app.pinnace.android.data.HostProfile
 import app.pinnace.android.data.WireGuardRepository
@@ -14,7 +13,6 @@ import app.pinnace.wireguard.WireGuardNative
 import app.pinnace.wireguard.WireGuardTcpProbe
 import app.pinnace.wireguard.WireGuardTunnelManager
 import java.net.InetAddress
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -24,6 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -77,7 +78,9 @@ class RouteLease internal constructor(
     val prepareBudgetMs: Long = 20_000,
     /** How long `group.connect()` may wait while remote ways race in the background. */
     val connectBudgetMs: Long = 15_000,
+    internal val localNetworkPermissionBlocked: Boolean = false,
     private val exhaustedSignal: CompletableDeferred<Unit>? = null,
+    private val addressUpdates: StateFlow<Long>? = null,
     private val prepareAction: (suspend (PathGroup, String?) -> Boolean)? = null,
 ) {
     fun close() = release()
@@ -107,6 +110,25 @@ class RouteLease internal constructor(
         exhaustedSignal?.await()
     }
 
+    internal fun remainingTcpWindowMs(connectStarted: Long, windowMs: Long): Long {
+        val lastAddress = addressUpdates?.value ?: connectStarted
+        val elapsedMs = (System.nanoTime() - maxOf(connectStarted, lastAddress)) / 1_000_000
+        return (windowMs - elapsedMs).coerceAtLeast(0)
+    }
+
+    internal suspend fun connect(group: PathGroup) = if (addressUpdates != null) {
+        connectWithAddressUpdates(addressUpdates, group::connect) { connection ->
+            try {
+                connection.close()
+            } catch (_: Exception) {
+            } finally {
+                connection.destroy()
+            }
+        }
+    } else {
+        group.connect()
+    }
+
     /** Re-binds the carrier after Android changed networks. */
     fun refresh() = refreshAction()
 
@@ -119,7 +141,26 @@ class RouteLease internal constructor(
 }
 
 /** Thrown when the chosen connection mode cannot produce a route. */
-class RouteUnavailable(message: String, cause: Throwable? = null) : Exception(message, cause)
+class RouteUnavailable(
+    message: String,
+    cause: Throwable? = null,
+    val localNetworkPermissionRequired: Boolean = false,
+) : Exception(message, cause)
+
+internal fun routesWithLocalNetworkPermission(
+    routes: List<ConnectionRoute>,
+    permissionGranted: Boolean,
+): List<ConnectionRoute> {
+    if (permissionGranted) return routes
+    val available = routes.filterNot { it is ConnectionRoute.Direct }
+    if (available.isEmpty() && routes.isNotEmpty()) {
+        throw RouteUnavailable(
+            "Allow local network access to connect to this device.",
+            localNetworkPermissionRequired = true,
+        )
+    }
+    return available
+}
 
 interface RouteProvider {
     /** The routes to try for [profile], best first. The caller closes the lease. */
@@ -145,6 +186,7 @@ class SavedRouteProvider(
     private val repository: WireGuardRepository,
     private val tailnet: TailnetManager,
     private val cloudflare: CloudflareManager,
+    private val hasLocalNetworkPermission: () -> Boolean,
 ) : RouteProvider {
 
     override suspend fun acquire(profile: HostProfile, allowCloudflare: Boolean): RouteLease =
@@ -161,7 +203,6 @@ class SavedRouteProvider(
         tailnet.ensureStarted()
         cloudflare.ensureRestored()
 
-        val directAddresses = profile.addresses
         val wgBinding = profile.wireGuard
         val wgTunnel = wgBinding?.let { repository.get(it.tunnelId) }
         val wgValidTunnel = wgTunnel?.takeIf { WireGuardRoutes.covers(it.config, wgBinding.targetHost) }
@@ -172,7 +213,7 @@ class SavedRouteProvider(
             cloudflare.state.value.signedIn &&
             cloudflareTarget != null
 
-        if (directAddresses.isEmpty() && wgValidTunnel == null && !tailscaleEligible && !cloudflareEligible) {
+        if (profile.addresses.isEmpty() && wgValidTunnel == null && !tailscaleEligible && !cloudflareEligible) {
             if (wgBinding != null && wgTunnel == null) {
                 throw RouteUnavailable("The selected WireGuard tunnel no longer exists.")
             }
@@ -182,8 +223,8 @@ class SavedRouteProvider(
             throw RouteUnavailable("Add an address or configure WireGuard, Tailscale, or Cloudflare.")
         }
 
-        val routes = buildList {
-            directAddresses.forEach { add(ConnectionRoute.Direct(it)) }
+        val candidates = buildList {
+            profile.addresses.forEach { add(ConnectionRoute.Direct(it)) }
             if (wgValidTunnel != null) {
                 add(
                     ConnectionRoute.WireGuard(
@@ -196,6 +237,9 @@ class SavedRouteProvider(
             if (tailscaleEligible) add(ConnectionRoute.Tailscale(profile.tailnetIp, profile.displayName))
             if (cloudflareEligible) add(ConnectionRoute.Cloudflare(profile.displayName))
         }
+        val routes = routesWithLocalNetworkPermission(candidates, hasLocalNetworkPermission())
+        val directAddresses = routes.filterIsInstance<ConnectionRoute.Direct>().map { it.address }
+        val (literals, hostnames) = directAddresses.partition { Addresses.canonicalIp(it.host) != null }
 
         val leaseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val cloudflareAttempt = AtomicReference<CloudflareAttempt?>(null)
@@ -207,7 +251,9 @@ class SavedRouteProvider(
         val remoteCount = (if (hasWireGuard) 1 else 0) +
             (if (tailscaleEligible) 1 else 0) +
             (if (cloudflareEligible) 1 else 0)
-        val exhaustedSignal = if (remoteCount > 0) CompletableDeferred<Unit>() else null
+        val backgroundCount = AtomicInteger(remoteCount + if (hostnames.isEmpty()) 0 else 1)
+        val exhaustedSignal = if (backgroundCount.get() > 0) CompletableDeferred<Unit>() else null
+        val addressUpdates = MutableStateFlow(System.nanoTime())
         val prepareBudget = when {
             cloudflareEligible -> 120_000L
             tailscaleEligible -> 40_000L
@@ -233,13 +279,23 @@ class SavedRouteProvider(
                     targetHost = binding.targetHost,
                     targetPort = binding.targetPort,
                 )
-                if (released.get()) {
-                    started.release()
-                    null
-                } else {
-                    wgLeaseRef.set(started)
-                    started
-                }
+                wgLeaseRef.set(started)
+                if (!released.get()) return@withLock started
+                wgLeaseRef.getAndSet(null)?.release()
+                null
+            }
+        }
+
+        fun finishBackgroundJob() {
+            if (backgroundCount.decrementAndGet() == 0) exhaustedSignal?.complete(Unit)
+        }
+
+        suspend fun addLateAddress(group: PathGroup, host: String, port: Int) {
+            try {
+                group.addAddress(host, port.toUShort())
+            } finally {
+                // The core registers the TCP address before setting up UDP, which can fail.
+                addressUpdates.update { maxOf(it + 1, System.nanoTime()) }
             }
         }
 
@@ -265,27 +321,32 @@ class SavedRouteProvider(
             },
             prepareBudgetMs = prepareBudget,
             connectBudgetMs = connectBudget,
+            localNetworkPermissionBlocked = routes.size < candidates.size,
             exhaustedSignal = exhaustedSignal,
+            addressUpdates = addressUpdates.takeIf { hostnames.isNotEmpty() || hasWireGuard },
             prepareAction = { group, ownKey ->
-                val (literals, hostnames) = directAddresses.partition {
-                    Addresses.canonicalIp(it.host) != null
-                }
                 for (address in literals) {
                     try {
                         group.addAddress(address.host, address.port.toUShort())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                     }
                 }
                 if (hostnames.isNotEmpty()) {
                     leaseScope.launch {
-                        for (address in hostnames) {
-                            if (!isActive || released.get()) break
-                            try {
-                                group.addAddress(address.host, address.port.toUShort())
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
+                        try {
+                            for (address in hostnames) {
+                                if (!isActive || released.get()) break
+                                try {
+                                    addLateAddress(group, address.host, address.port)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                }
                             }
+                        } finally {
+                            finishBackgroundJob()
                         }
                     }
                 }
@@ -299,8 +360,8 @@ class SavedRouteProvider(
                 val firstFailure = AtomicReference<Throwable?>(null)
 
                 fun finishRemoteJob() {
+                    finishBackgroundJob()
                     if (remaining.decrementAndGet() == 0) {
-                        exhaustedSignal?.complete(Unit)
                         if (!firstRemote.isCompleted) {
                             val error = firstFailure.get()
                             if (error != null) {
@@ -317,7 +378,7 @@ class SavedRouteProvider(
                         try {
                             val wgLease = getOrStartWgLease()
                             if (wgLease != null) {
-                                group.addAddress(LOOPBACK, wgLease.localPort.toUShort())
+                                addLateAddress(group, LOOPBACK, wgLease.localPort)
                                 firstRemote.complete(true)
                             }
                         } catch (cancelled: CancellationException) {

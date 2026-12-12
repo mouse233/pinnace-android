@@ -52,6 +52,8 @@ class HostConnector(
             routeProvider.acquire(profile)
         } catch (error: RouteUnavailable) {
             val failure = when {
+                error.localNetworkPermissionRequired -> SessionFailure.LocalNetworkPermissionRequired
+
                 profile.usesWireGuardOnly ||
                     (profile.addresses.isEmpty() &&
                         profile.wireGuard != null &&
@@ -70,6 +72,21 @@ class HostConnector(
         if (lease.routes.isEmpty()) {
             lease.close()
             throw SessionException(SessionFailure.NoAddresses)
+        }
+
+        fun transportFailure(failure: SessionFailure, cause: Throwable? = null): SessionException {
+            val canTryLocalNetwork = when (failure) {
+                is SessionFailure.Network,
+                is SessionFailure.Unreachable,
+                is SessionFailure.WireGuardUnavailable,
+                is SessionFailure.RemoteRouteUnavailable,
+                -> lease.localNetworkPermissionBlocked
+                else -> false
+            }
+            return SessionException(
+                if (canTryLocalNetwork) SessionFailure.LocalNetworkPermissionRequired else failure,
+                cause,
+            )
         }
 
         val identity = try {
@@ -102,7 +119,7 @@ class HostConnector(
                 } else {
                     SessionFailure.Unreachable(unreachableDetail(profile.displayName))
                 }
-                throw SessionException(failure, timedOut)
+                throw transportFailure(failure, timedOut)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -122,7 +139,7 @@ class HostConnector(
                     else ->
                         SessionFailure.Unreachable(error.message ?: unreachableDetail(profile.displayName))
                 }
-                throw SessionException(failure, error)
+                throw transportFailure(failure, error)
             }
             if (!prepared) {
                 val failure = if (group.refusedKey()) {
@@ -130,7 +147,7 @@ class HostConnector(
                 } else {
                     SessionFailure.Unreachable(unreachableDetail(profile.displayName))
                 }
-                throw SessionException(failure)
+                throw transportFailure(failure)
             }
 
             // connect() owns the upstream QUIC/TCP race: it starts a TLS/TCP
@@ -146,14 +163,13 @@ class HostConnector(
                 // poll can starve the timer and hang the main thread.
                 withTimeout(connectBudget) {
                     coroutineScope {
-                        val connectDeferred = async(Dispatchers.IO) { group.connect() }
+                        val startedAt = System.nanoTime()
+                        val connectDeferred = async(Dispatchers.IO) { lease.connect(group) }
                         val exhaustWatcher = if (lease.connectBudgetMs > connectTimeoutMs.toLong()) {
                             launch {
-                                val startedAt = System.currentTimeMillis()
                                 lease.awaitExhausted()
                                 withContext(Dispatchers.IO) { group.settled() }
-                                val remainingTcpWindow = connectTimeoutMs.toLong() -
-                                    (System.currentTimeMillis() - startedAt)
+                                val remainingTcpWindow = lease.remainingTcpWindowMs(startedAt, connectTimeoutMs.toLong())
                                 if (remainingTcpWindow > 0) delay(remainingTcpWindow)
                                 exhaustedEarly.set(true)
                                 connectDeferred.cancel()
@@ -174,7 +190,7 @@ class HostConnector(
                 } else {
                     SessionFailure.Unreachable(unreachableDetail(profile.displayName))
                 }
-                throw SessionException(failure, timedOut)
+                throw transportFailure(failure, timedOut)
             } catch (cancelled: CancellationException) {
                 if (exhaustedEarly.get()) {
                     val failure = if (group.refusedKey()) {
@@ -182,14 +198,14 @@ class HostConnector(
                     } else {
                         SessionFailure.Unreachable(unreachableDetail(profile.displayName))
                     }
-                    throw SessionException(failure, cancelled)
+                    throw transportFailure(failure, cancelled)
                 }
                 throw cancelled
             } catch (error: PinnaceException) {
                 if (group.refusedKey() || error.indicatesKeyMismatch()) {
                     throw SessionException(SessionFailure.HostIdentityMismatch, error)
                 }
-                throw SessionException(error.asSessionFailure(), error)
+                throw transportFailure(error.asSessionFailure(), error)
             }
             connection = live
             if (!profile.usesWireGuardOnly) {

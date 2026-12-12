@@ -32,6 +32,20 @@ class CloudflareOAuthTest {
         assertFalse(cloudflareError.signInExpired)
     }
 
+    @Test fun refreshRateLimitPreservesSignInAndUsesRetryAfter() {
+        val reply = HttpReply(status = 429, body = "", retryAfter = "120")
+        val thrown = runCatching { oauth.decodeToken(reply, isRefresh = true) }.exceptionOrNull()
+        val cloudflareError = thrown as CloudflareException
+        assertFalse(cloudflareError.signInExpired)
+        assertEquals(120L, cloudflareError.retryAfterSeconds)
+    }
+
+    @Test fun otherRefreshHttp400DoesNotClearCredentials() {
+        val reply = HttpReply(status = 400, body = """{"error":"temporarily_unavailable"}""")
+        val thrown = runCatching { oauth.decodeToken(reply, isRefresh = true) }.exceptionOrNull()
+        assertFalse((thrown as CloudflareException).signInExpired)
+    }
+
     @Test fun loopbackRedirectHandlesFaviconAndMalformedQueryBeforeCallback() = runBlocking {
         val redirect = LoopbackRedirect()
         try {

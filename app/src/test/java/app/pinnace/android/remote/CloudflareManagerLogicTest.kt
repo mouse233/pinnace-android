@@ -6,6 +6,9 @@ import app.pinnace.core.ffi.NoHandle
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,7 +50,7 @@ class CloudflareManagerLogicTest {
         val jobs = CopyOnWriteArrayList<Job>()
         val agents = CopyOnWriteArrayList<IceAgent>()
         val result = CompletableDeferred<Boolean>()
-        val attempt = CloudflareAttempt(jobs, agents, result)
+        val attempt = CloudflareAttempt(jobs, agents, result, iceAttemptCount = 1)
 
         val job = Job()
         jobs += job
@@ -59,5 +62,25 @@ class CloudflareManagerLogicTest {
 
         assertTrue(attempt.isCancelled)
         assertTrue(job.isCancelled)
+    }
+
+    @Test fun iceGatherFailureLeavesTheOtherAttemptRunning() = runTest {
+        val attempt = CloudflareAttempt(emptyList(), emptyList(), CompletableDeferred(), iceAttemptCount = 2)
+        supervisorScope {
+            launch { attempt.runIceAttempt { error("ICE gather failed") } }.join()
+            launch { attempt.runIceAttempt { true } }
+            assertTrue(attempt.await())
+        }
+    }
+
+    @Test fun onlyIceGatherFailureReachesTheRouteCaller() = runTest {
+        val attempt = CloudflareAttempt(emptyList(), emptyList(), CompletableDeferred(), iceAttemptCount = 1)
+        val error = IllegalStateException("ICE gather failed")
+        supervisorScope {
+            launch { attempt.runIceAttempt { throw error } }
+            val reported = runCatching { attempt.await() }.exceptionOrNull()
+            assertTrue(reported is IllegalStateException)
+            assertEquals(error.message, reported?.message)
+        }
     }
 }
