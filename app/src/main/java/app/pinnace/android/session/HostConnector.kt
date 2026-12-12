@@ -5,13 +5,14 @@ import app.pinnace.android.connection.DirectRouteProvider
 import app.pinnace.android.connection.RouteLease
 import app.pinnace.android.connection.RouteProvider
 import app.pinnace.android.connection.RouteUnavailable
+import app.pinnace.android.data.DataUsageRecorder
 import app.pinnace.android.data.DesktopSizeMode
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
 import app.pinnace.android.remote.CloudflareException
 import app.pinnace.core.ffi.ActivePath
 import app.pinnace.core.ffi.Carrier
-import app.pinnace.core.ffi.Connection
+import app.pinnace.core.ffi.ConnectionInterface
 import app.pinnace.core.ffi.HostInfo
 import app.pinnace.core.ffi.Identity
 import app.pinnace.core.ffi.PathGroup
@@ -35,6 +36,7 @@ import kotlinx.coroutines.withTimeout
 class HostConnector(
     private val identityStorage: IdentityStorage,
     private val hosts: HostRepository,
+    private val dataUsage: DataUsageRecorder,
     private val routeProvider: RouteProvider = DirectRouteProvider,
     private val connectTimeoutMs: UInt = 15_000u,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -104,7 +106,7 @@ class HostConnector(
             throw SessionException(error.asSessionFailure(), error)
         }
 
-        var connection: Connection? = null
+        var connection: ConnectionInterface? = null
         try {
             val ownKey = identity.key()
             // Tailscale and Cloudflare add their own way here; a direct lease only adds its
@@ -209,6 +211,9 @@ class HostConnector(
                 throw transportFailure(error.asSessionFailure(), error)
             }
             connection = live
+            // Count admission too: it is traffic this phone spent to reach this Mac.
+            val tracked = dataUsage.connection(live, profile.id, profile.displayName)
+            connection = tracked
             if (!profile.usesWireGuardOnly) {
                 val target = profile.cloudflareTargetKey
                 val peerKey = runCatching { live.peerKey() }.getOrNull()
@@ -220,7 +225,7 @@ class HostConnector(
 
             val outcome = try {
                 AdmissionClient(
-                    channel = ConnectionAdmissionChannel(live),
+                    channel = ConnectionAdmissionChannel(tracked),
                     hostName = profile.displayName,
                     clientName = clientName,
                     ownKey = ownKey,
@@ -250,7 +255,7 @@ class HostConnector(
                 profileId = profile.id,
                 host = outcome.host,
                 hostKey = outcome.hostKey,
-                connection = live,
+                connection = tracked,
                 group = group,
                 identity = identity,
                 audioEnabled = profile.audioEnabled,
@@ -318,7 +323,7 @@ class ConnectedHost internal constructor(
     val profileId: String,
     val host: HostInfo,
     val hostKey: String,
-    val connection: Connection,
+    val connection: ConnectionInterface,
     private val group: PathGroup,
     private val identity: Identity,
     /** The saved profile's sound preference; the host must also advertise `HostFeature.AUDIO`. */

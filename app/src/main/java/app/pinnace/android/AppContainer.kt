@@ -8,6 +8,8 @@ import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.connection.NearbyDiscovery
 import app.pinnace.android.connection.SavedRouteProvider
 import app.pinnace.android.data.CredentialStore
+import app.pinnace.android.data.DataUsageRecorder
+import app.pinnace.android.data.DataUsageRepository
 import app.pinnace.android.data.HostRepository
 import app.pinnace.android.data.IdentityStorage
 import app.pinnace.android.data.LauncherIconCache
@@ -40,6 +42,8 @@ class AppContainer(context: Context) {
     // App icons are reusable UI resources, unlike host previews, so they survive a process death.
     val launcherIcons = LauncherIconCache(File(appContext.filesDir, "launcher-icons"))
     val credentials = CredentialStore(context)
+    val dataUsage = DataUsageRepository(appContext)
+    val dataUsageRecorder = DataUsageRecorder(appContext, dataUsage, scope)
     val wireGuardSecrets = WireGuardConfigStore(context)
     val wireGuard = WireGuardRepository(context, wireGuardSecrets)
     val tunnels = WireGuardTunnelManager()
@@ -52,7 +56,12 @@ class AppContainer(context: Context) {
     private val routes = SavedRouteProvider(tunnels, wireGuard, tailnet, cloudflare) {
         LocalNetworkPermission.isGranted(appContext)
     }
-    val connector = HostConnector(identityStorage = identity, hosts = hosts, routeProvider = routes)
+    val connector = HostConnector(
+        identityStorage = identity,
+        hosts = hosts,
+        dataUsage = dataUsageRecorder,
+        routeProvider = routes,
+    )
     val probe = HostProbe(
         identityStorage = identity,
         routeProvider = routes,

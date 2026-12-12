@@ -63,6 +63,21 @@ class PinnaceNavigatorTest {
     }
 
     @Test
+    fun `data usage opens only from settings`() {
+        val navigator = newNavigator()
+
+        navigator.openDataUsage()
+        assertEquals(listOf<NavKey>(Route.Devices), navigator.backStack.toList())
+
+        navigator.openSettings()
+        navigator.openDataUsage()
+        assertEquals(
+            listOf<NavKey>(Route.Devices, Route.Settings, Route.DataUsage),
+            navigator.backStack.toList(),
+        )
+    }
+
+    @Test
     fun `backing out of discovered host editor without saving returns to add device scan page`() {
         val navigator = newNavigator()
 

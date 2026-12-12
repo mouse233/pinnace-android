@@ -49,6 +49,7 @@ import app.pinnace.android.ui.navigation.Route
 import app.pinnace.android.ui.navigation.routeDepthMetadata
 import app.pinnace.android.ui.remote.PipController
 import app.pinnace.android.ui.remote.RemoteScreen
+import app.pinnace.android.ui.settings.DataUsageScreen
 import app.pinnace.android.ui.settings.DiagnosticsScreen
 import app.pinnace.android.ui.settings.LegalDocumentScreen
 import app.pinnace.android.ui.settings.SettingsScreen
@@ -151,6 +152,7 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
                                 onTailscale = { navigator.openTailscale() },
                                 onCloudflare = { navigator.openCloudflare() },
                                 onWireGuard = { navigator.openWireGuard() },
+                                onDataUsage = { navigator.openDataUsage() },
                                 onDiagnostics = { navigator.openDiagnostics() },
                                 onLegalDocument = { navigator.openLegalDocument(it) },
                             )
@@ -179,6 +181,13 @@ fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
 
                         entry<Route.Diagnostics>(metadata = routeDepthMetadata(DepthDetail)) {
                             DiagnosticsScreen(
+                                onBack = dropUnlessResumed { navigator.goBack() },
+                            )
+                        }
+
+                        entry<Route.DataUsage>(metadata = routeDepthMetadata(DepthDetail)) {
+                            DataUsageScreen(
+                                container = container,
                                 onBack = dropUnlessResumed { navigator.goBack() },
                             )
                         }
