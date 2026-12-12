@@ -25,6 +25,7 @@ object KeySyms {
     private val SPECIAL: Map<Int, UInt> = buildMap {
         put(KeyEvent.KEYCODE_ENTER, 0xFF0Du)
         put(KeyEvent.KEYCODE_NUMPAD_ENTER, 0xFF0Du)
+        put(KeyEvent.KEYCODE_SPACE, 0x0020u)
         put(KeyEvent.KEYCODE_TAB, 0xFF09u)
         put(KeyEvent.KEYCODE_ESCAPE, 0xFF1Bu)
         put(KeyEvent.KEYCODE_DEL, 0xFF08u) // Backspace
