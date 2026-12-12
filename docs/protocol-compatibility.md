@@ -137,9 +137,8 @@ invent content when the host sends none. All of this is **Not tested** against a
 
 The biometric step is an app-level gate, not a Keystore auth-bound cipher: on current Android
 releases a device-credential prompt cannot reliably authorize an auth-bound key. The wrapping key
-itself is non-exportable and app-bound, the credential files are app-private and excluded from
-backup, and an identity reset deletes them with the saved host keys. All of this is **Not tested**
-against a real host.
+itself is non-exportable and app-bound, and the credential files are app-private and excluded from
+backup. All of this is **Not tested** against a real host.
 
 ### 3c. Display, role and capabilities (M10)
 
@@ -220,10 +219,10 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
   denial UI and app-settings path are implemented and the prompt was verified on an API 37
   emulator. Whether the OS actually blocks the Rust core's LAN sockets without the grant, and
   whether a real host is reachable with it, is not tested.
-- Keystore lifecycle and identity restore/rotation — the Keystore re-wrap and reset paths are
-  implemented, and the identity can be sealed under a passphrase and restored on another install
-  (`IdentityArchiveTest`). None of it has been exercised on a device whose Keystore entry was
-  actually lost.
+- Keystore lifecycle — the identity is wrapped by a Keystore AES-GCM key. Losing or invalidating
+  that entry makes the saved identity unreadable; the app reports the failure and the person must
+  clear app data and pair again. This path has not been exercised on a device whose Keystore
+  entry was actually lost.
 - 30-minute session stability, memory, thermals and end-to-end latency — not yet measured.
 
 ## 8. Verification commands used
