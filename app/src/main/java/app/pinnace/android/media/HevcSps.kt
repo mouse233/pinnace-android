@@ -69,12 +69,15 @@ internal object HevcSps {
         private var position = 0
 
         init {
-            // Two zeros before a `03` mark it as inserted; the zeros stay counted, as the real bytes
-            // that follow may begin with more.
+            // Two zeros before a `03` mark it as inserted; once skipped, the next real byte starts
+            // its own count so a `00 00 03 03` or `00 00 03 00 03` keeps its real `03`.
             var zeros = 0
             for (index in 2 until unit.size) {
                 val value = unit[index].toInt() and 0xFF
-                if (zeros == 2 && value == 3) continue
+                if (zeros == 2 && value == 3) {
+                    zeros = 0
+                    continue
+                }
                 bytes[length++] = unit[index]
                 zeros = when {
                     value != 0 -> 0

@@ -87,7 +87,7 @@ android {
         debug {
             // Installs beside the release app with data of its own, so a build from this tree never
             // replaces it on a phone that has it.
-            applicationIdSuffix = ".test"
+            applicationIdSuffix = ".debug"
         }
 
         release {

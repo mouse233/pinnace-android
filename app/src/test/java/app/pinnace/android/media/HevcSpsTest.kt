@@ -48,5 +48,16 @@ class HevcSpsTest {
         assertNull(HevcSps.bitDepth(cut))
     }
 
+    @Test
+    fun keepsRealThreeBytesAfterEmulationPrevention() {
+        // Real `00 00 03 01` and `00 00 00 03` in profile_compatibility_flag encode as `00 00 03 03 01`
+        // and `00 00 03 00 03`; only the inserted `03` may be dropped.
+        val tail = videoToolboxHdr.substring(18)
+        val doubleThree = "42010102" + "0000030301" + tail
+        val zeroThree = "42010102" + "0000030003" + tail
+        assertEquals(10, HevcSps.bitDepth(bytes(doubleThree)))
+        assertEquals(10, HevcSps.bitDepth(bytes(zeroThree)))
+    }
+
     private fun bytes(hex: String): ByteArray = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

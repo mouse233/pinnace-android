@@ -67,15 +67,15 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
 ## Launcher frame times
 
 The launcher is measured with the platform's own frame stats, not a benchmark dependency. A debug
-build installs as `io.github.mouse233.pinnace.test`: the debug build type carries that suffix
+build installs as `io.github.mouse233.pinnace.debug`: the debug build type carries that suffix
 (`app/build.gradle.kts`), so it sits beside the release app with data of its own instead of
 replacing it.
 
 ```sh
-adb shell dumpsys gfxinfo io.github.mouse233.pinnace.test reset
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace.debug reset
 # drag the bottom bar to the compact detent, then up to the expanded one; fling the app grid
-adb shell dumpsys gfxinfo io.github.mouse233.pinnace.test
-adb shell dumpsys gfxinfo io.github.mouse233.pinnace.test framestats
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace.debug
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace.debug framestats
 ```
 
 Read `Janky frames`, the 90th/95th/99th percentiles and the slow-frame stages in `framestats`
@@ -119,7 +119,7 @@ passed the same day.
   rather than `assertIsDisplayed()`: typing focuses the search field, and the test's host
   activity, unlike the edge-to-edge `MainActivity`, is panned up by the soft keyboard's height,
   which takes the grid off the screen.
-- `connectedDebugAndroidTest` installs the debug build as `io.github.mouse233.pinnace.test`, runs
+- `connectedDebugAndroidTest` installs the debug build as `io.github.mouse233.pinnace.debug`, runs
   the tests and uninstalls it again, so a release app already on the phone is left alone.
   `AppUiSmokeTest` grants itself the local network permission first: Add device asks for it as it
   opens, the system's dialog then hides the app from the test, and a fresh package has no earlier

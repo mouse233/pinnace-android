@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pinnace.android.AppContainer
 import app.pinnace.android.R
+import app.pinnace.android.ui.protocolVersionText
 import app.pinnace.android.ui.remote.pathLabel
 import app.pinnace.android.ui.remote.rememberBlobImage
 import app.pinnace.android.ui.theme.pinnaceCardBackground
@@ -160,6 +161,9 @@ fun DevicesScreen(
 
                 HostReachability.IdentityChanged ->
                     resources.getString(R.string.test_identity_changed)
+
+                is HostReachability.VersionMismatch ->
+                    protocolVersionText(resources, probe.peer, probe.own)
 
                 HostReachability.Unreachable ->
                     resources.getString(R.string.test_unreachable)
@@ -646,6 +650,7 @@ private fun HostStatus(
             color = MaterialTheme.colorScheme.error
         }
 
+        is HostReachability.VersionMismatch,
         is HostReachability.Failed -> {
             label = stringResource(R.string.status_check_failed)
             color = MaterialTheme.colorScheme.error

@@ -103,7 +103,7 @@ class RemoteSession(
     display: DisplaySize,
     private val audioEnabled: Boolean = false,
     private val initialMaxBitrate: Long? = null,
-    private val maxFps: Long? = null,
+    maxFps: Long? = null,
     /** Whether HDR may be used; the decoder's own capability is still required. */
     private val hdrAllowed: Boolean = false,
     initialFitsContent: Boolean = true,
@@ -176,6 +176,9 @@ class RemoteSession(
 
     /** Where the active window's traffic-light cluster is, in fractions of the display. */
     val closeButton: StateFlow<WireRect?> = closeButtonFlow.asStateFlow()
+
+    @Volatile
+    private var maxFps: Long? = maxFps?.takeIf { it > 0 }
 
     private val maxBitrateFlow = MutableStateFlow(
         (initialMaxBitrate ?: DEFAULT_MAX_BITRATE_BPS)
@@ -359,14 +362,22 @@ class RemoteSession(
         unlockFailureFlow.value = null
     }
 
-    /** Changes the host's bitrate cap while the session runs; no effect before `sessionReady`. */
-    fun setMaxBitrate(bitsPerSecond: Long) {
+    /** Changes the host's bitrate cap while keeping the session's frame rate cap; no effect before `sessionReady`. */
+    fun setMaxBitrate(bitsPerSecond: Long) = setStreamLimits(bitsPerSecond, maxFps)
+
+    /**
+     * Changes the host's bitrate and frame rate caps while the session runs; no effect before
+     * `sessionReady`.
+     */
+    fun setStreamLimits(bitsPerSecond: Long, nextMaxFps: Long?) {
         if (terminal.get()) return
         val value = bitsPerSecond.coerceIn(MIN_MAX_BITRATE_BPS, MAX_MAX_BITRATE_BPS)
-        if (maxBitrateFlow.value == value) return
+        val fps = nextMaxFps?.takeIf { it > 0 }
+        if (maxBitrateFlow.value == value && maxFps == fps) return
         maxBitrateFlow.value = value
+        maxFps = fps
         if (stateFlow.value !is RemoteSessionState.Streaming) return
-        sendControl(ControlRequest.SetMaxBitrate(value, null, FRAME_SPREAD))
+        sendControl(ControlRequest.SetMaxBitrate(value, fps, FRAME_SPREAD))
     }
 
     /**

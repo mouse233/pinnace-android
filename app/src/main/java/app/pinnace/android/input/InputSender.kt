@@ -65,11 +65,18 @@ class InputSender(
 
     /** [dx] and [dy] are this event's own distance, in fractions of the displayed area. */
     fun scroll(x: Double, y: Double, dx: Double, dy: Double, phase: ScrollGesturePhase) {
-        // Nothing goes out while this session does not operate the host, so the running total
-        // does not move either.
-        if (!enabled) return
-        val (travelX, travelY) = travel.sinceBegan(dx, dy, phase)
-        event(InputEvent.Scroll(x.fraction(), y.fraction(), travelX, travelY, phase))
+        synchronized(lock) {
+            // Nothing goes out while this session does not operate the host, so the running total
+            // does not move either.
+            if (!enabled || !open) return
+            val (travelX, travelY) = travel.sinceBegan(dx, dy, phase)
+            pending.add(
+                OutgoingInput.Event(
+                    InputEvent.Scroll(x.fraction(), y.fraction(), travelX, travelY, phase),
+                ),
+            )
+        }
+        wake.trySend(Unit)
     }
 
     fun magnify(x: Double, y: Double, amount: Double, phase: MagnifyPhase) = event(
