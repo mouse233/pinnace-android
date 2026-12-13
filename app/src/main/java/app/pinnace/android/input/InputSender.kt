@@ -7,8 +7,6 @@ import app.pinnace.core.ffi.Frame
 import app.pinnace.core.ffi.InputEvent
 import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.ScrollGesturePhase
-import app.pinnace.core.ffi.encodeInput
-import app.pinnace.core.ffi.encodeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,8 +16,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Sends pointer, scroll, magnify and key events on the input channel, and text on control. Events
- * queue on one background coroutine. The core decides whether a pointer move goes in a QUIC
- * datagram or on the control stream.
+ * queue on one background coroutine. The core decides whether a pointer move or a scroll's
+ * `changed` goes in a QUIC datagram or on the control stream.
+ *
+ * A scroll's [scroll] takes each event's own distance; what goes out is the distance since the
+ * scroll began, as [ScrollTravel] keeps it.
  *
  * While another session operates the host the protocol ignores these; [enabled] mirrors whether this
  * session is the controller, so the UI can also show the truth.
@@ -31,6 +32,7 @@ class InputSender(
 
     private val lock = Any()
     private val pending = PendingInput()
+    private val travel = ScrollTravel()
     private val wake = EventChannel<Unit>(EventChannel.CONFLATED)
     private var open = true
     private val job: Job = scope.launch(Dispatchers.Default) {
@@ -39,8 +41,8 @@ class InputSender(
                 while (true) {
                     val item = synchronized(lock) { pending.poll() } ?: break
                     val frame = when (item) {
-                        is OutgoingInput.Event -> Frame(Channel.INPUT, encodeInput(item.event))
-                        is OutgoingInput.Control -> Frame(Channel.CONTROL, encodeRequest(item.request))
+                        is OutgoingInput.Event -> Frame(Channel.INPUT, item.event.encode())
+                        is OutgoingInput.Control -> Frame(Channel.CONTROL, item.request.encode())
                     }
                     connection.send(frame)
                 }
@@ -61,9 +63,14 @@ class InputSender(
         InputEvent.Pointer(x.fraction(), y.fraction(), buttons.toUByte()),
     )
 
-    fun scroll(x: Double, y: Double, dx: Double, dy: Double, phase: ScrollGesturePhase) = event(
-        InputEvent.Scroll(x.fraction(), y.fraction(), dx, dy, phase),
-    )
+    /** [dx] and [dy] are this event's own distance, in fractions of the displayed area. */
+    fun scroll(x: Double, y: Double, dx: Double, dy: Double, phase: ScrollGesturePhase) {
+        // Nothing goes out while this session does not operate the host, so the running total
+        // does not move either.
+        if (!enabled) return
+        val (travelX, travelY) = travel.sinceBegan(dx, dy, phase)
+        event(InputEvent.Scroll(x.fraction(), y.fraction(), travelX, travelY, phase))
+    }
 
     fun magnify(x: Double, y: Double, amount: Double, phase: MagnifyPhase) = event(
         InputEvent.Magnify(x.fraction(), y.fraction(), amount, phase),

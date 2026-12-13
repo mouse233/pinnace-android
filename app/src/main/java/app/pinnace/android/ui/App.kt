@@ -330,6 +330,22 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     SessionFailure.Cancelled -> stringResource(R.string.cancelled)
     is SessionFailure.IdentityUnavailable -> stringResource(R.string.failure_identity)
     is SessionFailure.ProtocolError -> stringResource(R.string.failure_protocol, failure.detail)
+    // The preamble says which end is older: the numbers are the host's and this app's, in that order.
+    is SessionFailure.ProtocolVersion ->
+        if (failure.peer > failure.own) {
+            stringResource(
+                R.string.failure_protocol_update_app,
+                failure.peer.toInt(),
+                failure.own.toInt(),
+            )
+        } else {
+            stringResource(
+                R.string.failure_protocol_update_host,
+                failure.peer.toInt(),
+                failure.own.toInt(),
+            )
+        }
+
     is SessionFailure.Network -> stringResource(R.string.failure_network, failure.detail)
     SessionFailure.Closed -> stringResource(R.string.failure_closed)
     is SessionFailure.HostRefused -> when (failure.reason) {

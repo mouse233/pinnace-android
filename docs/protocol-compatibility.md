@@ -1,6 +1,6 @@
 # Protocol and upstream compatibility (M0)
 
-Status as of 2026-12-11 (updated for PinnaceHost `v0.1.6`). This document records what was actually inspected and verified for
+Status as of 2026-12-13 (updated for PinnaceHost `v0.1.7`). This document records what was actually inspected and verified for
 milestone M0 and subsequent protocol updates. It is evidence, not a claim that the Android client already interoperates with a
 host: no authenticated session has been established from this app yet.
 
@@ -9,8 +9,8 @@ host: no authenticated session has been established from this app yet.
 | Item | Value |
 | --- | --- |
 | Repository | https://github.com/hiouttime/PinnaceHost |
-| Tag | `v0.1.6` (stable) |
-| Commit | `2b4509259e35fcd6956c77fc695ad7811b90b22f` |
+| Tag | `v0.1.7` (stable) |
+| Commit | `b2e9efe605baa52b8d747315b766ffb44ebd322e` |
 | Protocol | Pinnace protocol v1 (`Protocol/v1.md`), no version negotiation |
 | License | Apache-2.0; no `NOTICE` file in the repository at this commit |
 | Vendored crates | `Core/vendor/nix` (MIT), `Core/vendor/webrtc-ice` (MIT / Apache-2.0) |
@@ -36,9 +36,10 @@ What the client app owns:
 - `beginSession` options (display size, codecs, bitrate, audio) and media lifecycle.
 - Media packet handling: video header parsing, NAL-unit validation, keyframe recovery,
   `report` frames; audio packets; blob/preview handling.
-- Preview, bitrate, unlock, auth prompt, deliberate leave and close-control messages (M8 / v0.1.6):
-  `FetchPreview`/`Blob.Preview`, `SetMaxBitrate`,
-  `Unlock(password, target)`/`ScreenLocked`/`ScreenUnlocked`/`UnlockFailed`,
+- Preview, bitrate, unlock, auth prompt, deliberate leave and close-control messages (M8, reshaped
+  in v0.1.7): `FetchPreview`/`Blob.Preview`,
+  `SetMaxBitrate(bitrate, maxFps, frameSpread)`,
+  `Unlock(password, target)`/`ScreenLock(user?)`/`UnlockFailed`,
   `AuthPrompt` (Touch ID, Safari AutoFill and Passwords lock prompts answered with `UnlockTarget.PROMPT`),
   `Leave` (deliberate exit without holding the stage for 60 s), and `CloseButton` driving the
   two-step close control. See section 3b.
@@ -47,7 +48,8 @@ What the client app owns:
   reported capabilities, and the `HostFeature.TEXT_INPUT` gate. See section 3c.
 - Input encoding and coordinate mapping; IME/key handling; control ownership UI.
 - Launcher flow (M7 extension): `FetchLauncher`, `OpenApp`/`ShowWindow`, `CloseWindow`,
-  `FetchMenuBar`/`FetchMenu`/`PressMenuItem`, `FetchDockMenu`/`PressDockMenuItem`, and
+  `FetchMenuBar`, and `FetchMenu`/`PressMenuItem` naming their menu through `MenuSource.Bar` or
+  `MenuSource.Dock` (v0.1.7 folded the Dock menu into them), and
   `Blob.AppIcon`/`Blob.WindowThumbnail` decoding. This is beyond the whitepaper's MVP list but
   uses only existing protocol messages; see section 3a.
 - Persistence of identity, trusted peer keys, host profiles and preferences.
@@ -60,7 +62,7 @@ Cargo feature gate; it starts only when the person signs in, and it never reques
 or occupies the system VPN slot. `IceAgent` is used as the controlling agent for Cloudflare punching
 and relaying attempts.
 
-## 3. FFI audit (pinnace-ffi v0.1.6)
+## 3. FFI audit (pinnace-ffi v0.1.7)
 
 ### Client path
 
@@ -80,16 +82,17 @@ and relaying attempts.
 | `Connection.enterSession()` | Call after `sessionReady`, when the session phase begins, as the spec requires. |
 | `Connection.close()` | Idempotent teardown. |
 | `setLogSink` | Optional bridge for core/ICE logs; must be sanitized. |
-| `PinnaceError` | Kinds: `Protocol`, `Dead`, `Closed`, `Network`, `Identity`, `Tailnet`. Map to app error categories; never show raw `detail` to the user. |
+| `PinnaceError` | Kinds: `VersionMismatch` (v0.1.7: the peer's preamble names another protocol version), `Protocol`, `Dead`, `Closed`, `Network`, `Identity`, `Tailnet`. Map to app error categories; never show raw `detail` to the user. |
 
 ### Codec functions
 
-`encodeRequest`/`decodeResponse` for control messages, `encodeInput`/`decodeInput` (18-byte
-fixed layouts), `encodeBlob`/`decodeBlob`, `encodeVideoHeader`/`decodeVideoHeader` (only the
-13-byte header; the app validates NAL units itself), `encodeReceiverReport`/`decodeReceiverReport`,
-and the pairing helpers `pairingCode`, `passkeyBit`, `passkeyCommitment`, `passkeyOpens`,
-`deviceName`. `decode*` returns `null` for a payload the spec does not allow; treat that as a
-protocol error.
+Since v0.1.7 each type encodes itself: `ControlRequest.encode()`, `InputEvent.encode()`,
+`ReceiverReport.encode()`, `VideoHeader.encode()` and `Blob.encode()`, in place of the `encode*`
+functions v0.1.6 exported. Decoding stays in free functions: `decodeResponse` for control messages,
+`decodeInput` (18-byte fixed layouts), `decodeBlob`, `decodeVideoHeader` (only the 13-byte header;
+the app validates NAL units itself), `decodeReceiverReport`, and the pairing helpers
+`pairingCode`, `passkeyBit`, `passkeyCommitment`, `passkeyOpens`, `deviceName`. `decode*` returns
+`null` for a payload the spec does not allow; treat that as a protocol error.
 
 The generated Kotlin types map `Integer` to `Long`, `CgRect` to `WireRect`, and enums to sealed
 classes / enum classes as documented in the generated file. Message fields keep protocol order.
@@ -99,6 +102,8 @@ classes / enum classes as documented in the generated file. Message fields keep 
 - Client → host channels: `control` (CBOR), `input`, `video` (camera only, not in MVP), `ping`,
   `pong`, `report`, `bottle`, `videoPart` (stream carrier framing handled by core).
 - Host → client: `control`, `video`, `audio`, `blob`, `ping`, `pong`, `bottle`, `videoPart`.
+- `tunnel` (`0x0A`, v0.1.7) is never sent or expected: it follows `bridgeDevice`, which this
+  client does not send. An update stream (preamble version 0) is likewise never opened.
 - `beginSession` is sent in `admitted`; `sessionReady` moves the connection to `session`.
   Input/report before `sessionReady` is a protocol error.
 - Control payloads ≥ 256 bytes may be deflated by the core; Kotlin only ever sees inflated
@@ -118,8 +123,8 @@ The pinned FFI since v0.1.5 already exposes the whole launcher flow, so no upstr
 | `ControlRequest.OpenApp(path)` / `ShowWindow(id)` | Launch from the Dock/app grid or a window card. |
 | `Launched` / `LaunchFailed` / `AwaitingWindow` / `NoWindowOpened` | Drive the launch overlay and switch to the display on `Launched`. |
 | `ControlRequest.CloseWindow(id?)` | From the window sheet or the remote More sheet; `WindowClosed` refreshes the launcher. |
-| `FetchMenuBar` / `MenuBar(pid, appName, titles)` / `FetchMenu(pid, index)` / `Menu(pid, index, items)` / `PressMenuItem(pid, path)` | The remote bottom bar's Actions sheet. Menu paths are index paths; separators keep their index. |
-| `FetchDockMenu(path)` / `DockMenu(path, items)` / `PressDockMenuItem(path, item)` | Dock long-press menu. |
+| `FetchMenuBar` / `MenuBar(pid, appName, titles)` / `FetchMenu(MenuSource.Bar(pid, index))` / `Menu(source, items)` / `PressMenuItem(MenuSource.Bar(pid, index), item)` | The remote bottom bar's Actions sheet. Since v0.1.7 one `fetchMenu` answers every menu and its reply says which was asked for; item paths are index paths within that menu, separators keeping their index. |
+| `FetchMenu(MenuSource.Dock(path))` / `PressMenuItem(MenuSource.Dock(path), item)` | Dock long-press menu, through the same two messages since v0.1.7 (`fetchDockMenu` and `dockMenu` are gone). |
 | `HostFeature.LAUNCHER` / `MENU_BAR` | Gate the launcher and the Actions sheet. `Controller.You` gates launch/close/menu actions. |
 
 `LauncherContents.notice` maps to Accessibility/Screen-Recording guidance. The UI does not
@@ -130,8 +135,8 @@ invent content when the host sends none. All of this is **Not tested** against a
 | Message / API | Use |
 | --- | --- |
 | `ControlRequest.FetchPreview` / `Blob.Preview(jpeg)` | Sent in `admitted` just before `beginSession`. The JPEG is decoded for the starting overlay and the device cards, and kept only in memory by `PreviewCache`; an empty capture never replaces a picture and nothing is written to disk. |
-| `ControlRequest.SetMaxBitrate(bitrate)` | Session-only. More → Stream quality and the per-host maximum bitrate both offer 3/5/10/20/50/100 Mbit/s and clamp to 0.5–100 Mbit/s; the value also seeds `SessionOptions.maxBitrate`. In automatic performance mode a metered network re-sends 5 Mbit/s when the network changes. |
-| `HostInfo.locked`, `HostFeature.UNLOCK`, `ControlRequest.Unlock(password, target)`, `ControlResponse.ScreenLocked` / `ScreenUnlocked` / `UnlockFailed` / `AuthPrompt` | A locked Mac covers the session with an unlock overlay (`UnlockTarget.SCREEN`), and Mac authentication prompts (Touch ID / password dialogs, Safari AutoFill, Passwords lock page) open an authorization dialog (`UnlockTarget.PROMPT`). A Mac login password saved at admission with explicit opt-in (AES-GCM under a non-exportable Android Keystore key) is released only after the platform `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; otherwise the person types it. A saved password rejected as `WRONG_PASSWORD` is deleted instead of being offered again; `PROMPT_GONE` dismisses the prompt without touching the saved credential. |
+| `ControlRequest.SetMaxBitrate(bitrate, maxFps?, frameSpread)` | Session-only. More → Stream quality and the per-host maximum bitrate both offer 3/5/10/20/50/100 Mbit/s and clamp to 0.5–100 Mbit/s; the value also seeds `SessionOptions.maxBitrate`. In automatic performance mode a metered network re-sends 5 Mbit/s when the network changes. `frameSpread` (v0.1.7) is always 1, here and in `SessionOptions`: one frame interval at most per picture, so a sudden scroll stays on time and blurs rather than arriving late. Changing it replaces the host's encoder. |
+| `HostInfo.locked`, `HostFeature.UNLOCK`, `ControlRequest.Unlock(password, target)`, `ControlResponse.ScreenLock(user?)` / `UnlockFailed` / `AuthPrompt` | A locked Mac covers the session with an unlock overlay (`UnlockTarget.SCREEN`), and Mac authentication prompts (Touch ID / password dialogs, Safari AutoFill, Passwords lock page) open an authorization dialog (`UnlockTarget.PROMPT`). Since v0.1.7 one `screenLock` says whether the screen is locked and whose password unlocks it, with `user` absent once it is not; it replaced `screenLocked` and `screenUnlocked`. A Mac login password saved at admission with explicit opt-in (AES-GCM under a non-exportable Android Keystore key) is released only after the platform `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; otherwise the person types it. A saved password rejected as `WRONG_PASSWORD` is deleted instead of being offered again; `PROMPT_GONE` dismisses the prompt without touching the saved credential. |
 | `ControlRequest.Leave` | Sent before closing on a deliberate disconnect so a previously locked Mac restores windows and re-locks immediately instead of holding the stage for 60 s. |
 | `ControlResponse.CloseButton(rect)` / `ControlRequest.CloseWindow(id?)` | The host sends the active window's normalized traffic-light cluster only to the controlling session. The client blocks that area, and tapping it opens a 56 dp client-drawn close button; a second tap sends `CloseWindow` (nil id = the active window on the display), a tap elsewhere or a 4 s timeout dismisses it. The cluster itself is never sent as pointer input; the host already keeps every window button clear of pointer moves and clicks. |
 
@@ -146,7 +151,7 @@ backup. All of this is **Not tested** against a real host.
 | --- | --- |
 | `ControlRequest.SetFitsContent(fits)` / `SessionOptions.fitsContent` | More → Layout offers "Fit to screen" and "Original size"; the choice is sent while the session runs and followed by `requestKeyframe`. The per-host profile supplies the starting value (`HostProfile.fitsContent`) instead of a hard-coded `true`. |
 | `SessionRole.OBSERVE` | A per-host "Watch only by default" setting (`HostProfile.observeOnly`) makes `beginSession` ask for `OBSERVE`. The host keeps this session out of the operating role; `takeControl` moves it in. |
-| `SessionOptions.fullChroma` / `hdr` | `CodecCapabilities` queries the device's HEVC decoders for 4:4:4 color formats/profiles and HDR10/HDR10+ profiles, and each flag is set only when a decoder reports it. HDR additionally needs the profile's `hdrEnabled`, and automatic performance mode turns it off on a metered network. H.264-only offers keep both off. Splitting the decision from `MediaCodecList` made it JVM-testable. |
+| `SessionOptions.fullChroma` / `hdr` | `CodecCapabilities` queries the device's HEVC decoders for 4:4:4 color formats/profiles and HDR10/HDR10+ profiles, and each flag is set only when a decoder reports it. HDR additionally needs the profile's `hdrEnabled`, and automatic performance mode turns it off on a metered network. H.264-only offers keep both off. Splitting the decision from `MediaCodecList` made it JVM-testable. Since v0.1.7 the host's HDR stream declares BT.2020 primaries but no transfer function, which the protocol says to take as HLG, so `VideoDecoder` reads the bit depth from the stream's SPS (`HevcSps`) when it configures the codec and declares BT.2020 with the HLG transfer for a 10-bit one; an 8-bit stream keeps what its parameter set says. |
 | `HostFeature.TEXT_INPUT` | The More sheet's Keyboard item (and therefore the IME row) appears only when the host advertises the feature. |
 
 Full camera capture is deliberately out of scope by product decision (2026-12-08). The client
@@ -175,7 +180,10 @@ real host or an HDR display.
   libraries are filtered out.
 - **Runtime load verified.** An instrumented test on an API 37 ARM64 emulator with 16 KB page
   size loads `libpinnace_ffi.so`, generates an identity, round-trips control/input payloads and
-  exercises the pairing helpers: 4/4 tests pass.
+  exercises the pairing helpers: all 6 of its tests pass, on the API 37 ARM64 16 KB emulator and
+  on a Xiaomi 13 (Android 17). For v0.1.7 it also checks the reshaped messages against upstream's
+  bytes, decodes the `hello` that carries the host app's version, and confirms that a `v0.1.6`
+  `hello` does not decode.
 
 ## 5. Toolchain verified
 
@@ -228,10 +236,11 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
 ## 8. Verification commands used
 
 ```sh
-# upstream
+# upstream (v0.1.7, 2026-12-13)
 cd native/PinnaceHost/Core
-cargo test                                  # 97 tests pass (root package)
+cargo test                                  # 106 unit tests, 3 and 5 integration tests pass (root package)
 cargo test -p pinnace-ffi --test vectors    # 8 vector tests pass
+cargo test -p pinnace-ffi --test bindings   # 5 binding tests pass
 
 # Android cross-compilation
 scripts/build-native.sh release             # arm64-v8a + x86_64, 16 KB aligned
@@ -243,5 +252,5 @@ scripts/generate-bindings.sh                # Kotlin bindings into core/protocol
 JAVA_HOME=<jdk21> ./gradlew :app:assembleDebug
 
 # On-device tests (API 37 ARM64, 16 KB page size)
-JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 18/18 pass at M7
+JAVA_HOME=<jdk21> ./gradlew :app:connectedDebugAndroidTest   # 47/47 pass on the API 37 16 KB emulator, 2026-12-13
 ```

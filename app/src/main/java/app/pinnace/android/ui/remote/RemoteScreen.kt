@@ -783,7 +783,7 @@ fun RemoteScreen(
                         session.fetchMenu(it)
                     },
                     onBack = { selectedMenu = null },
-                    onPress = { pid, path -> session.pressMenuItem(pid, path) },
+                    onPress = { menu, path -> session.pressMenuItem(menu, path) },
                     onRetry = {
                         val index = selectedMenu
                         if (index == null) session.fetchMenuBar() else session.fetchMenu(index)
@@ -2405,7 +2405,7 @@ private fun MenuBarMenu(
     selected: Int?,
     onSelect: (Int) -> Unit,
     onBack: () -> Unit,
-    onPress: (pid: Int, path: List<Int>) -> Unit,
+    onPress: (menu: MenuInfo, path: List<Int>) -> Unit,
     onRetry: () -> Unit,
 ) {
     DropdownMenu(
@@ -2504,7 +2504,7 @@ private fun MenuBarMenu(
                     } else {
                         MenuItems(
                             items = menu.items,
-                            onPress = { item -> onPress(menu.pid, item.path) },
+                            onPress = { item -> onPress(menu, item.path) },
                         )
                     }
                 }

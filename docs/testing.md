@@ -66,13 +66,16 @@ JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
 
 ## Launcher frame times
 
-The launcher is measured with the platform's own frame stats, not a benchmark dependency:
+The launcher is measured with the platform's own frame stats, not a benchmark dependency. A debug
+build installs as `io.github.mouse233.pinnace.test`: the debug build type carries that suffix
+(`app/build.gradle.kts`), so it sits beside the release app with data of its own instead of
+replacing it.
 
 ```sh
-adb shell dumpsys gfxinfo io.github.mouse233.pinnace reset
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace.test reset
 # drag the bottom bar to the compact detent, then up to the expanded one; fling the app grid
-adb shell dumpsys gfxinfo io.github.mouse233.pinnace
-adb shell dumpsys gfxinfo io.github.mouse233.pinnace framestats
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace.test
+adb shell dumpsys gfxinfo io.github.mouse233.pinnace.test framestats
 ```
 
 Read `Janky frames`, the 90th/95th/99th percentiles and the slow-frame stages in `framestats`
@@ -89,15 +92,31 @@ The full `connectedDebugAndroidTest` suite (39 tests, including five WireGuard n
 four transport tests against the real Rust core, and one Keystore storage test) passed on
 2026-12-09 on the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`).
 
+On 2026-12-13, for the PinnaceHost v0.1.7 sync, the suite had grown to 47 tests and passed 47/47
+on that emulator. The same run on a Xiaomi 13 (Android 17, system language Simplified Chinese)
+passed 40/47: the 7 failures are the English-text assertions listed under Known test gaps, and
+every other test passed there, including the protocol vectors, the native library, the transport
+tests against the real core and the decoder. The Go loopback tests and the upstream Rust tests
+(106 unit, 3 and 5 integration, 8 vectors, 5 bindings) passed the same day.
+
 ## Known test gaps
 
-- In `v0.1.6`, `Core/ffi/tests/bindings.rs` builds and runs (unlike `v0.1.5`). On Linux CI runners,
+- In `v0.1.6` and `v0.1.7`, `Core/ffi/tests/bindings.rs` builds and runs (unlike `v0.1.5`). On Linux CI runners,
   `a_session_pings_after_two_idle_seconds` (timer-phase race under load) and
   `ice_selects_a_loopback_pair_and_quic_runs_over_it` (multi-NIC `docker0`/`eth0` `PathKind`
   label) require special handling as documented in `.github/workflows/ci.yml`. The upstream
   submodule is not patched.
 - The instrumented smoke test proves the Rust library loads and the codec matches selected
-  protocol vectors. It does not prove host interoperability.
+  protocol vectors, among them the messages PinnaceHost v0.1.7 reshaped. It does not prove host
+  interoperability.
+- `AppUiSmokeTest` and `LauncherContentTest` assert English UI text (`Devices`, `All apps`,
+  `More actions`), so they fail on a device whose language is not English: on a phone set to
+  Simplified Chinese all seven of them fail on the text alone. Run them on an English device.
+- `connectedDebugAndroidTest` installs the debug build as `io.github.mouse233.pinnace.test`, runs
+  the tests and uninstalls it again, so a release app already on the phone is left alone.
+  `AppUiSmokeTest` grants itself the local network permission first: Add device asks for it as it
+  opens, the system's dialog then hides the app from the test, and a fresh package has no earlier
+  answer to reuse.
 - `WireGuardNativeTest` (instrumented) proves the gomobile library loads on the device ABI, the Go
   wg-quick parser is reachable, unsupported directives are refused, and a userspace tunnel starts,
   reports a listen port and stops, and that the loopback forwarder binds one port. It was run on

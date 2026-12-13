@@ -1,5 +1,6 @@
 package app.pinnace.android
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -7,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +24,19 @@ class AppUiSmokeTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun allowLocalNetwork() {
+        // Add device asks for the local network permission as it opens, and the system's dialog
+        // then hides every window of the app from this test. A debug build is its own package, so
+        // no earlier answer is remembered for it.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val grant = "pm grant ${instrumentation.targetContext.packageName} " +
+            "android.permission.ACCESS_LOCAL_NETWORK"
+        ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(grant),
+        ).use { it.readBytes() }
+    }
 
     @Test
     fun deviceListOpensAddAndSettings() {
