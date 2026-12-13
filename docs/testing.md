@@ -103,10 +103,12 @@ passed the same day.
 ## Known test gaps
 
 - In `v0.1.6` and `v0.1.7`, `Core/ffi/tests/bindings.rs` builds and runs (unlike `v0.1.5`). On Linux CI runners,
-  `a_session_pings_after_two_idle_seconds` (timer-phase race under load) and
+  `a_session_pings_after_two_idle_seconds` (timer-phase race under load),
   `ice_selects_a_loopback_pair_and_quic_runs_over_it` (multi-NIC `docker0`/`eth0` `PathKind`
-  label) require special handling as documented in `.github/workflows/ci.yml`. The upstream
-  submodule is not patched.
+  label) and, since v0.1.7, `reads_back_the_link_a_socket_is_scoped_to` (it looks up `lo0` and
+  socket options that only macOS and iOS have) require special handling as documented in
+  `.github/workflows/ci.yml`. The upstream submodule is not patched; all of them pass on macOS,
+  where `scripts/verify-native.sh` runs them unskipped.
 - The instrumented smoke test proves the Rust library loads and the codec matches selected
   protocol vectors, among them the messages PinnaceHost v0.1.7 reshaped. It does not prove host
   interoperability.

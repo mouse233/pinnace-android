@@ -165,7 +165,12 @@ real host or an HDR display.
 - **Cross-compilation works.** `pinnace-ffi` builds for `arm64-v8a` and `x86_64` with NDK r30
   (`30.0.16248370`) and `cargo-ndk` 4.1.2. All produced `.so` files have `LOAD` alignment
   `0x4000` (16 KB). The debug and release builds both succeeded.
-- **No platform-specific cfg breaks.** `Core/src` contains no `cfg(target_os = ...)` blocks; the
+- **One platform-specific path, and it is a no-op here.** Until v0.1.6 `Core/src` held no
+  `cfg(target_os = ...)`; v0.1.7 adds `transport/link.rs`, whose `bind_interface` and
+  `bound_interface` scope a socket to a physical link with `IP_BOUND_IF` / `IPV6_BOUND_IF` on
+  macOS and iOS only. On Android they answer `Ok` and `None`, so the fix that keeps STUN and hole
+  punching off a Clash or Surge `utun` while it holds the default route does not apply to this
+  client; enumerating physical links and dropping `198.18.0.0/15` Fake-IP answers still do. The
   Apple-only `nix` and `webrtc-ice` vendored patches do not prevent Android builds.
 - **UniFFI Kotlin bindings compile** against Android with JNA (`net.java.dev.jna:jna:5.19.1@aar`)
   and kotlinx-coroutines. JNA's `libjnidispatch.so` is 16 KB aligned for all ABIs.
@@ -210,6 +215,11 @@ combination is the newest officially supported one. See `docs/adr/0002-toolchain
    WebRTC-ICE modules into the Android library unconditionally. The MVP does not call them and
    requests no VPN permission. Residual binary size and dependency surface are documented.
    (Note: the stale `Core/ffi/tests/bindings.rs` test from v0.1.5 was fixed upstream in v0.1.6.)
+3. **An Apple-only test with no `cfg` of its own.** v0.1.7's
+   `transport::link::tests::reads_back_the_link_a_socket_is_scoped_to` looks up `lo0` and the
+   socket options that only macOS and iOS have, so it fails on Linux with `ENODEV`. CI skips it
+   (`.github/workflows/ci.yml`) rather than patch the submodule; on macOS, where
+   `scripts/verify-native.sh` runs, it passes. It has not been reported upstream.
 2. **NDK documentation drift.** The whitepaper lists NDK r30; it exists and is now pinned. AGP
    9.4.1's default NDK is 28.2.13676358, which is irrelevant because Gradle does not drive the
    Rust build.
