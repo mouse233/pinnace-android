@@ -155,8 +155,8 @@ class LauncherContentTest {
             ),
         )
 
-        compose.onNodeWithText("Windows").assertIsDisplayed()
-        compose.onNodeWithText("Dock").assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_windows)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_dock)).assertIsDisplayed()
         compose.onNodeWithText("Notes — Test").assertIsDisplayed()
     }
 
@@ -173,10 +173,13 @@ class LauncherContentTest {
             ),
         )
 
-        compose.onNodeWithText("All apps").assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_all_apps)).assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextInput("notes")
 
-        compose.onNodeWithText("Notes").assertIsDisplayed()
+        // Typing focuses the field, so the soft keyboard opens. This test's host activity is not
+        // the edge-to-edge main activity, so the system pans the whole window up by the keyboard's
+        // height and the grid leaves the screen; the filter is checked by what the grid holds.
+        compose.onNodeWithText("Notes").assertExists()
         compose.onAllNodesWithText("Mail").assertCountEquals(0)
     }
 
@@ -192,7 +195,7 @@ class LauncherContentTest {
             onMore = { morePressed = true },
         )
 
-        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithContentDescription(appString(R.string.more_actions)).performClick()
         assertTrue(morePressed)
     }
 
@@ -238,7 +241,7 @@ class LauncherContentTest {
             }
         }
 
-        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithContentDescription(appString(R.string.more_actions)).performClick()
         compose.onNodeWithText("menu content").assertIsDisplayed()
     }
 
@@ -340,10 +343,10 @@ class LauncherContentTest {
         }
 
         // Entering the session shows the whole launcher: two rows, search and every app.
-        compose.onNodeWithText("Windows").assertIsDisplayed()
-        compose.onNodeWithText("Dock").assertIsDisplayed()
-        compose.onNodeWithText("All apps").assertIsDisplayed()
-        compose.onNodeWithText("Search apps and windows").assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_windows)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_dock)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_all_apps)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_search_hint)).assertIsDisplayed()
         compose.onNodeWithTag("window-1").assertExists()
 
         val expandedDrawer = compose.onNodeWithTag("launcher-drawer").getUnclippedBoundsInRoot()
@@ -359,10 +362,10 @@ class LauncherContentTest {
             "the sheet itself got shorter",
             compactDrawer.height.value < expandedDrawer.height.value - 1f,
         )
-        compose.onNodeWithText("Windows").assertIsDisplayed()
-        compose.onNodeWithText("Dock").assertIsDisplayed()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
-        compose.onNodeWithText("Search apps and windows").assertDoesNotExist()
+        compose.onNodeWithText(appString(R.string.launcher_windows)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_dock)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_all_apps)).assertDoesNotExist()
+        compose.onNodeWithText(appString(R.string.launcher_search_hint)).assertDoesNotExist()
         compose.onNodeWithTag("compact-window-1").assertExists()
         compose.onNodeWithTag("window-1").assertDoesNotExist()
 
@@ -384,7 +387,7 @@ class LauncherContentTest {
         compose.onNodeWithTag("launcher-drawer").performTouchInput {
             swipeDown(startY = height * 0.20f, endY = height * 0.90f)
         }
-        compose.onNodeWithText("Windows").assertDoesNotExist()
+        compose.onNodeWithText(appString(R.string.launcher_windows)).assertDoesNotExist()
         assertTrue(dismissed)
 
         // A light swipe up from the closed bar reaches only the compact level.
@@ -398,9 +401,9 @@ class LauncherContentTest {
             reopenedDrawer.height.value < expandedDrawer.height.value - 1f &&
                 reopenedDrawer.height.value > 300f,
         )
-        compose.onNodeWithText("Windows").assertIsDisplayed()
-        compose.onNodeWithText("Dock").assertIsDisplayed()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
+        compose.onNodeWithText(appString(R.string.launcher_windows)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_dock)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_all_apps)).assertDoesNotExist()
         compose.onNodeWithTag("compact-window-1").assertExists()
     }
 
@@ -451,12 +454,12 @@ class LauncherContentTest {
         }
         compose.onNodeWithTag("compact-window-1").assertExists()
         compose.onNodeWithTag("window-1").assertDoesNotExist()
-        compose.onNodeWithText("All apps").assertDoesNotExist()
+        compose.onNodeWithText(appString(R.string.launcher_all_apps)).assertDoesNotExist()
 
         // The release is what swaps the layout.
         compose.onNodeWithTag("launcher-drawer").performTouchInput { up() }
         compose.onNodeWithTag("window-1").assertExists()
-        compose.onNodeWithText("All apps").assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.launcher_all_apps)).assertIsDisplayed()
         compose.onNodeWithTag("compact-window-1").assertDoesNotExist()
     }
 

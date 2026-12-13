@@ -93,11 +93,12 @@ four transport tests against the real Rust core, and one Keystore storage test) 
 2026-12-09 on the Android 37 arm64 16 KB emulator image (`Pixel_10_Pro`).
 
 On 2026-12-13, for the PinnaceHost v0.1.7 sync, the suite had grown to 47 tests and passed 47/47
-on that emulator. The same run on a Xiaomi 13 (Android 17, system language Simplified Chinese)
-passed 40/47: the 7 failures are the English-text assertions listed under Known test gaps, and
-every other test passed there, including the protocol vectors, the native library, the transport
-tests against the real core and the decoder. The Go loopback tests and the upstream Rust tests
-(106 unit, 3 and 5 integration, 8 vectors, 5 bindings) passed the same day.
+on that emulator. Its first run on a Xiaomi 13 (Android 17, system language Simplified Chinese)
+passed 40/47, because seven UI tests looked their screens up by English text; with them reading
+the app's own strings (Known test gaps) it passed 47/47 there as well, including the protocol
+vectors, the native library, the transport tests against the real core and the decoder. The Go
+loopback tests and the upstream Rust tests (106 unit, 3 and 5 integration, 8 vectors, 5 bindings)
+passed the same day.
 
 ## Known test gaps
 
@@ -109,9 +110,13 @@ tests against the real core and the decoder. The Go loopback tests and the upstr
 - The instrumented smoke test proves the Rust library loads and the codec matches selected
   protocol vectors, among them the messages PinnaceHost v0.1.7 reshaped. It does not prove host
   interoperability.
-- `AppUiSmokeTest` and `LauncherContentTest` assert English UI text (`Devices`, `All apps`,
-  `More actions`), so they fail on a device whose language is not English: on a phone set to
-  Simplified Chinese all seven of them fail on the text alone. Run them on an English device.
+- `AppUiSmokeTest` and `LauncherContentTest` look their screens up by `appString`, the app's own
+  wording in whatever language the device shows it, so they hold on a phone set to another
+  language; only text of the test's own and the notices document's heading stays literal.
+  `searchFiltersTheAppGrid` checks that the grid holds the filtered app with `assertExists()`
+  rather than `assertIsDisplayed()`: typing focuses the search field, and the test's host
+  activity, unlike the edge-to-edge `MainActivity`, is panned up by the soft keyboard's height,
+  which takes the grid off the screen.
 - `connectedDebugAndroidTest` installs the debug build as `io.github.mouse233.pinnace.test`, runs
   the tests and uninstalls it again, so a release app already on the phone is left alone.
   `AppUiSmokeTest` grants itself the local network permission first: Add device asks for it as it

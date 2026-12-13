@@ -40,24 +40,27 @@ class AppUiSmokeTest {
 
     @Test
     fun deviceListOpensAddAndSettings() {
-        compose.onNodeWithText("Devices").assertIsDisplayed()
+        // Screens are looked up by the app's own wording, so the test also holds on a phone set
+        // to another language.
+        compose.onNodeWithText(appString(R.string.devices_title)).assertIsDisplayed()
 
         // The FAB opens the unified Add device page, which scans and keeps the manual form one
         // tap away.
-        compose.onNodeWithContentDescription("Add device").performClick()
-        compose.onNodeWithText("Nearby devices").assertIsDisplayed()
-        compose.onNodeWithText("Add manually").performClick()
-        compose.onNodeWithText("Pairing").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(appString(R.string.add_device)).performClick()
+        compose.onNodeWithText(appString(R.string.nearby_devices)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.add_manually)).performClick()
+        compose.onNodeWithText(appString(R.string.pairing_section)).performScrollTo().assertIsDisplayed()
 
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Nearby devices").assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.nearby_devices)).assertIsDisplayed()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Devices").assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.devices_title)).assertIsDisplayed()
 
-        compose.onNodeWithContentDescription("Settings").performClick()
-        compose.onNodeWithText("Appearance").assertIsDisplayed()
-        compose.onNodeWithText("Diagnostics").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Third-party licenses").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(appString(R.string.settings_title)).performClick()
+        compose.onNodeWithText(appString(R.string.settings_appearance)).assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.settings_diagnostics)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(appString(R.string.about_third_party_licenses)).performScrollTo().performClick()
+        // The notices themselves are the English document's own heading, in every language.
         compose.onNodeWithText("Third-party notices").assertIsDisplayed()
     }
 }
