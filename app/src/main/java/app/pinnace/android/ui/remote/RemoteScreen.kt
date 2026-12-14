@@ -149,6 +149,7 @@ import app.pinnace.android.ui.sessionFailureText
 import app.pinnace.android.ui.theme.PinnaceRemoteTheme
 import app.pinnace.android.ui.theme.pinnacePageBackground
 import app.pinnace.android.ui.theme.remoteControlIconButtonColors
+import app.pinnace.core.ffi.ActivePath
 import app.pinnace.core.ffi.Carrier
 import app.pinnace.core.ffi.CgRect
 import app.pinnace.core.ffi.Controller
@@ -2672,13 +2673,16 @@ private fun StatsContent(
     val rtt = remember(refreshTick, liveBitrate, framesPerSecond, connected) { connected.rttMs }
     val pathKind = remember(refreshTick, liveBitrate, framesPerSecond, connected) { connected.pathKind }
     val carrier = remember(refreshTick, liveBitrate, framesPerSecond, connected) { connected.carrier }
+    val activePath = remember(refreshTick, liveBitrate, framesPerSecond, connected) {
+        connected.activePath()
+    }
     val codec = state?.videoCodec?.let {
         when (it) {
             VideoCodec.HEVC -> "HEVC"
             VideoCodec.H264 -> "H.264"
         }
     }
-    val path = statsPathLabel(connected.route, pathKind, carrier)
+    val path = statsPathLabel(connected.routes, activePath, pathKind, carrier)
     val fraction = if (bitrateCap > 0) {
         (liveBitrate.toFloat() / bitrateCap).coerceIn(0f, 1f)
     } else {
@@ -2871,20 +2875,57 @@ private fun carrierLabel(carrier: Carrier): String = when (carrier) {
 }
 
 internal fun statsPathLabel(
-    route: ConnectionRoute,
+    routes: List<ConnectionRoute>,
+    active: ActivePath?,
     pathKind: PathKind,
     carrier: Carrier,
 ): String = buildString {
-    // A WireGuard session's path group sees 127.0.0.1; name the real tunnel instead.
-    val tunnel = route as? ConnectionRoute.WireGuard
-    if (tunnel != null) {
-        append("WireGuard · ${tunnel.tunnelName}")
-    } else {
-        append(pathLabel(pathKind))
-    }
+    append(routeProviderLabel(routes, active) ?: pathLabel(pathKind))
     append(" · ")
     append(carrierLabel(carrier))
 }
+
+/**
+ * Names the route the session is going over when it is not a plain saved address: the WireGuard
+ * tunnel, or the Tailscale/Cloudflare way the core picked. A direct address keeps [pathLabel]'s
+ * kind instead of repeating the address above it.
+ */
+internal fun routeProviderLabel(routes: List<ConnectionRoute>, active: ActivePath?): String? {
+    val label = active?.label
+    if (label != null) {
+        // A tunneled session's way is the loopback forwarder; name the real tunnel instead.
+        val wireGuard = routes.filterIsInstance<ConnectionRoute.WireGuard>().firstOrNull()
+        when {
+            wireGuard != null && label.startsWith(LOOPBACK_HOST) ->
+                return "WireGuard · ${wireGuard.tunnelName}"
+
+            label == TAILSCALE || label.startsWith("$TAILSCALE · ") ->
+                return "$TAILSCALE · ${tailnetPathLabel(active.kind)}"
+
+            label == CLOUDFLARE || label.startsWith("$CLOUDFLARE · ") -> return label
+        }
+    }
+    // Before the core has confirmed a way, a single-provider lease still says how it travels.
+    return when (val only = routes.singleOrNull()) {
+        is ConnectionRoute.WireGuard -> "WireGuard · ${only.tunnelName}"
+        is ConnectionRoute.Tailscale -> TAILSCALE
+        is ConnectionRoute.Cloudflare -> CLOUDFLARE
+        else -> null
+    }
+}
+
+/**
+ * How a Tailnet way travels: hole-punched over the internet, directly on the LAN, through a
+ * Tailnet peer relay, or through a DERP region when neither side can be reached.
+ */
+private fun tailnetPathLabel(kind: PathKind): String = when (kind) {
+    PathKind.RELAYED -> "DERP"
+    else -> pathLabel(kind)
+}
+
+private const val LOOPBACK_HOST = "127.0.0.1"
+private const val TAILSCALE = "Tailscale"
+private const val CLOUDFLARE = "Cloudflare"
 
 /** What the session copy calls the host: a Mac, a PC, or a computer. */
 internal fun hostNounRes(platform: HostPlatform): Int = when (platform) {
