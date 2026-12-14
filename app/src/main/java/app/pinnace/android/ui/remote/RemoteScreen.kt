@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,6 +105,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -189,6 +191,9 @@ private val BITRATE_OPTIONS = listOf(
 
 /** The two More buttons that share one menu; each anchors the DropdownMenu to itself. */
 private enum class MoreAnchor { Bar, Header }
+
+/** Pixel bounds of the window's bars, compared by value so a frozen snapshot can be kept. */
+private data class BarInsets(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
 /**
  * The Dock tray fill for the OLED skin. The iOS reference tray is a cool grey, which reads blue
@@ -671,6 +676,23 @@ fun RemoteScreen(
         statsVisible = false
     }
 
+    // The picture must not move when the keyboard opens. Some ROMs hide the status or
+    // navigation bars for the keyboard, and a hidden bar collapses its inset, so a live safe
+    // area would grow at that edge. Keep the last safe area seen while the IME was not showing;
+    // the viewport reported to the host then stays the same too.
+    val layoutDirection = LocalLayoutDirection.current
+    val barInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    val liveBarInsets = BarInsets(
+        left = barInsets.getLeft(density, layoutDirection),
+        top = barInsets.getTop(density),
+        right = barInsets.getRight(density, layoutDirection),
+        bottom = barInsets.getBottom(density),
+    )
+    var restingBarInsets by remember { mutableStateOf(liveBarInsets) }
+    val imeHidesBars = keyboardOpen || imeBottom > 0
+    SideEffect { if (!imeHidesBars) restingBarInsets = liveBarInsets }
+    val safeBarInsets = if (imeHidesBars) restingBarInsets else liveBarInsets
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -857,14 +879,15 @@ fun RemoteScreen(
                         if (inPip) {
                             Modifier
                         } else {
-                            // The IME overlays the picture; it must not change the safe area or
-                            // the viewport reported to the host. `safeDrawing` includes the IME,
-                            // and subtracting it numerically (safeDrawing.exclude(ime)) also ate
-                            // the navigation-bar inset while the keyboard was up, so the picture
-                            // jumped and the Mac's display was resized after the settle delay.
-                            // Build the IME-free safe area from its other two layers instead.
+                            // The frozen safe area above keeps the picture's bounds, and the
+                            // viewport reported to the host, steady while the keyboard is up.
                             Modifier.windowInsetsPadding(
-                                WindowInsets.systemBars.union(WindowInsets.displayCutout),
+                                WindowInsets(
+                                    safeBarInsets.left,
+                                    safeBarInsets.top,
+                                    safeBarInsets.right,
+                                    safeBarInsets.bottom,
+                                ),
                             )
                         },
                     ),
