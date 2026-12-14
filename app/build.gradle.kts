@@ -49,6 +49,8 @@ android {
         versionCode = baseVersionCode
         versionName = resolvedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The release label. The debug build type overrides it with a Debug-suffixed name.
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         // A release build that wants Cloudflare remote access supplies its OAuth client here.
         // Cloudflare does not accept a client secret from a native app, so this value is public.
         val cloudflareClientId = System.getenv("PINNACE_CLOUDFLARE_CLIENT_ID")
@@ -85,11 +87,14 @@ android {
 
     buildTypes {
         debug {
-            // Installs beside the release app with data of its own, so a build from this tree never
-            // replaces it on a phone that has it.
+            // Debug builds install and run beside a release build: the suffixed application
+            // ID gives each its own sandbox, identity and launcher entry, and the label makes
+            // the two obvious in the launcher. Release identity, signing and versioning stay
+            // untouched.
             applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "@string/app_name_debug"
         }
-
         release {
             isMinifyEnabled = true
             isShrinkResources = true

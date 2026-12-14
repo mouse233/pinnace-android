@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pinnace (Unofficial)</string>
+    <!-- Debug build label, selected by the debug build type. Not translated: it
+         exists to tell an install apart from the release build. -->
+    <string name="app_name_debug" translatable="false">Pinnace (Unofficial) Debug</string>
 
     <string name="devices_title">Devices</string>
     <plurals name="devices_count">
