@@ -64,5 +64,17 @@ internal object AudioFormats {
 
 /** The protocol's audio codecs this device can actually decode, most preferred first. */
 object AudioCodecs {
-    fun available(): List<AudioCodec> = AudioCodec.entries.filter(AudioFormats::canConfigure)
+
+    // canConfigure creates, configures and starts a real decoder per codec; device decoders do
+    // not change within a process, so the answer is probed once and shared across reconnects.
+    // An empty answer is not kept: it more likely means a decoder was briefly unavailable than
+    // that the device cannot decode any audio, and a later reconnect should be able to retry.
+    @Volatile
+    private var cached: List<AudioCodec>? = null
+
+    fun available(): List<AudioCodec> = cached ?: synchronized(this) {
+        cached ?: AudioCodec.entries.filter(AudioFormats::canConfigure).also {
+            if (it.isNotEmpty()) cached = it
+        }
+    }
 }
