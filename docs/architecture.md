@@ -198,9 +198,10 @@ Rules enforced from the start:
   serialized and the post-confirmation keyframe serves as the video boundary.
 - The video is aspect-fitted inside the safe drawing area above the bottom bar; black bars are
   outside the `SurfaceView`, so touches there never reach the host. The viewport reports its size
-  through `resizeDisplay`, including after rotation and when the IME opens or closes (the IME
-  state is not reported, to avoid resizing the Mac for the keyboard). Pointer coordinates are
-  normalized over the visible video rect only. The picture's four corners are masked in black at
+  through `resizeDisplay` after rotation, a fold or a split-screen resize. The IME only overlays
+  the picture: it is left out of the safe area, so opening or closing the keyboard never changes
+  the viewport or resizes the Mac's display. Pointer coordinates are normalized over the visible
+  video rect only. The picture's four corners are masked in black at
   the Mac window's corner radius, as the stage scaling makes it appear: the window filling the
   stage leaves the pixels outside its own rounded corners transparent, so the window behind it
   (Chrome while ZCode is in front, for instance) would otherwise show through at every corner.
