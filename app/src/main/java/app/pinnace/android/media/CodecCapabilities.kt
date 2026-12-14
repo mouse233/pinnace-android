@@ -22,54 +22,70 @@ internal data class VideoSupport(
  */
 object CodecCapabilities {
 
-    fun videoCodecs(): List<VideoCodec> {
-        val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-        fun has(mime: String): Boolean = list.codecInfos.any { info ->
-            !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
-        }
-        return buildList {
-            if (has(MediaFormat.MIMETYPE_VIDEO_HEVC)) add(VideoCodec.HEVC)
-            if (has(MediaFormat.MIMETYPE_VIDEO_AVC)) add(VideoCodec.H264)
-        }
+    private data class Probe(val codecs: List<VideoCodec>, val support: VideoSupport)
+
+    // Codec enumeration and capability queries are binder-backed and slow enough to feel on every
+    // reconnect. A device's decoders do not change within a process, so probe once and share.
+    @Volatile
+    private var cached: Probe? = null
+
+    private fun probe(): Probe = cached ?: synchronized(this) {
+        cached ?: probeUncached().also { cached = it }
     }
 
-    /**
-     * Asks the device's HEVC decoders whether they can decode 4:4:4 chroma and HDR (10-bit HLG).
-     * The protocol applies both only to HEVC, so an offer without HEVC keeps them off. A decoder
-     * that reports the capability is trusted to decode the stream the host then sends; the host is
-     * told through `SessionOptions.fullChroma` and `hdr`.
-     */
-    internal fun videoSupport(codecs: List<VideoCodec>): VideoSupport {
-        if (VideoCodec.HEVC !in codecs) return VideoSupport.None
-        val mime = MediaFormat.MIMETYPE_VIDEO_HEVC
+    private fun probeUncached(): Probe {
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        var hasHevc = false
+        var hasAvc = false
         var fullChroma = false
         var hdr = false
+        val hevcMime = MediaFormat.MIMETYPE_VIDEO_HEVC
         for (info in list.codecInfos) {
             if (info.isEncoder) continue
-            if (info.supportedTypes.none { it.equals(mime, ignoreCase = true) }) continue
-            val capabilities = runCatching { info.getCapabilitiesForType(mime) }.getOrNull()
+            val types = info.supportedTypes
+            val isHevc = types.any { it.equals(hevcMime, ignoreCase = true) }
+            val isAvc = types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
+            if (!isHevc && !isAvc) continue
+            if (isHevc) hasHevc = true
+            if (isAvc) hasAvc = true
+            // 4:4:4 and HDR are HEVC-only in this protocol, so other decoders need no deep probe.
+            if (!isHevc || (fullChroma && hdr)) continue
+            val capabilities = runCatching { info.getCapabilitiesForType(hevcMime) }.getOrNull()
                 ?: continue
-            if (capabilities.colorFormats.any {
+            if (!fullChroma && (capabilities.colorFormats.any {
                     it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV444Flexible
                 } ||
                 capabilities.profileLevels.any {
                     it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain444
-                }
+                })
             ) {
                 fullChroma = true
             }
-            if (capabilities.profileLevels.any {
+            if (!hdr && capabilities.profileLevels.any {
                     it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
                         it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus
                 }
             ) {
                 hdr = true
             }
-            if (fullChroma && hdr) break
         }
-        return sessionVideoSupport(codecs, hevcFullChroma = fullChroma, hevcHdr = hdr)
+        val codecs = buildList {
+            if (hasHevc) add(VideoCodec.HEVC)
+            if (hasAvc) add(VideoCodec.H264)
+        }
+        return Probe(codecs, sessionVideoSupport(codecs, fullChroma, hdr))
     }
+
+    fun videoCodecs(): List<VideoCodec> = probe().codecs
+
+    /**
+     * What the device's HEVC decoders offer beyond SDR 4:2:0: 4:4:4 chroma and HDR (10-bit HLG).
+     * The protocol applies both only to HEVC, so an offer without HEVC keeps them off. A decoder
+     * that reports the capability is trusted to decode the stream the host then sends; the host is
+     * told through `SessionOptions.fullChroma` and `hdr`. The result is probed once per process.
+     */
+    internal fun videoSupport(codecs: List<VideoCodec>): VideoSupport =
+        if (VideoCodec.HEVC in codecs) probe().support else VideoSupport.None
 
     fun mimeFor(codec: VideoCodec): String = when (codec) {
         VideoCodec.HEVC -> MediaFormat.MIMETYPE_VIDEO_HEVC
