@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)
-![PinnaceHost v0.1.6](https://img.shields.io/badge/PinnaceHost-v0.1.6%20(Protocol%20v1)-555)
+![PinnaceHost v0.1.7](https://img.shields.io/badge/PinnaceHost-v0.1.7%20(Protocol%20v1)-555)
 
 English | [简体中文](docs/README.zh-CN.md)
 
@@ -23,9 +23,12 @@ wire protocol.
 
 ## Status
 
-Built against `PinnaceHost v0.1.6` (`2b45092`, protocol v1). Upstream Rust core and vector tests,
+Built against `PinnaceHost v0.1.7` (`b2e9efe`, protocol v1). Upstream Rust core and vector tests,
 Go userspace WireGuard loopback tests, JVM unit tests, Android lint, and API 37 emulator
-instrumented tests pass. See [docs/protocol-compatibility.md](docs/protocol-compatibility.md)
+instrumented tests pass. v0.1.7 renumbered the protocol's messages without changing its version, so
+this build connects to PinnaceHost `v0.1.7` only; clipboard sync, updating the host from the phone,
+and the developer-tools device bridge are not taken from it yet. See
+[docs/protocol-compatibility.md](docs/protocol-compatibility.md)
 and [docs/release.md](docs/release.md) for compatibility notes and release packaging details.
 
 ## Features
@@ -63,7 +66,7 @@ and [docs/release.md](docs/release.md) for compatibility notes and release packa
 
 ## Requirements
 
-- PinnaceHost `v0.1.6` running on a Mac (macOS 15+); default port `5988` for direct and WireGuard
+- PinnaceHost `v0.1.7` running on a Mac (macOS 15+); default port `5988` for direct and WireGuard
   connections.
 - Android 12 (API 31) or later; `arm64-v8a` as the shipping ABI (`x86_64` is packaged for
   emulators; no 32-bit ABIs).
@@ -74,7 +77,7 @@ and [docs/release.md](docs/release.md) for compatibility notes and release packa
 
 ## First connection
 
-1. Run `PinnaceHost v0.1.6` on the Mac, grant **Screen Recording** (and **Audio Recording** for
+1. Run `PinnaceHost v0.1.7` on the Mac, grant **Screen Recording** (and **Audio Recording** for
    sound, plus **Accessibility** for the launcher, menu bar, Touch Bar, and input), and open its
    pairing window.
 2. Download an APK from [GitHub Releases](https://github.com/mouse233/pinnace-android/releases) or
@@ -106,8 +109,12 @@ and [docs/release.md](docs/release.md) for compatibility notes and release packa
   PinnaceHost or switching Macs). Open **Edit**, forget the pairing, and pair again.
 - **Missing screen or empty launcher**: Grant **Screen Recording** and **Accessibility** to
   PinnaceHost in macOS System Settings and restart PinnaceHost.
-- **Codec mismatch**: `PinnaceHost v0.1.6` requires HEVC and AAC-ELD support from the client;
+- **Codec mismatch**: `PinnaceHost v0.1.7` requires HEVC and AAC-ELD support from the client;
   devices missing one of those decoders will mute audio or fail session negotiation.
+- **"The host and this app disagree about the protocol"**: v0.1.7 renumbered the protocol's control
+  messages without changing the protocol version, so this build connects only to PinnaceHost
+  `v0.1.7`. A Mac still on `v0.1.6` or earlier fails this way; update PinnaceHost on the Mac.
+  A host that names another protocol version in its preamble says which end to update instead.
 
 ## Building and tests
 
@@ -210,7 +217,7 @@ The Android app looks for `pinnace` in the first account returned by the Cloudfl
 - Active network scanning. Discovery only listens for `_pinnace._tcp` DNS-SD advertisements
   published while a host's pairing window is open.
 - Phone-to-Mac camera capture (`captureWanted` is answered with `captureFailed(off)`) and the
-  `v0.1.6` `Agent*` thread protocol.
+  `Agent*` thread protocol (`fetchThreads`, `thread`, `fetchModels`).
 
 ## Documents
 

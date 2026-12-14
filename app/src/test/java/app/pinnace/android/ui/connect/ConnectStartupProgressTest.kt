@@ -17,7 +17,9 @@ class ConnectStartupProgressTest {
             HostInfo(
                 computerName = "Ann's Mac",
                 platform = HostPlatform.MACOS,
+                version = "0.1.7",
                 features = emptyList(),
+                agentProviders = emptyList(),
                 controller = null,
                 locked = null,
             ),

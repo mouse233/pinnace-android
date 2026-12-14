@@ -1,5 +1,6 @@
 package app.pinnace.android.ui
 
+import android.content.res.Resources
 import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.SharedTransitionLayout
@@ -19,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -316,6 +318,13 @@ private fun reconnectFactory(
     )
 }
 
+internal fun protocolVersionText(resources: Resources, peer: UByte, own: UByte): String =
+    if (peer > own) {
+        resources.getString(R.string.failure_protocol_update_app, peer.toInt(), own.toInt())
+    } else {
+        resources.getString(R.string.failure_protocol_update_host, peer.toInt(), own.toInt())
+    }
+
 @Composable
 fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     SessionFailure.NoAddresses -> stringResource(R.string.failure_no_addresses)
@@ -331,6 +340,10 @@ fun sessionFailureText(failure: SessionFailure): String = when (failure) {
     SessionFailure.Cancelled -> stringResource(R.string.cancelled)
     is SessionFailure.IdentityUnavailable -> stringResource(R.string.failure_identity)
     is SessionFailure.ProtocolError -> stringResource(R.string.failure_protocol, failure.detail)
+    // The preamble says which end is older: the numbers are the host's and this app's, in that order.
+    is SessionFailure.ProtocolVersion ->
+        protocolVersionText(LocalResources.current, failure.peer, failure.own)
+
     is SessionFailure.Network -> stringResource(R.string.failure_network, failure.detail)
     SessionFailure.Closed -> stringResource(R.string.failure_closed)
     is SessionFailure.HostRefused -> when (failure.reason) {

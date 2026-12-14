@@ -118,6 +118,8 @@
     <string name="failure_denied">The Mac denied this device.</string>
     <string name="failure_identity">The saved device identity can’t be read. Clear this app’s data and pair again.</string>
     <string name="failure_protocol">The host and this app disagree about the protocol: %1$s</string>
+    <string name="failure_protocol_update_host">The Mac’s PinnaceHost speaks Pinnace protocol v%1$d and this app v%2$d. Update PinnaceHost on the Mac.</string>
+    <string name="failure_protocol_update_app">This app speaks Pinnace protocol v%2$d and the Mac’s PinnaceHost v%1$d. Update this app.</string>
     <string name="failure_network">Network error: %1$s</string>
     <string name="failure_closed">The connection closed.</string>
     <string name="failure_reconnect">The connection was lost and could not be restored. %1$s</string>

@@ -12,8 +12,6 @@ import app.pinnace.core.ffi.PasskeyRole
 import app.pinnace.core.ffi.deviceName
 import app.pinnace.core.ffi.decodeRequest
 import app.pinnace.core.ffi.decodeResponse
-import app.pinnace.core.ffi.encodeRequest
-import app.pinnace.core.ffi.encodeResponse
 import app.pinnace.core.ffi.passkeyBit
 import app.pinnace.core.ffi.passkeyCommitment
 import app.pinnace.core.ffi.passkeyOpens
@@ -195,7 +193,9 @@ class AdmissionClientTest {
     private fun hostInfo() = HostInfo(
         computerName = "Ann's Mac",
         platform = HostPlatform.MACOS,
+        version = "0.1.7",
         features = listOf(HostFeature.TEXT_INPUT),
+        agentProviders = emptyList(),
         controller = null,
         locked = null,
     )
@@ -234,14 +234,14 @@ private class FakeChannel(
 
     // Round-trip through the real codec so a change in either encoding side fails the test.
     override suspend fun send(request: ControlRequest) {
-        val decoded = decodeRequest(encodeRequest(request))
+        val decoded = decodeRequest(request.encode())
             ?: throw AssertionError("request did not decode: $request")
         wire.fromClient.send(decoded)
     }
 
     override suspend fun receive(): ControlResponse {
         val response = wire.toClient.receive()
-        return decodeResponse(encodeResponse(response))
+        return decodeResponse(response.encode())
             ?: throw AssertionError("response did not decode: $response")
     }
 

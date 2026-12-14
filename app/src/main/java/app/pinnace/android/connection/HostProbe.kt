@@ -61,6 +61,7 @@ sealed interface HostReachability {
     data class TimedOut(val timeoutMs: Int, val label: String? = null) : HostReachability
     data object Unreachable : HostReachability
     data object IdentityChanged : HostReachability
+    data class VersionMismatch(val peer: UByte, val own: UByte) : HostReachability
     data class Failed(val detail: String) : HostReachability
 }
 
@@ -488,6 +489,9 @@ class HostProbe(
                 return when {
                     group.refusedKey() || error.indicatesKeyMismatch() ->
                         HostReachability.IdentityChanged
+
+                    error is PinnaceException.VersionMismatch ->
+                        HostReachability.VersionMismatch(error.peer, error.own)
 
                     error is PinnaceException.Dead ->
                         HostReachability.TimedOut(wait.toInt(), route.label)
