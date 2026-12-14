@@ -13,8 +13,6 @@ internal fun reportedBitsPerSecond(bytes: Long, milliseconds: Long): Long =
  */
 internal class ReceiverStats {
 
-    private class Sample(val atUs: Long, val delayUs: Long)
-
     private val lock = Any()
     private var intervalStartUs = 0L
     private var intervalBytes = 0L
@@ -22,7 +20,13 @@ internal class ReceiverStats {
     private var largestBytes = 0
     private var largestTookUs = 0L
     private var baseDelayUs = Long.MIN_VALUE
-    private val recent = ArrayDeque<Sample>()
+
+    // Recent samples as two parallel ring buffers, so a frame at 120 fps allocates nothing.
+    // Sized for the 2 s window at the highest frame rate the protocol allows.
+    private val recentAtUs = LongArray(RECENT_CAPACITY)
+    private val recentDelayUs = LongArray(RECENT_CAPACITY)
+    private var recentStart = 0
+    private var recentSize = 0
 
     fun reset(nowUs: Long) = synchronized(lock) {
         intervalStartUs = nowUs
@@ -31,7 +35,8 @@ internal class ReceiverStats {
         largestBytes = 0
         largestTookUs = 0
         baseDelayUs = Long.MIN_VALUE
-        recent.clear()
+        recentStart = 0
+        recentSize = 0
     }
 
     fun onFrame(bytes: Int, tookUs: UInt, sentAt: ULong, arrivalUs: Long) = synchronized(lock) {
@@ -44,14 +49,34 @@ internal class ReceiverStats {
         if (baseDelayUs == Long.MIN_VALUE) baseDelayUs = arrivalUs - sent
         val delayUs = arrivalUs - sent - baseDelayUs
         intervalMinDelayUs = minOf(intervalMinDelayUs, delayUs)
-        recent.addLast(Sample(arrivalUs, delayUs))
+        if (recentSize == RECENT_CAPACITY) {
+            // The window is full (more frames than the protocol allows); drop the oldest sample
+            // so the newest ones, which the queue-delay estimate reads, stay accurate.
+            recentStart = (recentStart + 1) % RECENT_CAPACITY
+            recentSize--
+        }
+        val tail = (recentStart + recentSize) % RECENT_CAPACITY
+        recentAtUs[tail] = arrivalUs
+        recentDelayUs[tail] = delayUs
+        recentSize++
         val cutoff = arrivalUs - RECENT_WINDOW_US
-        while (recent.isNotEmpty() && recent.first().atUs < cutoff) recent.removeFirst()
+        while (recentSize > 0 && recentAtUs[recentStart] < cutoff) {
+            recentStart = (recentStart + 1) % RECENT_CAPACITY
+            recentSize--
+        }
     }
 
     fun report(nowUs: Long): ReceiverReport = synchronized(lock) {
         val milliseconds = ((nowUs - intervalStartUs).coerceAtLeast(1_000) / 1_000)
-        val recentMin = recent.minOfOrNull { it.delayUs } ?: intervalMinDelayUs
+        val recentMin = if (recentSize > 0) {
+            var min = Long.MAX_VALUE
+            for (i in 0 until recentSize) {
+                min = minOf(min, recentDelayUs[(recentStart + i) % RECENT_CAPACITY])
+            }
+            min
+        } else {
+            intervalMinDelayUs
+        }
         val queueDelayMs = if (intervalMinDelayUs == Long.MAX_VALUE) {
             0
         } else {
@@ -78,5 +103,8 @@ internal class ReceiverStats {
 
     private companion object {
         const val RECENT_WINDOW_US = 2_000_000L
+
+        // 2 s at 240 fps leaves generous headroom over any frame rate the host sends.
+        const val RECENT_CAPACITY = 512
     }
 }
