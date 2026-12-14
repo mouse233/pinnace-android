@@ -200,7 +200,20 @@ Rules enforced from the start:
   outside the `SurfaceView`, so touches there never reach the host. The viewport reports its size
   through `resizeDisplay`, including after rotation and when the IME opens or closes (the IME
   state is not reported, to avoid resizing the Mac for the keyboard). Pointer coordinates are
-  normalized over the visible video rect only.
+  normalized over the visible video rect only. The picture's four corners are masked in black at
+  the Mac window's corner radius, as the stage scaling makes it appear: the window filling the
+  stage leaves the pixels outside its own rounded corners transparent, so the window behind it
+  (Chrome while ZCode is in front, for instance) would otherwise show through at every corner.
+  The mask is a continuous corner built with Figma's published corner-smoothing construction
+  (a circular arc between two cubic Béziers, at its iOS 60% preset), not a circular arc: macOS
+  windows use Core Animation's `.continuous` corner. macOS 26 gives standard windows 16, 20
+  (Chrome) or 26 points (toolbar windows) and the protocol does not carry the radius, so the
+  mask uses the largest; a smaller window loses only a sliver of its own rounded edge. The
+  radius is scaled into the picture from the stream's encoded width and resolution tier — the
+  stage's native capture width at the host's two pixels per point — rather than a fixed dp,
+  since the host can grow the stage beyond the phone's viewport; the cap keeps a 1x host from
+  over-cutting. Compose paints the masks over the `SurfaceView`; an ancestor's rounded clip
+  would not reach the surface.
 - The decoder is created from the host's `sessionReady` codec, not from our preference list, so a
   host that chooses H.264 still gets a working decoder. When the SurfaceView is recreated the
   decoder is rebuilt on the new `Surface` and a fresh keyframe is forced.

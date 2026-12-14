@@ -889,6 +889,12 @@ fun RemoteScreen(
                     val fittedHeight by animateDpAsState(
                         with(density) { fit.height.toDp() }, resizeMotion, label = "Remote window height",
                     )
+                    // The Mac window's corner in this picture, after the host's stage scaling.
+                    val cornerRadius = pictureCornerRadius(
+                        pictureWidth = fittedWidth,
+                        encodedWidthPx = quality?.size?.width ?: encodedSize?.width,
+                        tierScale = quality?.scale,
+                    )
                     LauncherPicture(
                         width = fittedWidth,
                         height = fittedHeight,
@@ -1206,6 +1212,11 @@ fun RemoteScreen(
                                 }
                             },
                         )
+                        // The stream is the stage's own rectangle, and the Mac window filling it
+                        // leaves its continuous rounded corners transparent: the window behind
+                        // (Chrome, when ZCode is in front) shows through there. Cover the corners
+                        // in black so that never reaches the phone, under the controls.
+                        PictureCorners(radius = cornerRadius)
                         if (isController && !inPip && !launchInProgress && mode == RemoteMode.REMOTE) {
                             CloseButtonOverlay(
                                 rect = closeButton,
