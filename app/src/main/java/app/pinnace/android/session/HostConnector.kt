@@ -266,7 +266,7 @@ class HostConnector(
                 desktopSize = profile.desktopSize,
                 fitsContent = profile.fitsContent,
                 observeOnly = profile.observeOnly,
-                route = lease.routes.first(),
+                routes = lease.routes,
                 lease = lease,
             )
         } catch (error: Throwable) {
@@ -342,10 +342,13 @@ class ConnectedHost internal constructor(
     val fitsContent: Boolean = true,
     /** Start as `SessionRole.OBSERVE` so this phone watches until it sends `takeControl`. */
     val observeOnly: Boolean = false,
-    /** The carrier route this session was opened with, for diagnostics. */
-    val route: ConnectionRoute,
+    /** The routes this session was opened with, best first; the first is the carrier route. */
+    val routes: List<ConnectionRoute>,
     private val lease: RouteLease,
 ) {
+    /** The carrier route this session was opened with, for diagnostics. */
+    val route: ConnectionRoute get() = routes.first()
+
     val pathKind: PathKind get() = connection.pathKind()
     val carrier: Carrier get() = connection.carrier()
     val rttMs: UInt get() = connection.rttMs()
