@@ -60,7 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -169,7 +169,7 @@ fun EditHostScreen(
     var hdrEnabled by remember { mutableStateOf(false) }
     val addresses = remember { mutableStateListOf(AddressField()) }
     var addressesExpanded by remember { mutableStateOf(addingManually) }
-    val tunnels by wireGuard.tunnels.collectAsState(emptyList())
+    val tunnels by wireGuard.tunnels.collectAsStateWithLifecycle(emptyList())
     var wireGuardEnabled by remember { mutableStateOf(false) }
     var wireGuardExpanded by remember { mutableStateOf(false) }
     var wireGuardOnly by remember { mutableStateOf(false) }
@@ -194,8 +194,8 @@ fun EditHostScreen(
     var tailscaleChecking by remember { mutableStateOf(false) }
     var cloudflareStatus by remember { mutableStateOf<RemoteRouteStatus?>(null) }
     var cloudflareChecking by remember { mutableStateOf(false) }
-    val tailnetState = tailnet?.state?.collectAsState()
-    val cloudflareState = cloudflare?.state?.collectAsState()
+    val tailnetState = tailnet?.state?.collectAsStateWithLifecycle()
+    val cloudflareState = cloudflare?.state?.collectAsStateWithLifecycle()
     var permissionRetry by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),

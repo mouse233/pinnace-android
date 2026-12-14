@@ -29,7 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
-    val tailnet by container.tailnet.state.collectAsState()
+    val tailnet by container.tailnet.state.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -278,7 +278,7 @@ fun TailscaleSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudflareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
-    val cloudflare by container.cloudflare.state.collectAsState()
+    val cloudflare by container.cloudflare.state.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }

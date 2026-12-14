@@ -39,7 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,7 +82,7 @@ fun WireGuardTunnelsScreen(
     onBack: () -> Unit,
     onEdit: (tunnelId: String?) -> Unit,
 ) {
-    val tunnels by container.wireGuard.tunnels.collectAsState(emptyList())
+    val tunnels by container.wireGuard.tunnels.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val resources = LocalResources.current

@@ -84,7 +84,7 @@ import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
 import app.pinnace.android.connection.HostReachability
 import app.pinnace.android.connection.LocalNetworkPermission
 import app.pinnace.android.data.HostProfile
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -104,8 +104,8 @@ fun DevicesScreen(
     onEdit: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
-    val hosts by container.hosts.hosts.collectAsState(emptyList())
-    val previews by container.previews.previews.collectAsState()
+    val hosts by container.hosts.hosts.collectAsStateWithLifecycle(emptyList())
+    val previews by container.previews.previews.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
