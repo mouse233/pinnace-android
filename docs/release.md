@@ -28,7 +28,7 @@ launcher and display-correctness work; it changes no build inputs, permissions o
 
 First run:
 
-1. Run PinnaceHost v0.1.6 on a Mac, grant Screen Recording (and Audio Recording for sound),
+1. Run PinnaceHost v0.1.7 on a Mac, grant Screen Recording (and Audio Recording for sound),
    grant Accessibility if you want the launcher to list windows and apps, and open its pairing
    window.
 2. Add the Mac's IP and port (default `5988`) in the app. IPv4 and IPv6 literals are accepted;
@@ -150,9 +150,16 @@ generated in `THIRD_PARTY_NOTICES.md` and bundled into Settings → About).
 - **No real-host interoperability claim.** The MVP has not established an authenticated session
   with an unmodified PinnaceHost or rendered its remote desktop. That remains the gate for calling
   the client interoperable.
-- PinnaceHost v0.1.6 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
+- PinnaceHost v0.1.7 refuses `beginSession` unless HEVC is offered and AAC-ELD is listed, and only
   encodes those. A device without an HEVC decoder receives `unsupportedCodecs` from a stock host.
   The client advertises only decoders it can use: HEVC/H.264 video and AAC-ELD audio.
+- **PinnaceHost v0.1.7 only.** Upstream renumbered protocol v1's control messages in v0.1.7
+  without changing the protocol version, so a Mac on v0.1.6 or earlier is not reported as
+  outdated: its `hello` does not decode, and the person sees "The host and this app disagree about
+  the protocol". A preamble naming another protocol version does say which end to update.
+- Not yet taken from v0.1.7: clipboard sync (`setPasteboard`/`pasteboard`), updating the host from
+  the phone (the version-0 update stream), and the developer-tools device bridge
+  (`bridgeDevice`/`tunnel`). Their messages are ignored, never answered wrongly.
 - A changed host key over a TCP-only path is still rejected by pinned TLS, but the pinned core
   exposes it as a network failure rather than `refusedKey`, so the UI may say unreachable instead
   of "different device". No connection is accepted. This is an upstream API limitation.

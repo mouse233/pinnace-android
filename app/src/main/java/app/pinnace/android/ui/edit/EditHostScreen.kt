@@ -115,6 +115,7 @@ import app.pinnace.android.ui.components.SectionFooterBullet
 import app.pinnace.android.ui.components.SectionHeader
 import app.pinnace.android.ui.components.TonalCircleIcon
 import app.pinnace.android.ui.components.expressiveSegmentedListColors
+import app.pinnace.android.ui.protocolVersionText
 import app.pinnace.android.ui.theme.pinnaceNestedSurface
 import app.pinnace.android.ui.theme.pinnacePageBackground
 import app.pinnace.android.ui.theme.pinnaceTopAppBarColors
@@ -604,6 +605,9 @@ fun EditHostScreen(
 
                     HostReachability.IdentityChanged ->
                         resources.getString(R.string.test_identity_changed)
+
+                    is HostReachability.VersionMismatch ->
+                        protocolVersionText(resources, overall.peer, overall.own)
 
                     HostReachability.Unreachable ->
                         resources.getString(R.string.test_unreachable)

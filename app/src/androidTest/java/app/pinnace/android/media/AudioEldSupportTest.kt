@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * Asks the device's AAC decoder to take PinnaceHost's AAC-ELD configuration. This is exactly the
- * configuration [AudioPlayer] uses; a device that fails here cannot play a v0.1.6 host's sound.
+ * configuration [AudioPlayer] uses; a device that fails here cannot play a v0.1.7 host's sound.
  */
 class AudioEldSupportTest {
 

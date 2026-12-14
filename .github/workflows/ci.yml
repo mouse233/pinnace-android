@@ -116,9 +116,17 @@ jobs:
           # right before connected's own 2s timer fires—starving connected from
           # sending a ping within the 6s timeout. Keep the other 98 core tests
           # running without patching the upstream submodule.
+          #
+          # reads_back_the_link_a_socket_is_scoped_to (v0.1.7) is Apple-only: it scopes a
+          # socket to lo0, the macOS name of the loopback link, and reads the scope back
+          # through IP_BOUND_IF / IPV6_BOUND_IF, which transport/link.rs defines only for
+          # macOS and iOS. Linux names the link lo, so if_nametoindex answers ENODEV and
+          # the test unwraps it. Elsewhere both functions are no-ops, as they are in the
+          # Android build, so nothing this build ships goes untested by skipping it.
           cargo test -- --test-threads=1 \
             --skip ice_selects_a_loopback_pair_and_quic_runs_over_it \
-            --skip a_session_pings_after_two_idle_seconds
+            --skip a_session_pings_after_two_idle_seconds \
+            --skip reads_back_the_link_a_socket_is_scoped_to
           # ice_selects_a_loopback_pair_and_quic_runs_over_it reads PathKind, a label for
           # the person to see. The runner carries docker0 (172.17.0.1) beside eth0
           # (10.1.0.33): a check sent from the client's 172.17.0.1 socket reaches the host as

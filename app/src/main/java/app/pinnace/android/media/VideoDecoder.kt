@@ -178,6 +178,14 @@ internal class VideoDecoder(
                         csd.flip()
                         setByteBuffer("csd-0", csd)
                     }
+                    // HDR is 10-bit BT.2100 HLG, which since PinnaceHost v0.1.7 names its primaries
+                    // but no transfer function. Say what it is here, or the Surface is handed HLG
+                    // samples tagged as an ordinary SDR picture. An 8-bit stream keeps what its
+                    // parameter set declares.
+                    if ((sets[33]?.let(HevcSps::bitDepth) ?: 8) > 8) {
+                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
+                    }
                 }
             }
         }
