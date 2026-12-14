@@ -40,7 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,8 +92,8 @@ fun AddDeviceScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val hosts by container.hosts.hosts.collectAsState(emptyList())
-    val tailnet by container.tailnet.state.collectAsState()
+    val hosts by container.hosts.hosts.collectAsStateWithLifecycle(emptyList())
+    val tailnet by container.tailnet.state.collectAsStateWithLifecycle()
     val tailnetPeers = remember(tailnet.signedIn, tailnet.peers) {
         if (!tailnet.signedIn) emptyList()
         else tailnet.peers

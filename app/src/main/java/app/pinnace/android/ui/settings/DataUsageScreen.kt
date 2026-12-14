@@ -38,7 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,8 +103,8 @@ fun DataUsageScreen(
     container: AppContainer,
     onBack: () -> Unit,
 ) {
-    val entries by container.dataUsage.entries.collectAsState(emptyList())
-    val hosts by container.hosts.hosts.collectAsState(emptyList())
+    val entries by container.dataUsage.entries.collectAsStateWithLifecycle(emptyList())
+    val hosts by container.hosts.hosts.collectAsStateWithLifecycle(emptyList())
     val hostNames = remember(hosts) { hosts.associate { it.id to it.displayName } }
     val today = LocalDate.now()
     val summary = remember(entries, hostNames, today) {
