@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,9 +38,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -855,7 +856,15 @@ fun RemoteScreen(
                         if (inPip) {
                             Modifier
                         } else {
-                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
+                            // The IME overlays the picture; it must not change the safe area or
+                            // the viewport reported to the host. `safeDrawing` includes the IME,
+                            // and subtracting it numerically (safeDrawing.exclude(ime)) also ate
+                            // the navigation-bar inset while the keyboard was up, so the picture
+                            // jumped and the Mac's display was resized after the settle delay.
+                            // Build the IME-free safe area from its other two layers instead.
+                            Modifier.windowInsetsPadding(
+                                WindowInsets.systemBars.union(WindowInsets.displayCutout),
+                            )
                         },
                     ),
             ) {
