@@ -6,6 +6,7 @@ import android.text.InputType
 import android.text.Selection
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -110,6 +111,10 @@ internal class RemoteImeView(
     fun hideKeyboard() {
         context.getSystemService(InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(windowToken, 0)
+        // `hideSoftInputFromWindow` is a no-op once this view is detached, which leaves the IME
+        // on screen without an input connection. The window's insets controller hides it
+        // regardless of this view's attachment state.
+        windowInsetsController?.hide(WindowInsets.Type.ime())
         clearFocus()
     }
 }
