@@ -20,7 +20,9 @@ import kotlinx.coroutines.sync.withLock
  * few seconds, so the remote stream pays only two counter updates per frame instead of a disk write.
  *
  * Metering is sampled when each sample is recorded, not when a session starts: a phone moving from
- * Wi-Fi to cellular mid-session keeps the two classes separate.
+ * Wi-Fi to cellular mid-session keeps the two classes separate. Each connection owns its counters,
+ * so recording a frame is one volatile read and one atomic add - the day/host grouping key is only
+ * built when a flush persists the drained totals.
  */
 class DataUsageRecorder(
     context: Context,
@@ -30,28 +32,75 @@ class DataUsageRecorder(
     private val flushIntervalMs: Long = FLUSH_INTERVAL_MS,
 ) {
 
-    private data class PendingKey(
-        val day: Long,
+    /** One connection's counters, split by metering so a mid-session network switch stays honest. */
+    private class ConnectionCounters(
         val hostId: String,
         val hostName: String,
-        val metered: Boolean,
-    )
+        private val metered: () -> Boolean,
+    ) {
+        private val receivedUnmetered = AtomicLong()
+        private val receivedMetered = AtomicLong()
+        private val sentUnmetered = AtomicLong()
+        private val sentMetered = AtomicLong()
 
-    private class Counter {
-        val received = AtomicLong()
-        val sent = AtomicLong()
+        @Volatile
+        var closed = false
+
+        fun addReceived(bytes: Long) {
+            if (bytes <= 0L) return
+            (if (metered()) receivedMetered else receivedUnmetered).addAndGet(bytes)
+        }
+
+        fun addSent(bytes: Long) {
+            if (bytes <= 0L) return
+            (if (metered()) sentMetered else sentUnmetered).addAndGet(bytes)
+        }
+
+        fun clear() {
+            receivedUnmetered.set(0)
+            receivedMetered.set(0)
+            sentUnmetered.set(0)
+            sentMetered.set(0)
+        }
+
+        fun add(entry: DataUsageEntry) {
+            (if (entry.metered) receivedMetered else receivedUnmetered)
+                .addAndGet(entry.receivedBytes)
+            (if (entry.metered) sentMetered else sentUnmetered)
+                .addAndGet(entry.sentBytes)
+        }
+
+        fun isDrained(): Boolean =
+            receivedUnmetered.get() == 0L && receivedMetered.get() == 0L &&
+                sentUnmetered.get() == 0L && sentMetered.get() == 0L
+
+        /** Drains every counter into [day]'s entries; empty when nothing moved since the last flush. */
+        fun drain(day: Long): List<DataUsageEntry> {
+            val receivedPlain = receivedUnmetered.getAndSet(0)
+            val receivedMeteredBytes = receivedMetered.getAndSet(0)
+            val sentPlain = sentUnmetered.getAndSet(0)
+            val sentMeteredBytes = sentMetered.getAndSet(0)
+            if (receivedPlain == 0L && receivedMeteredBytes == 0L &&
+                sentPlain == 0L && sentMeteredBytes == 0L
+            ) {
+                return emptyList()
+            }
+            return listOfNotNull(
+                entry(day, metered = false, receivedPlain, sentPlain),
+                entry(day, metered = true, receivedMeteredBytes, sentMeteredBytes),
+            )
+        }
+
+        private fun entry(day: Long, metered: Boolean, received: Long, sent: Long) =
+            if (received > 0L || sent > 0L) {
+                DataUsageEntry(day, hostId, hostName, metered, received, sent)
+            } else {
+                null
+            }
     }
 
-    private val pending = ConcurrentHashMap<PendingKey, Counter>()
+    private val live = ConcurrentHashMap.newKeySet<ConnectionCounters>()
     private val lock = Mutex()
-
-    // LocalDate.now() is cheap but not free; refresh at most once a minute so a busy receive loop
-    // never pays for it per frame. A session crossing midnight can misattribute at most 60 s.
-    @Volatile
-    private var cachedDay = LocalDate.now().toEpochDay()
-
-    @Volatile
-    private var cachedDayAt = System.currentTimeMillis()
 
     init {
         scope.launch {
@@ -62,48 +111,50 @@ class DataUsageRecorder(
         }
     }
 
-    /** Wraps [delegate] so every frame's payload lands in this host's buckets. */
+    /** Wraps [delegate] so every frame's payload lands in this host's counters. */
     fun connection(
         delegate: ConnectionInterface,
         hostId: String,
         hostName: String,
-    ): ConnectionInterface = CountingConnection(
-        delegate = delegate,
-        onSent = { bytes -> record(hostId, hostName, receivedBytes = 0, sentBytes = bytes) },
-        onReceived = { bytes -> record(hostId, hostName, receivedBytes = bytes, sentBytes = 0) },
-        onClosed = ::flushSoon,
-    )
+    ): ConnectionInterface {
+        val counters = ConnectionCounters(hostId, hostName) { meteredNetwork.isMetered }
+        live.add(counters)
+        return CountingConnection(
+            delegate = delegate,
+            onSent = counters::addSent,
+            onReceived = counters::addReceived,
+            onClosed = {
+                counters.closed = true
+                flushSoon()
+            },
+        )
+    }
 
     /** Persists the drained counters; safe to call from any coroutine and idempotent when empty. */
     suspend fun flush() {
         lock.withLock {
-            if (pending.isEmpty()) return
-            val drained = mutableListOf<DataUsageEntry>()
-            for (key in pending.keys.toList()) {
-                pending.computeIfPresent(key) { _, counter ->
-                    val received = counter.received.getAndSet(0)
-                    val sent = counter.sent.getAndSet(0)
-                    if (received > 0L || sent > 0L) {
-                        drained += DataUsageEntry(
-                            day = key.day,
-                            hostId = key.hostId,
-                            hostName = key.hostName,
-                            metered = key.metered,
-                            receivedBytes = received,
-                            sentBytes = sent,
-                        )
-                    }
-                    if (received > 0L || sent > 0L) counter else null
+            if (live.isEmpty()) return
+            val day = LocalDate.now().toEpochDay()
+            val drained = mutableListOf<Pair<ConnectionCounters, DataUsageEntry>>()
+            val finished = mutableListOf<ConnectionCounters>()
+            for (counters in live) {
+                val entries = counters.drain(day)
+                entries.forEach { drained += counters to it }
+                // Retire a closed connection whose counters are drained, so reconnects do not
+                // accumulate dead counters. Bytes buffered under it were drained above.
+                if (counters.closed && entries.isEmpty() && counters.isDrained()) {
+                    finished += counters
                 }
             }
+            live.removeAll(finished.toSet())
             if (drained.isEmpty()) return
             try {
-                repository.add(drained)
+                repository.add(drained.map { it.second })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Keep the bytes for the next tick rather than losing them to a transient write.
-                drained.forEach(::requeue)
+                drained.forEach { (counters, entry) -> counters.add(entry) }
             }
         }
     }
@@ -111,7 +162,7 @@ class DataUsageRecorder(
     /** Drops both buffered and stored usage after the confirmation dialog. */
     suspend fun clearUsage() {
         lock.withLock {
-            pending.clear()
+            live.forEach { it.clear() }
             repository.clear()
         }
     }
@@ -120,46 +171,7 @@ class DataUsageRecorder(
         scope.launch { flush() }
     }
 
-    private fun record(hostId: String, hostName: String, receivedBytes: Long, sentBytes: Long) {
-        if (receivedBytes <= 0L && sentBytes <= 0L) return
-        val key = PendingKey(
-            day = todayEpochDay(),
-            hostId = hostId,
-            hostName = hostName,
-            metered = meteredNetwork.isMetered,
-        )
-        pending.compute(key) { _, existing ->
-            val counter = existing ?: Counter()
-            if (receivedBytes > 0L) counter.received.addAndGet(receivedBytes)
-            if (sentBytes > 0L) counter.sent.addAndGet(sentBytes)
-            counter
-        }
-    }
-
-    private fun requeue(entry: DataUsageEntry) {
-        val key = PendingKey(entry.day, entry.hostId, entry.hostName, entry.metered)
-        pending.compute(key) { _, existing ->
-            val counter = existing ?: Counter()
-            counter.received.addAndGet(entry.receivedBytes)
-            counter.sent.addAndGet(entry.sentBytes)
-            counter
-        }
-    }
-
-    private fun todayEpochDay(): Long {
-        val now = System.currentTimeMillis()
-        if (now - cachedDayAt < DAY_REFRESH_MS) return cachedDay
-        synchronized(this) {
-            if (now - cachedDayAt >= DAY_REFRESH_MS) {
-                cachedDay = LocalDate.now().toEpochDay()
-                cachedDayAt = now
-            }
-            return cachedDay
-        }
-    }
-
     private companion object {
         const val FLUSH_INTERVAL_MS = 2_000L
-        const val DAY_REFRESH_MS = 60_000L
     }
 }
