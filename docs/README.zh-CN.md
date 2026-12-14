@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](../LICENSE)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)
-![PinnaceHost v0.1.6](https://img.shields.io/badge/PinnaceHost-v0.1.6%20(Protocol%20v1)-555)
+![PinnaceHost v0.1.7](https://img.shields.io/badge/PinnaceHost-v0.1.7%20(Protocol%20v1)-555)
 
 [English](../README.md) | 简体中文
 
@@ -22,8 +22,8 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 
 ## 当前状态
 
-协议固定在 `PinnaceHost v0.1.6`（`2b45092`，Protocol v1）。上游 Rust 核心与协议向量测试、Go
-用户态 WireGuard 双端 loopback 测试、JVM 单元测试、Android Lint 以及 API 37 模拟器集成测试均已通过。协议兼容性与打包细节见
+协议固定在 `PinnaceHost v0.1.7`（`b2e9efe`，Protocol v1）。上游 Rust 核心与协议向量测试、Go
+用户态 WireGuard 双端 loopback 测试、JVM 单元测试、Android Lint 以及 API 37 模拟器集成测试均已通过。v0.1.7 在没有变更协议版本号的情况下重排了控制消息，因此此版本只能连接 PinnaceHost `v0.1.7`；剪贴板同步、从手机更新主机以及开发者工具设备桥接尚未实现。协议兼容性与打包细节见
 [protocol-compatibility.md](protocol-compatibility.md) 与 [release.md](release.md)。
 
 ## 主要功能
@@ -44,7 +44,7 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 
 ## 运行要求
 
-- Mac（macOS 15+）上运行 `PinnaceHost v0.1.6`（直连与 WireGuard 默认端口 `5988`）。
+- Mac（macOS 15+）上运行 `PinnaceHost v0.1.7`（直连与 WireGuard 默认端口 `5988`）。
 - Android 12（API 31）及以上；正式 ABI 为 `arm64-v8a`（模拟器打包 `x86_64`，不支持 32 位 ABI）。
 - 通过 IP 字面地址、DNS-SD 广播、内嵌 WireGuard 路由，或可选的 Tailscale/Cloudflare 远程路由连接。
   直连与 WireGuard 不需要账号；Tailscale 需要 tailnet（或 Headscale 服务器），Cloudflare 需要构建时提供 OAuth client ID
@@ -52,7 +52,7 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 
 ## 首次连接
 
-1. 在 Mac 上启动 `PinnaceHost v0.1.6`，授予 **屏幕录制**（音频需要 **音频录制**；启动器、菜单栏、Touch Bar 与输入控制需要 **辅助功能**），并打开配对窗口。
+1. 在 Mac 上启动 `PinnaceHost v0.1.7`，授予 **屏幕录制**（音频需要 **音频录制**；启动器、菜单栏、Touch Bar 与输入控制需要 **辅助功能**），并打开配对窗口。
 2. 从 [GitHub Releases](https://github.com/mouse233/pinnace-android/releases) 或
    [GitHub Actions CI](https://github.com/mouse233/pinnace-android/actions/workflows/ci.yml)
    成功记录的产物中下载 APK（如 `pinnace-debug-apk`），或自行编译（CI Release 构建若未配置签名密钥则为未签名 APK，详见 [release.md](release.md)）。
@@ -67,7 +67,8 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 - **“主机无响应”**：确认 IP、端口（`5988`）、双方处于同一网络（或处于同一隧道可达网段）且 Mac 配对窗口处于打开状态。对于未配对的主机，**测试连接** 只检测网络/端口是否可达，配对后才会验证主机身份。
 - **“另一台设备已响应”**：已保存的主机公钥不再匹配（例如重装过 PinnaceHost 或更换了 Mac）。请在设备 **编辑** 页取消配对后重新配对。
 - **画面空白或启动器为空**：请在 macOS 系统设置中为 PinnaceHost 授予 **屏幕录制** 与 **辅助功能** 权限后重启 PinnaceHost。
-- **编解码不兼容**：`PinnaceHost v0.1.6` 要求客户端支持 HEVC 与 AAC-ELD；缺少对应解码器的设备会静音或无法开启会话。
+- **编解码不兼容**：`PinnaceHost v0.1.7` 要求客户端支持 HEVC 与 AAC-ELD；缺少对应解码器的设备会静音或无法开启会话。
+- **“主机与此应用的协议不一致”**：v0.1.7 在没有变更协议版本号的情况下重排了控制消息，因此此版本只能连接 PinnaceHost `v0.1.7`。Mac 上仍是 `v0.1.6` 或更早版本时会出现这个错误，请更新 Mac 上的 PinnaceHost。若主机在前导里声明了另一个协议版本，提示会直接说明该更新哪一端。
 
 ## 构建与测试
 
@@ -160,7 +161,7 @@ Cloudflare API 返回的第一个账号中查找 `pinnace` 数据库。
 
 - 开发者运营的中继、账号、遥测统计或广告。Tailscale/Cloudflare 是通过用户自有资源建立的可选路由；ICE/STUN/TURN 只在 Cloudflare 路由内使用，不经过任何 Pinnace 服务。
 - 主动网段扫描。局域网发现仅监听主机打开配对窗口期间广播的 `_pinnace._tcp`。
-- 手机向 Mac 回传摄像头画面（收到 `captureWanted` 时返回 `captureFailed(off)`）以及 `v0.1.6` 新增的 `Agent*` 会话线程协议。
+- 手机向 Mac 回传摄像头画面（收到 `captureWanted` 时返回 `captureFailed(off)`）以及 `Agent*` 会话线程协议（`fetchThreads`、`thread`、`fetchModels`）。
 
 ## 文档索引
 

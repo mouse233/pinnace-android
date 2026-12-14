@@ -778,19 +778,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_pinnace_ffi_checksum_func_decode_response(
     ): Int
+    external fun uniffi_pinnace_ffi_checksum_func_decode_tunnel(
+    ): Int
     external fun uniffi_pinnace_ffi_checksum_func_decode_video_header(
     ): Int
-    external fun uniffi_pinnace_ffi_checksum_func_encode_blob(
+    external fun uniffi_pinnace_ffi_checksum_func_max_tunnel_data(
     ): Int
-    external fun uniffi_pinnace_ffi_checksum_func_encode_input(
-    ): Int
-    external fun uniffi_pinnace_ffi_checksum_func_encode_receiver_report(
-    ): Int
-    external fun uniffi_pinnace_ffi_checksum_func_encode_request(
-    ): Int
-    external fun uniffi_pinnace_ffi_checksum_func_encode_response(
-    ): Int
-    external fun uniffi_pinnace_ffi_checksum_func_encode_video_header(
+    external fun uniffi_pinnace_ffi_checksum_func_video_header_len(
     ): Int
     external fun uniffi_pinnace_ffi_checksum_func_device_name(
     ): Int
@@ -852,6 +846,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_pinnace_ffi_checksum_method_listener_close(
     ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_listener_ignore(
+    ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_listener_next_update(
+    ): Int
     external fun uniffi_pinnace_ffi_checksum_method_listener_port(
     ): Int
     external fun uniffi_pinnace_ffi_checksum_method_logsink_record(
@@ -876,6 +874,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_pinnace_ffi_checksum_method_pathgroup_settled(
     ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_pathgroup_update(
+    ): Int
     external fun uniffi_pinnace_ffi_checksum_method_tailnet_attach_listener(
     ): Int
     external fun uniffi_pinnace_ffi_checksum_method_tailnet_close(
@@ -899,6 +899,16 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_pinnace_ffi_checksum_method_tailnetlogin_cancel(
     ): Int
     external fun uniffi_pinnace_ffi_checksum_method_tailnetlogin_wait_authorized(
+    ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_updaterequest_peer_key(
+    ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_updaterequest_send(
+    ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_updatestream_close(
+    ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_updatestream_next(
+    ): Int
+    external fun uniffi_pinnace_ffi_checksum_method_updatestream_peer_key(
     ): Int
     external fun uniffi_pinnace_ffi_checksum_constructor_iceagent_gather(
     ): Int
@@ -1014,6 +1024,10 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_pinnace_ffi_fn_method_listener_close(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_pinnace_ffi_fn_method_listener_ignore(`ptr`: Long,`addresses`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_pinnace_ffi_fn_method_listener_next_update(`ptr`: Long,
+    ): Long
     external fun uniffi_pinnace_ffi_fn_method_listener_port(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_pinnace_ffi_fn_clone_logsink(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1049,6 +1063,8 @@ internal object UniffiLib {
     external fun uniffi_pinnace_ffi_fn_method_pathgroup_refused_key(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_pinnace_ffi_fn_method_pathgroup_settled(`ptr`: Long,
+    ): Long
+    external fun uniffi_pinnace_ffi_fn_method_pathgroup_update(`ptr`: Long,
     ): Long
     external fun uniffi_pinnace_ffi_fn_clone_tailnet(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -1086,6 +1102,40 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_pinnace_ffi_fn_method_tailnetlogin_wait_authorized(`ptr`: Long,
     ): Long
+    external fun uniffi_pinnace_ffi_fn_clone_updaterequest(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_pinnace_ffi_fn_free_updaterequest(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_pinnace_ffi_fn_method_updaterequest_peer_key(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_updaterequest_send(`ptr`: Long,`stage`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_pinnace_ffi_fn_clone_updatestream(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_pinnace_ffi_fn_free_updatestream(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_pinnace_ffi_fn_method_updatestream_close(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_pinnace_ffi_fn_method_updatestream_next(`ptr`: Long,
+    ): Long
+    external fun uniffi_pinnace_ffi_fn_method_updatestream_peer_key(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_controlrequest_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_controlrequest_phases(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_controlresponse_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_blob_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_inputevent_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_tunnelmessage_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_receiverreport_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_method_videoheader_encode(`ptr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_pinnace_ffi_fn_func_set_log_sink(`sink`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_pinnace_ffi_fn_func_tailnet_generate_machine_key(uniffi_out_err: Pointer, 
@@ -1102,20 +1152,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_pinnace_ffi_fn_func_decode_response(`payload`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_func_decode_tunnel(`payload`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_pinnace_ffi_fn_func_decode_video_header(`header`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_pinnace_ffi_fn_func_encode_blob(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_pinnace_ffi_fn_func_encode_input(`event`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_pinnace_ffi_fn_func_encode_receiver_report(`report`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_pinnace_ffi_fn_func_encode_request(`request`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_pinnace_ffi_fn_func_encode_response(`response`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_pinnace_ffi_fn_func_encode_video_header(`header`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
+    external fun uniffi_pinnace_ffi_fn_func_max_tunnel_data(uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_pinnace_ffi_fn_func_video_header_len(uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_pinnace_ffi_fn_func_device_name(`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_pinnace_ffi_fn_func_pairing_code(`secret`: RustBuffer.ByValue,`index`: Long,uniffi_out_err: Pointer, 
@@ -1269,25 +1313,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_pinnace_ffi_checksum_func_decode_response() and 0xFFFF) != 64495) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_decode_video_header() and 0xFFFF) != 14956) {
+    if ((lib.uniffi_pinnace_ffi_checksum_func_decode_tunnel() and 0xFFFF) != 52238) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_encode_blob() and 0xFFFF) != 19843) {
+    if ((lib.uniffi_pinnace_ffi_checksum_func_decode_video_header() and 0xFFFF) != 23809) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_encode_input() and 0xFFFF) != 31608) {
+    if ((lib.uniffi_pinnace_ffi_checksum_func_max_tunnel_data() and 0xFFFF) != 2740) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_encode_receiver_report() and 0xFFFF) != 16709) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_encode_request() and 0xFFFF) != 46824) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_encode_response() and 0xFFFF) != 59776) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_pinnace_ffi_checksum_func_encode_video_header() and 0xFFFF) != 56110) {
+    if ((lib.uniffi_pinnace_ffi_checksum_func_video_header_len() and 0xFFFF) != 12719) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_pinnace_ffi_checksum_func_device_name() and 0xFFFF) != 57270) {
@@ -1380,6 +1415,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_pinnace_ffi_checksum_method_listener_close() and 0xFFFF) != 22870) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_listener_ignore() and 0xFFFF) != 30760) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_listener_next_update() and 0xFFFF) != 11098) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_pinnace_ffi_checksum_method_listener_port() and 0xFFFF) != 63554) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1416,6 +1457,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_pinnace_ffi_checksum_method_pathgroup_settled() and 0xFFFF) != 52235) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_pathgroup_update() and 0xFFFF) != 16317) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_pinnace_ffi_checksum_method_tailnet_attach_listener() and 0xFFFF) != 24362) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1450,6 +1494,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_pinnace_ffi_checksum_method_tailnetlogin_wait_authorized() and 0xFFFF) != 39223) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_updaterequest_peer_key() and 0xFFFF) != 57002) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_updaterequest_send() and 0xFFFF) != 26628) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_updatestream_close() and 0xFFFF) != 47231) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_updatestream_next() and 0xFFFF) != 60523) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_pinnace_ffi_checksum_method_updatestream_peer_key() and 0xFFFF) != 9598) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_pinnace_ffi_checksum_constructor_iceagent_gather() and 0xFFFF) != 1036) {
@@ -3643,6 +3702,17 @@ public interface ListenerInterface {
      */
     fun `close`()
     
+    /**
+     * Drops UDP datagrams and TCP connections that reach this host at `addresses` from now on, in place of the ones
+     * before. ICE and the Tailnet are not affected.
+     */
+    fun `ignore`(`addresses`: List<kotlin.String>)
+    
+    /**
+     * The next `version = 0` update request from a TLS-verified peer. `Closed` once the listener is.
+     */
+    suspend fun `nextUpdate`(): UpdateRequest
+    
     fun `port`(): kotlin.UShort
     
     companion object
@@ -3820,6 +3890,47 @@ open class Listener: Disposable, ListenerInterface
     }
     
     
+
+    
+    /**
+     * Drops UDP datagrams and TCP connections that reach this host at `addresses` from now on, in place of the ones
+     * before. ICE and the Tailnet are not affected.
+     */override fun `ignore`(`addresses`: List<kotlin.String>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_listener_ignore(
+        it,
+        
+        FfiConverterSequenceString.lower(`addresses`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The next `version = 0` update request from a TLS-verified peer. `Closed` once the listener is.
+     */
+    @Throws(PinnaceException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `nextUpdate`() : UpdateRequest {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_pinnace_ffi_fn_method_listener_next_update(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_poll_u64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_complete_u64(future, continuation) },
+        { future -> UniffiLib.ffi_pinnace_ffi_rust_future_free_u64(future) },
+        // lift function
+        { FfiConverterTypeUpdateRequest.lift(it) },
+        // Error FFI converter
+        PinnaceException.ErrorHandler,
+    )
+    }
 
     override fun `port`(): kotlin.UShort {
             return FfiConverterUShort.lift(
@@ -4374,6 +4485,11 @@ public interface PathGroupInterface {
      */
     suspend fun `settled`()
     
+    /**
+     * Opens a `version = 0` bootstrap update stream over the best way confirmed (or TCP fallback).
+     */
+    suspend fun `update`(): UpdateStream
+    
     companion object
 }
 
@@ -4695,6 +4811,30 @@ open class PathGroup: Disposable, PathGroupInterface
         
         // Error FFI converter
         UniffiNullRustCallStatusErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Opens a `version = 0` bootstrap update stream over the best way confirmed (or TCP fallback).
+     */
+    @Throws(PinnaceException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `update`() : UpdateStream {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_pinnace_ffi_fn_method_pathgroup_update(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_poll_u64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_complete_u64(future, continuation) },
+        { future -> UniffiLib.ffi_pinnace_ffi_rust_future_free_u64(future) },
+        // lift function
+        { FfiConverterTypeUpdateStream.lift(it) },
+        // Error FFI converter
+        PinnaceException.ErrorHandler,
     )
     }
 
@@ -5500,6 +5640,592 @@ public object FfiConverterTypeTailnetLogin: FfiConverter<TailnetLogin, Long> {
 }
 
 
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * An incoming `version = 0` update request accepted on a `Listener`.
+ */
+public interface UpdateRequestInterface {
+    
+    fun `peerKey`(): kotlin.String
+    
+    suspend fun `send`(`stage`: UpdateStage)
+    
+    companion object
+}
+
+/**
+ * An incoming `version = 0` update request accepted on a `Listener`.
+ */
+open class UpdateRequest: Disposable, UpdateRequestInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_pinnace_ffi_fn_free_updaterequest(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_pinnace_ffi_fn_clone_updaterequest(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `peerKey`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_updaterequest_peer_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(PinnaceException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `send`(`stage`: UpdateStage) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_pinnace_ffi_fn_method_updaterequest_send(
+                uniffiHandle,
+                
+        FfiConverterTypeUpdateStage.lower(`stage`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_pinnace_ffi_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        PinnaceException.ErrorHandler,
+    )
+    }
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUpdateRequest: FfiConverter<UpdateRequest, Long> {
+    override fun lower(value: UpdateRequest): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): UpdateRequest {
+        return UpdateRequest(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): UpdateRequest {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: UpdateRequest) = 8UL
+
+    override fun write(value: UpdateRequest, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * A client's `version = 0` update stream reading `UpdateStage` progress from a host.
+ */
+public interface UpdateStreamInterface {
+    
+    fun `close`()
+    
+    suspend fun `next`(): UpdateStage?
+    
+    fun `peerKey`(): kotlin.String
+    
+    companion object
+}
+
+/**
+ * A client's `version = 0` update stream reading `UpdateStage` progress from a host.
+ */
+open class UpdateStream: Disposable, UpdateStreamInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_pinnace_ffi_fn_free_updatestream(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_pinnace_ffi_fn_clone_updatestream(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `close`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_updatestream_close(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    @Throws(PinnaceException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `next`() : UpdateStage? {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_pinnace_ffi_fn_method_updatestream_next(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_pinnace_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_pinnace_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalTypeUpdateStage.lift(it) },
+        // Error FFI converter
+        PinnaceException.ErrorHandler,
+    )
+    }
+
+    override fun `peerKey`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_updatestream_peer_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUpdateStream: FfiConverter<UpdateStream, Long> {
+    override fun lower(value: UpdateStream): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): UpdateStream {
+        return UpdateStream(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): UpdateStream {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: UpdateStream) = 8UL
+
+    override fun write(value: UpdateStream, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
 
 /**
  * The way a `PathGroup` sends by now.
@@ -5696,7 +6422,7 @@ data class AgentItem (
     var `files`: List<kotlin.String>
     , 
     /**
-     * Image paths, to fetch with `fetchItemImage`.
+     * Image paths, to fetch with `ThreadAction.fetchImage`.
      */
     var `images`: List<kotlin.String>
     , 
@@ -6106,7 +6832,7 @@ public object FfiConverterTypeAgentReviewTarget: FfiConverterRustBuffer<AgentRev
 
 
 /**
- * How a thread runs: the thread's current settings in `AgentThread`, and the client's choice in `sendPrompt`.
+ * How a thread runs: the thread's current settings in `AgentThread`, and the client's choice in `ThreadAction.prompt`.
  */
 data class AgentSettings (
     /**
@@ -6707,28 +7433,38 @@ data class HostInfo (
     var `platform`: HostPlatform
     , 
     /**
+     * The host app's version string (such as `"0.1.7"`).
+     */
+    var `version`: kotlin.String
+    , 
+    /**
      * The parts of the protocol this host serves. A client doesn't ask for what isn't listed.
      */
     var `features`: List<HostFeature>
+    , 
+    /**
+     * Installed agent providers on this host (such as `["codex"]`), empty when none is installed.
+     */
+    var `agentProviders`: List<kotlin.String>
     , 
     /**
      * The name of the device operating the Mac in another connection, which the phone asks its person about before
      * `beginSession`: watch, or take over. Nil when no device operates it, or the one that does is this same device,
      * as after a dropped connection.
      */
-    var `controller`: kotlin.String?
+    var `controller`: kotlin.String? = null 
     , 
     /**
      * Whose password unlocks the Mac's screen, while it is locked, so the phone can ask for it before the display is
-     * made, and its list can say so without connecting. Nil when unlocked. Changes from here on come as `screenLocked`
-     * and `screenUnlocked`, once the session is ready.
+     * made, and its list can say so without connecting. Nil when unlocked. Changes from here on come as `screenLock`,
+     * once the session is ready.
      */
-    var `locked`: MacUser?
+    var `locked`: MacUser? = null 
     , 
     /**
-     * Installed agent providers on this host (such as `["codex"]`), or nil when none is installed.
+     * A newer host release version available to install (such as `"0.1.8"`), when the host has found one.
      */
-    var `agentProviders`: List<kotlin.String>? = null 
+    var `update`: kotlin.String? = null 
     
 ){
     
@@ -6747,29 +7483,35 @@ public object FfiConverterTypeHostInfo: FfiConverterRustBuffer<HostInfo> {
         return HostInfo(
             FfiConverterString.read(buf),
             FfiConverterTypeHostPlatform.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterSequenceTypeHostFeature.read(buf),
+            FfiConverterSequenceString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypeMacUser.read(buf),
-            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: HostInfo) = (
             FfiConverterString.allocationSize(value.`computerName`) +
             FfiConverterTypeHostPlatform.allocationSize(value.`platform`) +
+            FfiConverterString.allocationSize(value.`version`) +
             FfiConverterSequenceTypeHostFeature.allocationSize(value.`features`) +
+            FfiConverterSequenceString.allocationSize(value.`agentProviders`) +
             FfiConverterOptionalString.allocationSize(value.`controller`) +
             FfiConverterOptionalTypeMacUser.allocationSize(value.`locked`) +
-            FfiConverterOptionalSequenceString.allocationSize(value.`agentProviders`)
+            FfiConverterOptionalString.allocationSize(value.`update`)
     )
 
     override fun write(value: HostInfo, buf: ByteBuffer) {
             FfiConverterString.write(value.`computerName`, buf)
             FfiConverterTypeHostPlatform.write(value.`platform`, buf)
+            FfiConverterString.write(value.`version`, buf)
             FfiConverterSequenceTypeHostFeature.write(value.`features`, buf)
+            FfiConverterSequenceString.write(value.`agentProviders`, buf)
             FfiConverterOptionalString.write(value.`controller`, buf)
             FfiConverterOptionalTypeMacUser.write(value.`locked`, buf)
-            FfiConverterOptionalSequenceString.write(value.`agentProviders`, buf)
+            FfiConverterOptionalString.write(value.`update`, buf)
     }
 }
 
@@ -7161,8 +7903,8 @@ public object FfiConverterTypeMenuBar: FfiConverterRustBuffer<MenuBar> {
 
 
 /**
- * One menu item. Items are addressed by their index path: the top-level menu's index, then the item's index in each
- * menu on the way down, separators included.
+ * One menu item. Items are addressed by their index path in their menu: the item's index there, then in each submenu
+ * on the way down, separators included.
  */
 data class MenuItem (
     var `title`: kotlin.String
@@ -7227,6 +7969,58 @@ public object FfiConverterTypeMenuItem: FfiConverterRustBuffer<MenuItem> {
 
 
 /**
+ * A device's `_remotepairing._tcp` advert as it announces it on its own network (`bridgeDevice`).
+ */
+data class PairingAdvert (
+    /**
+     * The service's instance name.
+     */
+    var `name`: kotlin.String
+    , 
+    var `port`: kotlin.UShort
+    , 
+    /**
+     * The TXT strings, each `key=value`.
+     */
+    var `txt`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePairingAdvert: FfiConverterRustBuffer<PairingAdvert> {
+    override fun read(buf: ByteBuffer): PairingAdvert {
+        return PairingAdvert(
+            FfiConverterString.read(buf),
+            FfiConverterUShort.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PairingAdvert) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUShort.allocationSize(value.`port`) +
+            FfiConverterSequenceString.allocationSize(value.`txt`)
+    )
+
+    override fun write(value: PairingAdvert, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUShort.write(value.`port`, buf)
+            FfiConverterSequenceString.write(value.`txt`, buf)
+    }
+}
+
+
+
+/**
  * How video arrived over one reporting interval, client to host once the session is ready:
  * `[bytes: u64][milliseconds: u32][queue_delay: u32][capacity: u64]`, big-endian. Telemetry rather than a request, so
  * it is binary on its own channel, not CBOR.
@@ -7250,6 +8044,19 @@ data class ReceiverReport (
     var `capacity`: Integer?
     
 ){
+    
+    /**
+     * Each value is clamped to its field: a negative one is 0.
+     */ fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_receiverreport_encode(FfiConverterTypeReceiverReport.lower(this),
+        _status)
+}
+    )
+    }
+    
+
     
 
     
@@ -7382,6 +8189,12 @@ data class SessionOptions (
      * The host sends the Mac's sound. Off, it sends none, so a muted phone doesn't pay for sound it throws away.
      */
     var `audio`: kotlin.Boolean
+    , 
+    /**
+     * How many frame intervals one frame may take to cross the network. At 1 a sudden scroll stays on time and blurs
+     * until the picture settles; more keeps it sharper and lets it arrive later.
+     */
+    var `frameSpread`: Integer
     
 ){
     
@@ -7407,6 +8220,7 @@ public object FfiConverterTypeSessionOptions: FfiConverterRustBuffer<SessionOpti
             FfiConverterSequenceTypeVideoCodec.read(buf),
             FfiConverterSequenceTypeAudioCodec.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterTypeInteger.read(buf),
         )
     }
 
@@ -7419,7 +8233,8 @@ public object FfiConverterTypeSessionOptions: FfiConverterRustBuffer<SessionOpti
             FfiConverterBoolean.allocationSize(value.`fitsContent`) +
             FfiConverterSequenceTypeVideoCodec.allocationSize(value.`videoCodecs`) +
             FfiConverterSequenceTypeAudioCodec.allocationSize(value.`audioCodecs`) +
-            FfiConverterBoolean.allocationSize(value.`audio`)
+            FfiConverterBoolean.allocationSize(value.`audio`) +
+            FfiConverterTypeInteger.allocationSize(value.`frameSpread`)
     )
 
     override fun write(value: SessionOptions, buf: ByteBuffer) {
@@ -7432,6 +8247,7 @@ public object FfiConverterTypeSessionOptions: FfiConverterRustBuffer<SessionOpti
             FfiConverterSequenceTypeVideoCodec.write(value.`videoCodecs`, buf)
             FfiConverterSequenceTypeAudioCodec.write(value.`audioCodecs`, buf)
             FfiConverterBoolean.write(value.`audio`, buf)
+            FfiConverterTypeInteger.write(value.`frameSpread`, buf)
     }
 }
 
@@ -7459,7 +8275,7 @@ data class StreamQuality (
     var `scale`: kotlin.Double
     , 
     /**
-     * HDR: 10-bit Display P3 with the HLG transfer function; otherwise 8-bit SDR.
+     * HDR: 10-bit BT.2100 with the HLG transfer function; otherwise SDR in sRGB.
      */
     var `hdr`: kotlin.Boolean
     , 
@@ -7822,6 +8638,16 @@ data class VideoHeader (
     var `sentAt`: kotlin.ULong
     
 ){
+     fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_videoheader_encode(FfiConverterTypeVideoHeader.lower(this),
+        _status)
+}
+    )
+    }
+    
+
     
 
     
@@ -8095,8 +8921,8 @@ sealed class Blob {
     }
     
     /**
-     * An image of an agent thread's item, as the file holds it (PNG or JPEG), keyed by the path `fetchItemImage` asked
-     * for.
+     * An image of an agent thread's item, as the file holds it (PNG or JPEG), keyed by the path
+     * `ThreadAction.fetchImage` asked for.
      */
     data class AgentImage(
         val `path`: kotlin.String, 
@@ -8112,6 +8938,19 @@ sealed class Blob {
     
 
     
+    
+    /**
+     * A key longer than a u16 counts is cut at the last character that fits.
+     */ fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_blob_encode(FfiConverterTypeBlob.lower(this),
+        _status)
+}
+    )
+    }
+    
+
     
 
 
@@ -8329,6 +9168,7 @@ enum class Channel {
     PONG,
     REPORT,
     VIDEO_PART,
+    TUNNEL,
     BOTTLE;
 
     
@@ -8403,7 +9243,7 @@ public object FfiConverterTypeCodeRejection: FfiConverterRustBuffer<CodeRejectio
 
 
 /**
- * Client → host control messages, the CBOR on `RelayChannel.control` (`Host/Protocol/v1.md`, section 5.1). Input
+ * Client → host control messages, the CBOR on `Channel.control` (`Host/Protocol/v1.md`, section 5.1). Input
  * events and attachments aren't here: see `InputEvent` and `Blob`. Closing the relay connection ends the session.
  */
 sealed class ControlRequest {
@@ -8519,10 +9359,12 @@ sealed class ControlRequest {
     
     
     /**
-     * Changes `SessionOptions.maxBitrate` while the session runs.
+     * Changes `SessionOptions.maxBitrate`, `maxFps` and `frameSpread` while the session runs.
      */
     data class SetMaxBitrate(
-        val `bitrate`: app.pinnace.core.ffi.Integer) : ControlRequest()
+        val `bitrate`: app.pinnace.core.ffi.Integer, 
+        val `maxFps`: app.pinnace.core.ffi.Integer? = null , 
+        val `frameSpread`: app.pinnace.core.ffi.Integer) : ControlRequest()
         
     {
         
@@ -8569,11 +9411,10 @@ sealed class ControlRequest {
     
     
     /**
-     * Asks for the items of top-level menu `index`, answered with `menu`.
+     * Asks for the items of the menu `source` names, answered with `menu`, or `menuFailed`.
      */
     data class FetchMenu(
-        val `pid`: kotlin.Int, 
-        val `index`: app.pinnace.core.ffi.Integer) : ControlRequest()
+        val `source`: app.pinnace.core.ffi.MenuSource) : ControlRequest()
         
     {
         
@@ -8582,11 +9423,13 @@ sealed class ControlRequest {
     }
     
     /**
-     * Chooses the item at `path` (see `MenuItem`) as if clicked.
+     * Chooses the item at index path `item` of the menu `source` names (see `MenuItem`) as if clicked. Answered only
+     * when it fails, with `menuFailed`; a window a Dock menu's item brings forward comes to the session's display as
+     * with `awaitingWindow`.
      */
     data class PressMenuItem(
-        val `pid`: kotlin.Int, 
-        val `path`: List<app.pinnace.core.ffi.Integer>) : ControlRequest()
+        val `source`: app.pinnace.core.ffi.MenuSource, 
+        val `item`: List<app.pinnace.core.ffi.Integer>) : ControlRequest()
         
     {
         
@@ -8668,8 +9511,8 @@ sealed class ControlRequest {
     
     /**
      * Types the Mac's login password into the lock screen or into the Mac's authentication prompt (the one that offers
-     * the password in place of Touch ID), once the host has checked it. Answered with `screenUnlocked` for the screen,
-     * with the prompt going away (`authPrompt` without text) for the prompt, or with `unlockFailed`.
+     * the password in place of Touch ID), once the host has checked it. Answered with `screenLock` without a user for
+     * the screen, with the prompt going away (`authPrompt` without text) for the prompt, or with `unlockFailed`.
      */
     data class Unlock(
         val `password`: kotlin.String, 
@@ -8707,33 +9550,6 @@ sealed class ControlRequest {
     }
     
     /**
-     * Asks for the menu of the Dock tile of the app at `path`, a `LauncherApp`'s, as a right-click opens it. Answered
-     * with `dockMenu`, or `menuFailed`.
-     */
-    data class FetchDockMenu(
-        val `path`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Chooses the item at index path `item` of that menu (see `MenuItem`) as if clicked. Answered only when it fails,
-     * with `menuFailed`; a window it brings forward comes to the session's display as with `awaitingWindow`.
-     */
-    data class PressDockMenuItem(
-        val `path`: kotlin.String, 
-        val `item`: List<app.pinnace.core.ffi.Integer>) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
      * Sets the continuous value of the Touch Bar slider at `path`.
      */
     data class SetTouchBarValue(
@@ -8760,34 +9576,8 @@ sealed class ControlRequest {
     }
     
     /**
-     * Starts pushing thread `id` as `threadUpdate`s; the first has `reset` and every item of the thread.
-     */
-    data class WatchThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Stops pushing thread `id`.
-     */
-    data class UnwatchThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
      * Creates a thread in `cwd` with no message, answered with `threadStarted`. The client sends its first prompt with
-     * `sendPrompt` once the thread exists, so a draft that is never sent leaves no thread behind.
+     * `thread` once the thread exists, so a draft that is never sent leaves no thread behind.
      */
     data class StartThread(
         val `provider`: kotlin.String, 
@@ -8800,60 +9590,12 @@ sealed class ControlRequest {
     }
     
     /**
-     * Sends one prompt to thread `id`, with the settings the client chose. They stay for the thread from this turn on.
-     * While a turn runs, the text is steered into it and the settings wait for the next turn.
+     * Does `action` to thread `id` of `provider`. A failure is answered with `threadError`.
      */
-    data class SendPrompt(
+    data class Thread(
         val `provider`: kotlin.String, 
         val `id`: kotlin.String, 
-        val `text`: kotlin.String, 
-        val `images`: List<kotlin.ByteArray>, 
-        val `settings`: app.pinnace.core.ffi.AgentSettings) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Answers the request `request` of thread `id` with `decision`. `text` is the reason for a denial, which goes to the
-     * model as a steer. `answers` has one list per question, in the order the request gave them.
-     */
-    data class AnswerRequest(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `request`: kotlin.String, 
-        val `decision`: app.pinnace.core.ffi.Decision, 
-        val `text`: kotlin.String?, 
-        val `answers`: List<List<kotlin.String>>) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Interrupts the turn that runs in thread `id`.
-     */
-    data class InterruptThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Renames thread `id`.
-     */
-    data class RenameThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `title`: kotlin.String) : ControlRequest()
+        val `action`: app.pinnace.core.ffi.ThreadAction) : ControlRequest()
         
     {
         
@@ -8874,81 +9616,16 @@ sealed class ControlRequest {
     }
     
     /**
-     * Forks thread `id` into a new one, answered with `threadStarted`.
+     * Ends the session on purpose, as leaving it in the app does: the host locks the Mac at once. A dropped connection
+     * leaves the Mac unlocked for a while, in case the client comes back. Heard from `admitted` on.
      */
-    data class ForkThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
+    object Leave : ControlRequest()
+    
     
     /**
-     * Reverts thread `id` to before the user item `before_item`, answered with `threadUpdate` and `reset`.
+     * Puts `text` on the Mac's pasteboard, as copying it there would; only the operating session's is heard.
      */
-    data class RevertThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `beforeItem`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Compacts the context of thread `id`; its progress arrives as a compaction item.
-     */
-    data class CompactThread(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Starts a code review of thread `id`, answered with `threadStarted`.
-     */
-    data class StartReview(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `target`: app.pinnace.core.ffi.AgentReviewTarget) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Asks for the image at `path` of an item of thread `id`, answered with an `agentImage` blob. Only paths that appear
-     * in the thread's items are read.
-     */
-    data class FetchItemImage(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `path`: kotlin.String) : ControlRequest()
-        
-    {
-        
-
-        companion object
-    }
-    
-    /**
-     * Writes `text` to the command item `item` of thread `id` that waits for input.
-     */
-    data class SendTerminalInput(
-        val `provider`: kotlin.String, 
-        val `id`: kotlin.String, 
-        val `item`: kotlin.String, 
+    data class SetPasteboard(
         val `text`: kotlin.String) : ControlRequest()
         
     {
@@ -8958,16 +9635,51 @@ sealed class ControlRequest {
     }
     
     /**
-     * Ends the session on purpose, as leaving it in the app does: the host locks the Mac at once. A dropped connection
-     * leaves the Mac unlocked for a while, in case the client comes back. Heard from `admitted` on.
+     * Asks the host to relay its developer tools to this client's own device over this connection, in tunnel frames,
+     * and gives the device's pairing advert as the device announces it now. Sent again on the same connection whenever
+     * the device renames its advert, about every half minute. Of one client's connections that asked, the one that
+     * asked last carries them.
      */
-    object Leave : ControlRequest()
-    
+    data class BridgeDevice(
+        val v1: app.pinnace.core.ffi.PairingAdvert) : ControlRequest()
+        
+    {
+        
+
+        companion object
+    }
     
 
     
 
     
+    
+    /**
+     * The CBOR a control frame carries. The core frames it, deflating it when big. Every message the types can hold
+     * has an encoding: the profile leaves out only what they don't derive.
+     */ fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_controlrequest_encode(FfiConverterTypeControlRequest.lower(this),
+        _status)
+}
+    )
+    }
+    
+
+    
+    /**
+     * The phases this request may be sent in (section 6). A request outside them is a protocol violation.
+     */ fun `phases`(): List<RelayPhase> {
+            return FfiConverterSequenceTypeRelayPhase.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_controlrequest_phases(FfiConverterTypeControlRequest.lower(this),
+        _status)
+}
+    )
+    }
+    
+
     
 
 
@@ -9008,6 +9720,8 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             10 -> ControlRequest.RequestKeyframe
             11 -> ControlRequest.SetMaxBitrate(
                 FfiConverterTypeInteger.read(buf),
+                FfiConverterOptionalTypeInteger.read(buf),
+                FfiConverterTypeInteger.read(buf),
                 )
             12 -> ControlRequest.SetFitsContent(
                 FfiConverterBoolean.read(buf),
@@ -9018,11 +9732,10 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             14 -> ControlRequest.LeaveTextInput
             15 -> ControlRequest.FetchMenuBar
             16 -> ControlRequest.FetchMenu(
-                FfiConverterInt.read(buf),
-                FfiConverterTypeInteger.read(buf),
+                FfiConverterTypeMenuSource.read(buf),
                 )
             17 -> ControlRequest.PressMenuItem(
-                FfiConverterInt.read(buf),
+                FfiConverterTypeMenuSource.read(buf),
                 FfiConverterSequenceTypeInteger.read(buf),
                 )
             18 -> ControlRequest.FetchTouchBar
@@ -9052,90 +9765,33 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             26 -> ControlRequest.CaptureFailed(
                 FfiConverterTypeCaptureFailure.read(buf),
                 )
-            27 -> ControlRequest.FetchDockMenu(
-                FfiConverterString.read(buf),
-                )
-            28 -> ControlRequest.PressDockMenuItem(
-                FfiConverterString.read(buf),
-                FfiConverterSequenceTypeInteger.read(buf),
-                )
-            29 -> ControlRequest.SetTouchBarValue(
+            27 -> ControlRequest.SetTouchBarValue(
                 FfiConverterInt.read(buf),
                 FfiConverterSequenceTypeInteger.read(buf),
                 FfiConverterDouble.read(buf),
                 )
-            30 -> ControlRequest.FetchThreads(
+            28 -> ControlRequest.FetchThreads(
                 FfiConverterOptionalString.read(buf),
                 )
-            31 -> ControlRequest.WatchThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            32 -> ControlRequest.UnwatchThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            33 -> ControlRequest.StartThread(
+            29 -> ControlRequest.StartThread(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            34 -> ControlRequest.SendPrompt(
+            30 -> ControlRequest.Thread(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterSequenceByteArray.read(buf),
-                FfiConverterTypeAgentSettings.read(buf),
+                FfiConverterTypeThreadAction.read(buf),
                 )
-            35 -> ControlRequest.AnswerRequest(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterTypeDecision.read(buf),
-                FfiConverterOptionalString.read(buf),
-                FfiConverterSequenceSequenceString.read(buf),
-                )
-            36 -> ControlRequest.InterruptThread(
-                FfiConverterString.read(buf),
+            31 -> ControlRequest.FetchModels(
                 FfiConverterString.read(buf),
                 )
-            37 -> ControlRequest.RenameThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            38 -> ControlRequest.FetchModels(
+            32 -> ControlRequest.Leave
+            33 -> ControlRequest.SetPasteboard(
                 FfiConverterString.read(buf),
                 )
-            39 -> ControlRequest.ForkThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
+            34 -> ControlRequest.BridgeDevice(
+                FfiConverterTypePairingAdvert.read(buf),
                 )
-            40 -> ControlRequest.RevertThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            41 -> ControlRequest.CompactThread(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            42 -> ControlRequest.StartReview(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterTypeAgentReviewTarget.read(buf),
-                )
-            43 -> ControlRequest.FetchItemImage(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            44 -> ControlRequest.SendTerminalInput(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            45 -> ControlRequest.Leave
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -9216,6 +9872,8 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             (
                 4UL
                 + FfiConverterTypeInteger.allocationSize(value.`bitrate`)
+                + FfiConverterOptionalTypeInteger.allocationSize(value.`maxFps`)
+                + FfiConverterTypeInteger.allocationSize(value.`frameSpread`)
             )
         }
         is ControlRequest.SetFitsContent -> {
@@ -9248,16 +9906,15 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-                + FfiConverterInt.allocationSize(value.`pid`)
-                + FfiConverterTypeInteger.allocationSize(value.`index`)
+                + FfiConverterTypeMenuSource.allocationSize(value.`source`)
             )
         }
         is ControlRequest.PressMenuItem -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-                + FfiConverterInt.allocationSize(value.`pid`)
-                + FfiConverterSequenceTypeInteger.allocationSize(value.`path`)
+                + FfiConverterTypeMenuSource.allocationSize(value.`source`)
+                + FfiConverterSequenceTypeInteger.allocationSize(value.`item`)
             )
         }
         is ControlRequest.FetchTouchBar -> {
@@ -9324,21 +9981,6 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 + FfiConverterTypeCaptureFailure.allocationSize(value.`reason`)
             )
         }
-        is ControlRequest.FetchDockMenu -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`path`)
-            )
-        }
-        is ControlRequest.PressDockMenuItem -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`path`)
-                + FfiConverterSequenceTypeInteger.allocationSize(value.`item`)
-            )
-        }
         is ControlRequest.SetTouchBarValue -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -9355,22 +9997,6 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 + FfiConverterOptionalString.allocationSize(value.`provider`)
             )
         }
-        is ControlRequest.WatchThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-            )
-        }
-        is ControlRequest.UnwatchThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-            )
-        }
         is ControlRequest.StartThread -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -9379,44 +10005,13 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 + FfiConverterOptionalString.allocationSize(value.`cwd`)
             )
         }
-        is ControlRequest.SendPrompt -> {
+        is ControlRequest.Thread -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`provider`)
                 + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`text`)
-                + FfiConverterSequenceByteArray.allocationSize(value.`images`)
-                + FfiConverterTypeAgentSettings.allocationSize(value.`settings`)
-            )
-        }
-        is ControlRequest.AnswerRequest -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`request`)
-                + FfiConverterTypeDecision.allocationSize(value.`decision`)
-                + FfiConverterOptionalString.allocationSize(value.`text`)
-                + FfiConverterSequenceSequenceString.allocationSize(value.`answers`)
-            )
-        }
-        is ControlRequest.InterruptThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-            )
-        }
-        is ControlRequest.RenameThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`title`)
+                + FfiConverterTypeThreadAction.allocationSize(value.`action`)
             )
         }
         is ControlRequest.FetchModels -> {
@@ -9426,63 +10021,24 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 + FfiConverterString.allocationSize(value.`provider`)
             )
         }
-        is ControlRequest.ForkThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-            )
-        }
-        is ControlRequest.RevertThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`beforeItem`)
-            )
-        }
-        is ControlRequest.CompactThread -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-            )
-        }
-        is ControlRequest.StartReview -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterTypeAgentReviewTarget.allocationSize(value.`target`)
-            )
-        }
-        is ControlRequest.FetchItemImage -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`path`)
-            )
-        }
-        is ControlRequest.SendTerminalInput -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`provider`)
-                + FfiConverterString.allocationSize(value.`id`)
-                + FfiConverterString.allocationSize(value.`item`)
-                + FfiConverterString.allocationSize(value.`text`)
-            )
-        }
         is ControlRequest.Leave -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
+            )
+        }
+        is ControlRequest.SetPasteboard -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is ControlRequest.BridgeDevice -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypePairingAdvert.allocationSize(value.v1)
             )
         }
     }
@@ -9542,6 +10098,8 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             is ControlRequest.SetMaxBitrate -> {
                 buf.putInt(11)
                 FfiConverterTypeInteger.write(value.`bitrate`, buf)
+                FfiConverterOptionalTypeInteger.write(value.`maxFps`, buf)
+                FfiConverterTypeInteger.write(value.`frameSpread`, buf)
                 Unit
             }
             is ControlRequest.SetFitsContent -> {
@@ -9564,14 +10122,13 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
             }
             is ControlRequest.FetchMenu -> {
                 buf.putInt(16)
-                FfiConverterInt.write(value.`pid`, buf)
-                FfiConverterTypeInteger.write(value.`index`, buf)
+                FfiConverterTypeMenuSource.write(value.`source`, buf)
                 Unit
             }
             is ControlRequest.PressMenuItem -> {
                 buf.putInt(17)
-                FfiConverterInt.write(value.`pid`, buf)
-                FfiConverterSequenceTypeInteger.write(value.`path`, buf)
+                FfiConverterTypeMenuSource.write(value.`source`, buf)
+                FfiConverterSequenceTypeInteger.write(value.`item`, buf)
                 Unit
             }
             is ControlRequest.FetchTouchBar -> {
@@ -9620,127 +10177,48 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
                 FfiConverterTypeCaptureFailure.write(value.`reason`, buf)
                 Unit
             }
-            is ControlRequest.FetchDockMenu -> {
-                buf.putInt(27)
-                FfiConverterString.write(value.`path`, buf)
-                Unit
-            }
-            is ControlRequest.PressDockMenuItem -> {
-                buf.putInt(28)
-                FfiConverterString.write(value.`path`, buf)
-                FfiConverterSequenceTypeInteger.write(value.`item`, buf)
-                Unit
-            }
             is ControlRequest.SetTouchBarValue -> {
-                buf.putInt(29)
+                buf.putInt(27)
                 FfiConverterInt.write(value.`pid`, buf)
                 FfiConverterSequenceTypeInteger.write(value.`path`, buf)
                 FfiConverterDouble.write(value.`value`, buf)
                 Unit
             }
             is ControlRequest.FetchThreads -> {
-                buf.putInt(30)
+                buf.putInt(28)
                 FfiConverterOptionalString.write(value.`provider`, buf)
                 Unit
             }
-            is ControlRequest.WatchThread -> {
-                buf.putInt(31)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                Unit
-            }
-            is ControlRequest.UnwatchThread -> {
-                buf.putInt(32)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                Unit
-            }
             is ControlRequest.StartThread -> {
-                buf.putInt(33)
+                buf.putInt(29)
                 FfiConverterString.write(value.`provider`, buf)
                 FfiConverterOptionalString.write(value.`cwd`, buf)
                 Unit
             }
-            is ControlRequest.SendPrompt -> {
-                buf.putInt(34)
+            is ControlRequest.Thread -> {
+                buf.putInt(30)
                 FfiConverterString.write(value.`provider`, buf)
                 FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`text`, buf)
-                FfiConverterSequenceByteArray.write(value.`images`, buf)
-                FfiConverterTypeAgentSettings.write(value.`settings`, buf)
-                Unit
-            }
-            is ControlRequest.AnswerRequest -> {
-                buf.putInt(35)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`request`, buf)
-                FfiConverterTypeDecision.write(value.`decision`, buf)
-                FfiConverterOptionalString.write(value.`text`, buf)
-                FfiConverterSequenceSequenceString.write(value.`answers`, buf)
-                Unit
-            }
-            is ControlRequest.InterruptThread -> {
-                buf.putInt(36)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                Unit
-            }
-            is ControlRequest.RenameThread -> {
-                buf.putInt(37)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`title`, buf)
+                FfiConverterTypeThreadAction.write(value.`action`, buf)
                 Unit
             }
             is ControlRequest.FetchModels -> {
-                buf.putInt(38)
+                buf.putInt(31)
                 FfiConverterString.write(value.`provider`, buf)
-                Unit
-            }
-            is ControlRequest.ForkThread -> {
-                buf.putInt(39)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                Unit
-            }
-            is ControlRequest.RevertThread -> {
-                buf.putInt(40)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`beforeItem`, buf)
-                Unit
-            }
-            is ControlRequest.CompactThread -> {
-                buf.putInt(41)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                Unit
-            }
-            is ControlRequest.StartReview -> {
-                buf.putInt(42)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterTypeAgentReviewTarget.write(value.`target`, buf)
-                Unit
-            }
-            is ControlRequest.FetchItemImage -> {
-                buf.putInt(43)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`path`, buf)
-                Unit
-            }
-            is ControlRequest.SendTerminalInput -> {
-                buf.putInt(44)
-                FfiConverterString.write(value.`provider`, buf)
-                FfiConverterString.write(value.`id`, buf)
-                FfiConverterString.write(value.`item`, buf)
-                FfiConverterString.write(value.`text`, buf)
                 Unit
             }
             is ControlRequest.Leave -> {
-                buf.putInt(45)
+                buf.putInt(32)
+                Unit
+            }
+            is ControlRequest.SetPasteboard -> {
+                buf.putInt(33)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is ControlRequest.BridgeDevice -> {
+                buf.putInt(34)
+                FfiConverterTypePairingAdvert.write(value.v1, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -9752,7 +10230,7 @@ public object FfiConverterTypeControlRequest : FfiConverterRustBuffer<ControlReq
 
 
 /**
- * Host → client control messages, the CBOR on `RelayChannel.control` (`Host/Protocol/v1.md`, section 5.2). Pictures of
+ * Host → client control messages, the CBOR on `Channel.control` (`Host/Protocol/v1.md`, section 5.2). Pictures of
  * the Mac, such as the preview and app icons, arrive as `Blob`s instead.
  */
 sealed class ControlResponse {
@@ -9934,11 +10412,10 @@ sealed class ControlResponse {
     }
     
     /**
-     * The items of one top-level menu, answering `fetchMenu`.
+     * The items of the menu `source` names, answering `fetchMenu`.
      */
     data class Menu(
-        val `pid`: kotlin.Int, 
-        val `index`: app.pinnace.core.ffi.Integer, 
+        val `source`: app.pinnace.core.ffi.MenuSource, 
         val `items`: List<app.pinnace.core.ffi.MenuItem>) : ControlResponse()
         
     {
@@ -10077,23 +10554,17 @@ sealed class ControlResponse {
     }
     
     /**
-     * The Mac's screen is locked, and `user`'s password unlocks it: sent right after `sessionReady` if it is, and
-     * whenever it locks.
+     * Whether the Mac's screen is locked: by `user`, whose password unlocks it, or not at all when nil. Sent as the
+     * session starts, after `controller`, and whenever it locks or unlocks, at the Mac or answering `unlock`.
      */
-    data class ScreenLocked(
-        val `user`: app.pinnace.core.ffi.MacUser) : ControlResponse()
+    data class ScreenLock(
+        val `user`: app.pinnace.core.ffi.MacUser?) : ControlResponse()
         
     {
         
 
         companion object
     }
-    
-    /**
-     * The Mac's screen unlocked, at the Mac or answering `unlock`.
-     */
-    object ScreenUnlocked : ControlResponse()
-    
     
     /**
      * `unlock` didn't type its password, so the screen or the prompt is as it was.
@@ -10109,7 +10580,7 @@ sealed class ControlResponse {
     
     /**
      * What the host wants from the phone's camera now, nil when nothing; sent again whenever it changes. The phone
-     * answers with `captureState`, or `captureFailed`, and sends its camera's pictures on `video` meanwhile.
+     * sends its camera's pictures on `video` meanwhile, or answers with `captureFailed`.
      */
     data class CaptureWanted(
         val `camera`: app.pinnace.core.ffi.CameraWant?) : ControlResponse()
@@ -10125,19 +10596,6 @@ sealed class ControlResponse {
      */
     object RequestCameraKeyframe : ControlResponse()
     
-    
-    /**
-     * The menu of the Dock tile of the app at `path`, as a right-click opens it, answering `fetchDockMenu`.
-     */
-    data class DockMenu(
-        val `path`: kotlin.String, 
-        val `items`: List<app.pinnace.core.ffi.MenuItem>) : ControlResponse()
-        
-    {
-        
-
-        companion object
-    }
     
     /**
      * Where the active window's traffic-light button cluster sits on the phone's display, in fractions of its width
@@ -10231,10 +10689,35 @@ sealed class ControlResponse {
         companion object
     }
     
+    /**
+     * Text was copied on the Mac, sent to the operating session for the client's own pasteboard.
+     */
+    data class Pasteboard(
+        val `text`: kotlin.String) : ControlResponse()
+        
+    {
+        
 
+        companion object
+    }
     
 
     
+
+    
+    
+    /**
+     * The CBOR a control frame carries, like `ControlRequest.encode`.
+     */ fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_controlresponse_encode(FfiConverterTypeControlResponse.lower(this),
+        _status)
+}
+    )
+    }
+    
+
     
 
 
@@ -10292,8 +10775,7 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
                 FfiConverterTypeMenuBar.read(buf),
                 )
             16 -> ControlResponse.Menu(
-                FfiConverterInt.read(buf),
-                FfiConverterTypeInteger.read(buf),
+                FfiConverterTypeMenuSource.read(buf),
                 FfiConverterSequenceTypeMenuItem.read(buf),
                 )
             17 -> ControlResponse.MenuFailed(
@@ -10327,46 +10809,44 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
             28 -> ControlResponse.TextInputMoved(
                 FfiConverterTypeTextInputState.read(buf),
                 )
-            29 -> ControlResponse.ScreenLocked(
-                FfiConverterTypeMacUser.read(buf),
+            29 -> ControlResponse.ScreenLock(
+                FfiConverterOptionalTypeMacUser.read(buf),
                 )
-            30 -> ControlResponse.ScreenUnlocked
-            31 -> ControlResponse.UnlockFailed(
+            30 -> ControlResponse.UnlockFailed(
                 FfiConverterTypeUnlockFailure.read(buf),
                 )
-            32 -> ControlResponse.CaptureWanted(
+            31 -> ControlResponse.CaptureWanted(
                 FfiConverterOptionalTypeCameraWant.read(buf),
                 )
-            33 -> ControlResponse.RequestCameraKeyframe
-            34 -> ControlResponse.DockMenu(
-                FfiConverterString.read(buf),
-                FfiConverterSequenceTypeMenuItem.read(buf),
-                )
-            35 -> ControlResponse.CloseButton(
+            32 -> ControlResponse.RequestCameraKeyframe
+            33 -> ControlResponse.CloseButton(
                 FfiConverterOptionalTypeWireRect.read(buf),
                 )
-            36 -> ControlResponse.Threads(
+            34 -> ControlResponse.Threads(
                 FfiConverterSequenceTypeAgentThread.read(buf),
                 )
-            37 -> ControlResponse.ThreadUpdate(
+            35 -> ControlResponse.ThreadUpdate(
                 FfiConverterTypeAgentThread.read(buf),
                 FfiConverterBoolean.read(buf),
                 FfiConverterSequenceTypeAgentItem.read(buf),
                 )
-            38 -> ControlResponse.ThreadStarted(
+            36 -> ControlResponse.ThreadStarted(
                 FfiConverterTypeAgentThread.read(buf),
                 )
-            39 -> ControlResponse.Models(
+            37 -> ControlResponse.Models(
                 FfiConverterString.read(buf),
                 FfiConverterSequenceTypeAgentModel.read(buf),
                 )
-            40 -> ControlResponse.ThreadError(
+            38 -> ControlResponse.ThreadError(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterTypeFailure.read(buf),
                 )
-            41 -> ControlResponse.AuthPrompt(
+            39 -> ControlResponse.AuthPrompt(
                 FfiConverterOptionalString.read(buf),
+                )
+            40 -> ControlResponse.Pasteboard(
+                FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -10484,8 +10964,7 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-                + FfiConverterInt.allocationSize(value.`pid`)
-                + FfiConverterTypeInteger.allocationSize(value.`index`)
+                + FfiConverterTypeMenuSource.allocationSize(value.`source`)
                 + FfiConverterSequenceTypeMenuItem.allocationSize(value.`items`)
             )
         }
@@ -10571,17 +11050,11 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
                 + FfiConverterTypeTextInputState.allocationSize(value.`state`)
             )
         }
-        is ControlResponse.ScreenLocked -> {
+        is ControlResponse.ScreenLock -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-                + FfiConverterTypeMacUser.allocationSize(value.`user`)
-            )
-        }
-        is ControlResponse.ScreenUnlocked -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
+                + FfiConverterOptionalTypeMacUser.allocationSize(value.`user`)
             )
         }
         is ControlResponse.UnlockFailed -> {
@@ -10602,14 +11075,6 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-            )
-        }
-        is ControlResponse.DockMenu -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`path`)
-                + FfiConverterSequenceTypeMenuItem.allocationSize(value.`items`)
             )
         }
         is ControlResponse.CloseButton -> {
@@ -10664,6 +11129,13 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
             (
                 4UL
                 + FfiConverterOptionalString.allocationSize(value.`text`)
+            )
+        }
+        is ControlResponse.Pasteboard -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
             )
         }
     }
@@ -10749,8 +11221,7 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
             }
             is ControlResponse.Menu -> {
                 buf.putInt(16)
-                FfiConverterInt.write(value.`pid`, buf)
-                FfiConverterTypeInteger.write(value.`index`, buf)
+                FfiConverterTypeMenuSource.write(value.`source`, buf)
                 FfiConverterSequenceTypeMenuItem.write(value.`items`, buf)
                 Unit
             }
@@ -10812,73 +11283,68 @@ public object FfiConverterTypeControlResponse : FfiConverterRustBuffer<ControlRe
                 FfiConverterTypeTextInputState.write(value.`state`, buf)
                 Unit
             }
-            is ControlResponse.ScreenLocked -> {
+            is ControlResponse.ScreenLock -> {
                 buf.putInt(29)
-                FfiConverterTypeMacUser.write(value.`user`, buf)
-                Unit
-            }
-            is ControlResponse.ScreenUnlocked -> {
-                buf.putInt(30)
+                FfiConverterOptionalTypeMacUser.write(value.`user`, buf)
                 Unit
             }
             is ControlResponse.UnlockFailed -> {
-                buf.putInt(31)
+                buf.putInt(30)
                 FfiConverterTypeUnlockFailure.write(value.`reason`, buf)
                 Unit
             }
             is ControlResponse.CaptureWanted -> {
-                buf.putInt(32)
+                buf.putInt(31)
                 FfiConverterOptionalTypeCameraWant.write(value.`camera`, buf)
                 Unit
             }
             is ControlResponse.RequestCameraKeyframe -> {
-                buf.putInt(33)
-                Unit
-            }
-            is ControlResponse.DockMenu -> {
-                buf.putInt(34)
-                FfiConverterString.write(value.`path`, buf)
-                FfiConverterSequenceTypeMenuItem.write(value.`items`, buf)
+                buf.putInt(32)
                 Unit
             }
             is ControlResponse.CloseButton -> {
-                buf.putInt(35)
+                buf.putInt(33)
                 FfiConverterOptionalTypeWireRect.write(value.`rect`, buf)
                 Unit
             }
             is ControlResponse.Threads -> {
-                buf.putInt(36)
+                buf.putInt(34)
                 FfiConverterSequenceTypeAgentThread.write(value.`threads`, buf)
                 Unit
             }
             is ControlResponse.ThreadUpdate -> {
-                buf.putInt(37)
+                buf.putInt(35)
                 FfiConverterTypeAgentThread.write(value.`thread`, buf)
                 FfiConverterBoolean.write(value.`reset`, buf)
                 FfiConverterSequenceTypeAgentItem.write(value.`items`, buf)
                 Unit
             }
             is ControlResponse.ThreadStarted -> {
-                buf.putInt(38)
+                buf.putInt(36)
                 FfiConverterTypeAgentThread.write(value.`thread`, buf)
                 Unit
             }
             is ControlResponse.Models -> {
-                buf.putInt(39)
+                buf.putInt(37)
                 FfiConverterString.write(value.`provider`, buf)
                 FfiConverterSequenceTypeAgentModel.write(value.`models`, buf)
                 Unit
             }
             is ControlResponse.ThreadError -> {
-                buf.putInt(40)
+                buf.putInt(38)
                 FfiConverterString.write(value.`provider`, buf)
                 FfiConverterOptionalString.write(value.`id`, buf)
                 FfiConverterTypeFailure.write(value.`failure`, buf)
                 Unit
             }
             is ControlResponse.AuthPrompt -> {
-                buf.putInt(41)
+                buf.putInt(39)
                 FfiConverterOptionalString.write(value.`text`, buf)
+                Unit
+            }
+            is ControlResponse.Pasteboard -> {
+                buf.putInt(40)
+                FfiConverterString.write(value.`text`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -11587,11 +12053,7 @@ enum class HostFeature {
     /**
      * The Mac has the phone's camera among its own, and may send `captureWanted`.
      */
-    CAMERA,
-    /**
-     * Agent threads (`fetchThreads`, `watchThread`, `sendPrompt` and the rest).
-     */
-    AGENTS;
+    CAMERA;
 
     
 
@@ -11718,6 +12180,16 @@ sealed class InputEvent {
     
 
     
+     fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_inputevent_encode(FfiConverterTypeInputEvent.lower(this),
+        _status)
+}
+    )
+    }
+    
+
     
 
 
@@ -12000,6 +12472,103 @@ public object FfiConverterTypeMapping: FfiConverterRustBuffer<Mapping> {
 
 
 /**
+ * The menu `fetchMenu` and `pressMenuItem` are about.
+ */
+sealed class MenuSource {
+    
+    /**
+     * Top-level menu `index` of the menu bar of app `pid`, a `MenuBar`'s.
+     */
+    data class Bar(
+        val `pid`: kotlin.Int, 
+        val `index`: app.pinnace.core.ffi.Integer) : MenuSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The menu of the Dock tile of the app at `path`, a `DockApp`'s, as a right-click opens it. The Mac shows it for
+     * about half a second as it is read.
+     */
+    data class Dock(
+        val `path`: kotlin.String) : MenuSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMenuSource : FfiConverterRustBuffer<MenuSource>{
+    override fun read(buf: ByteBuffer): MenuSource {
+        return when(buf.getInt()) {
+            1 -> MenuSource.Bar(
+                FfiConverterInt.read(buf),
+                FfiConverterTypeInteger.read(buf),
+                )
+            2 -> MenuSource.Dock(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: MenuSource): ULong = when(value) {
+        is MenuSource.Bar -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`pid`)
+                + FfiConverterTypeInteger.allocationSize(value.`index`)
+            )
+        }
+        is MenuSource.Dock -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`path`)
+            )
+        }
+    }
+
+    override fun write(value: MenuSource, buf: ByteBuffer) {
+        when(value) {
+            is MenuSource.Bar -> {
+                buf.putInt(1)
+                FfiConverterInt.write(value.`pid`, buf)
+                FfiConverterTypeInteger.write(value.`index`, buf)
+                Unit
+            }
+            is MenuSource.Dock -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`path`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * Which end committed. The number goes into the commitment.
  */
 
@@ -12085,6 +12654,19 @@ public object FfiConverterTypePathKind: FfiConverterRustBuffer<PathKind> {
 sealed class PinnaceException: kotlin.Exception() {
     
     /**
+     * The peer speaks another protocol version than `own`.
+     */
+    class VersionMismatch(
+        
+        val `peer`: kotlin.UByte, 
+        
+        val `own`: kotlin.UByte
+        ) : PinnaceException() {
+        override val message
+            get() = "peer=${ `peer` }, own=${ `own` }"
+    }
+    
+    /**
      * The peer broke the protocol.
      */
     class Protocol(
@@ -12167,20 +12749,24 @@ public object FfiConverterTypePinnaceError : FfiConverterRustBuffer<PinnaceExcep
         
 
         return when(buf.getInt()) {
-            1 -> PinnaceException.Protocol(
+            1 -> PinnaceException.VersionMismatch(
+                FfiConverterUByte.read(buf),
+                FfiConverterUByte.read(buf),
+                )
+            2 -> PinnaceException.Protocol(
                 FfiConverterString.read(buf),
                 )
-            2 -> PinnaceException.Dead(
+            3 -> PinnaceException.Dead(
                 FfiConverterString.read(buf),
                 )
-            3 -> PinnaceException.Closed()
-            4 -> PinnaceException.Network(
+            4 -> PinnaceException.Closed()
+            5 -> PinnaceException.Network(
                 FfiConverterString.read(buf),
                 )
-            5 -> PinnaceException.Identity(
+            6 -> PinnaceException.Identity(
                 FfiConverterString.read(buf),
                 )
-            6 -> PinnaceException.Tailnet(
+            7 -> PinnaceException.Tailnet(
                 FfiConverterTypeTailnetProblem.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
@@ -12189,6 +12775,12 @@ public object FfiConverterTypePinnaceError : FfiConverterRustBuffer<PinnaceExcep
 
     override fun allocationSize(value: PinnaceException): ULong {
         return when(value) {
+            is PinnaceException.VersionMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterUByte.allocationSize(value.`peer`)
+                + FfiConverterUByte.allocationSize(value.`own`)
+            )
             is PinnaceException.Protocol -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
@@ -12223,32 +12815,38 @@ public object FfiConverterTypePinnaceError : FfiConverterRustBuffer<PinnaceExcep
 
     override fun write(value: PinnaceException, buf: ByteBuffer) {
         when(value) {
-            is PinnaceException.Protocol -> {
+            is PinnaceException.VersionMismatch -> {
                 buf.putInt(1)
-                FfiConverterString.write(value.`detail`, buf)
+                FfiConverterUByte.write(value.`peer`, buf)
+                FfiConverterUByte.write(value.`own`, buf)
                 Unit
             }
-            is PinnaceException.Dead -> {
+            is PinnaceException.Protocol -> {
                 buf.putInt(2)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is PinnaceException.Closed -> {
+            is PinnaceException.Dead -> {
                 buf.putInt(3)
-                Unit
-            }
-            is PinnaceException.Network -> {
-                buf.putInt(4)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is PinnaceException.Identity -> {
+            is PinnaceException.Closed -> {
+                buf.putInt(4)
+                Unit
+            }
+            is PinnaceException.Network -> {
                 buf.putInt(5)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is PinnaceException.Tailnet -> {
+            is PinnaceException.Identity -> {
                 buf.putInt(6)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+            is PinnaceException.Tailnet -> {
+                buf.putInt(7)
                 FfiConverterTypeTailnetProblem.write(value.`problem`, buf)
                 Unit
             }
@@ -12256,6 +12854,57 @@ public object FfiConverterTypePinnaceError : FfiConverterRustBuffer<PinnaceExcep
     }
 
 }
+
+
+
+/**
+ * The phases of a relay connection, in order (`Host/Protocol/v1.md`, section 6).
+ */
+
+enum class RelayPhase {
+    
+    /**
+     * From the preambles until `hello`.
+     */
+    ADMISSION,
+    /**
+     * After `hello`, until `beginSession`.
+     */
+    ADMITTED,
+    /**
+     * After `beginSession`, until `sessionReady`.
+     */
+    STARTING,
+    /**
+     * After `sessionReady`.
+     */
+    SESSION;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRelayPhase: FfiConverterRustBuffer<RelayPhase> {
+    override fun read(buf: ByteBuffer) = try {
+        RelayPhase.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RelayPhase) = 4UL
+
+    override fun write(value: RelayPhase, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -12613,6 +13262,342 @@ public object FfiConverterTypeTailnetProblem : FfiConverterRustBuffer<TailnetPro
 
 
 /**
+ * What `thread` does to one thread.
+ */
+sealed class ThreadAction {
+    
+    /**
+     * Starts pushing the thread as `threadUpdate`s; the first has `reset` and every item of the thread.
+     */
+    object Watch : ThreadAction()
+    
+    
+    /**
+     * Stops pushing the thread.
+     */
+    object Unwatch : ThreadAction()
+    
+    
+    /**
+     * Sends one prompt, with the settings the client chose. They stay for the thread from this turn on. While a turn
+     * runs, the text is steered into it and the settings wait for the next turn.
+     */
+    data class Prompt(
+        val `text`: kotlin.String, 
+        val `images`: List<kotlin.ByteArray>, 
+        val `settings`: app.pinnace.core.ffi.AgentSettings) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Answers the thread's request `request` with `decision`. `text` is the reason for a denial, which goes to the
+     * model as a steer. `answers` has one list per question, in the order the request gave them.
+     */
+    data class Answer(
+        val `request`: kotlin.String, 
+        val `decision`: app.pinnace.core.ffi.Decision, 
+        val `text`: kotlin.String?, 
+        val `answers`: List<List<kotlin.String>>) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Interrupts the turn that runs.
+     */
+    object Interrupt : ThreadAction()
+    
+    
+    data class Rename(
+        val `title`: kotlin.String) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Forks the thread into a new one, answered with `threadStarted`.
+     */
+    object Fork : ThreadAction()
+    
+    
+    /**
+     * Reverts the thread to before the user item `before_item`, answered with `threadUpdate` and `reset`.
+     */
+    data class Revert(
+        val `beforeItem`: kotlin.String) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Compacts the thread's context; its progress arrives as a compaction item.
+     */
+    object Compact : ThreadAction()
+    
+    
+    /**
+     * Starts a code review of the thread, answered with `threadStarted`.
+     */
+    data class Review(
+        val `target`: app.pinnace.core.ffi.AgentReviewTarget) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Asks for the image at `path` of one of the thread's items, answered with an `agentImage` blob. Only paths that
+     * appear in the thread's items are read.
+     */
+    data class FetchImage(
+        val `path`: kotlin.String) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Writes `text` to the command item `item` that waits for input.
+     */
+    data class TerminalInput(
+        val `item`: kotlin.String, 
+        val `text`: kotlin.String) : ThreadAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeThreadAction : FfiConverterRustBuffer<ThreadAction>{
+    override fun read(buf: ByteBuffer): ThreadAction {
+        return when(buf.getInt()) {
+            1 -> ThreadAction.Watch
+            2 -> ThreadAction.Unwatch
+            3 -> ThreadAction.Prompt(
+                FfiConverterString.read(buf),
+                FfiConverterSequenceByteArray.read(buf),
+                FfiConverterTypeAgentSettings.read(buf),
+                )
+            4 -> ThreadAction.Answer(
+                FfiConverterString.read(buf),
+                FfiConverterTypeDecision.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceSequenceString.read(buf),
+                )
+            5 -> ThreadAction.Interrupt
+            6 -> ThreadAction.Rename(
+                FfiConverterString.read(buf),
+                )
+            7 -> ThreadAction.Fork
+            8 -> ThreadAction.Revert(
+                FfiConverterString.read(buf),
+                )
+            9 -> ThreadAction.Compact
+            10 -> ThreadAction.Review(
+                FfiConverterTypeAgentReviewTarget.read(buf),
+                )
+            11 -> ThreadAction.FetchImage(
+                FfiConverterString.read(buf),
+                )
+            12 -> ThreadAction.TerminalInput(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: ThreadAction): ULong = when(value) {
+        is ThreadAction.Watch -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ThreadAction.Unwatch -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ThreadAction.Prompt -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterSequenceByteArray.allocationSize(value.`images`)
+                + FfiConverterTypeAgentSettings.allocationSize(value.`settings`)
+            )
+        }
+        is ThreadAction.Answer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`request`)
+                + FfiConverterTypeDecision.allocationSize(value.`decision`)
+                + FfiConverterOptionalString.allocationSize(value.`text`)
+                + FfiConverterSequenceSequenceString.allocationSize(value.`answers`)
+            )
+        }
+        is ThreadAction.Interrupt -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ThreadAction.Rename -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`title`)
+            )
+        }
+        is ThreadAction.Fork -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ThreadAction.Revert -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`beforeItem`)
+            )
+        }
+        is ThreadAction.Compact -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ThreadAction.Review -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAgentReviewTarget.allocationSize(value.`target`)
+            )
+        }
+        is ThreadAction.FetchImage -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`path`)
+            )
+        }
+        is ThreadAction.TerminalInput -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`item`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+    }
+
+    override fun write(value: ThreadAction, buf: ByteBuffer) {
+        when(value) {
+            is ThreadAction.Watch -> {
+                buf.putInt(1)
+                Unit
+            }
+            is ThreadAction.Unwatch -> {
+                buf.putInt(2)
+                Unit
+            }
+            is ThreadAction.Prompt -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterSequenceByteArray.write(value.`images`, buf)
+                FfiConverterTypeAgentSettings.write(value.`settings`, buf)
+                Unit
+            }
+            is ThreadAction.Answer -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`request`, buf)
+                FfiConverterTypeDecision.write(value.`decision`, buf)
+                FfiConverterOptionalString.write(value.`text`, buf)
+                FfiConverterSequenceSequenceString.write(value.`answers`, buf)
+                Unit
+            }
+            is ThreadAction.Interrupt -> {
+                buf.putInt(5)
+                Unit
+            }
+            is ThreadAction.Rename -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.`title`, buf)
+                Unit
+            }
+            is ThreadAction.Fork -> {
+                buf.putInt(7)
+                Unit
+            }
+            is ThreadAction.Revert -> {
+                buf.putInt(8)
+                FfiConverterString.write(value.`beforeItem`, buf)
+                Unit
+            }
+            is ThreadAction.Compact -> {
+                buf.putInt(9)
+                Unit
+            }
+            is ThreadAction.Review -> {
+                buf.putInt(10)
+                FfiConverterTypeAgentReviewTarget.write(value.`target`, buf)
+                Unit
+            }
+            is ThreadAction.FetchImage -> {
+                buf.putInt(11)
+                FfiConverterString.write(value.`path`, buf)
+                Unit
+            }
+            is ThreadAction.TerminalInput -> {
+                buf.putInt(12)
+                FfiConverterString.write(value.`item`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * Whether a thread has a turn running, or what the last turn ended with.
  */
 
@@ -12789,6 +13774,144 @@ public object FfiConverterTypeTouchBarItem : FfiConverterRustBuffer<TouchBarItem
 
 
 /**
+ * One step of a relayed TCP connection on the tunnel channel (section 8): `[stream: u32][op: u8][body]`. The host
+ * numbers the streams and opens them; either end sends data and closes.
+ */
+sealed class TunnelMessage {
+    
+    /**
+     * Host to client: dial `port` of the client's own device for `stream`. Body `[port: u16]`.
+     */
+    data class Open(
+        val `stream`: kotlin.UInt, 
+        val `port`: kotlin.UShort) : TunnelMessage()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Bytes of `stream`, 1 to `MAX_TUNNEL_DATA` of them.
+     */
+    data class Data(
+        val `stream`: kotlin.UInt, 
+        val `bytes`: kotlin.ByteArray) : TunnelMessage()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * `stream` ended at the sender, both ways. Empty body.
+     */
+    data class Close(
+        val `stream`: kotlin.UInt) : TunnelMessage()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+     fun `encode`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_method_tunnelmessage_encode(FfiConverterTypeTunnelMessage.lower(this),
+        _status)
+}
+    )
+    }
+    
+
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTunnelMessage : FfiConverterRustBuffer<TunnelMessage>{
+    override fun read(buf: ByteBuffer): TunnelMessage {
+        return when(buf.getInt()) {
+            1 -> TunnelMessage.Open(
+                FfiConverterUInt.read(buf),
+                FfiConverterUShort.read(buf),
+                )
+            2 -> TunnelMessage.Data(
+                FfiConverterUInt.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            3 -> TunnelMessage.Close(
+                FfiConverterUInt.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: TunnelMessage): ULong = when(value) {
+        is TunnelMessage.Open -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`stream`)
+                + FfiConverterUShort.allocationSize(value.`port`)
+            )
+        }
+        is TunnelMessage.Data -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`stream`)
+                + FfiConverterByteArray.allocationSize(value.`bytes`)
+            )
+        }
+        is TunnelMessage.Close -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`stream`)
+            )
+        }
+    }
+
+    override fun write(value: TunnelMessage, buf: ByteBuffer) {
+        when(value) {
+            is TunnelMessage.Open -> {
+                buf.putInt(1)
+                FfiConverterUInt.write(value.`stream`, buf)
+                FfiConverterUShort.write(value.`port`, buf)
+                Unit
+            }
+            is TunnelMessage.Data -> {
+                buf.putInt(2)
+                FfiConverterUInt.write(value.`stream`, buf)
+                FfiConverterByteArray.write(value.`bytes`, buf)
+                Unit
+            }
+            is TunnelMessage.Close -> {
+                buf.putInt(3)
+                FfiConverterUInt.write(value.`stream`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * Why `ControlRequest.unlock` didn't type its password: the screen stays locked, or the prompt stays up.
  */
 
@@ -12870,6 +13993,45 @@ public object FfiConverterTypeUnlockTarget: FfiConverterRustBuffer<UnlockTarget>
     override fun allocationSize(value: UnlockTarget) = 4UL
 
     override fun write(value: UnlockTarget, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class UpdateStage {
+    
+    CHECKING,
+    INSTALLING,
+    RESTARTING,
+    UP_TO_DATE,
+    REFUSED,
+    FAILED,
+    BUSY;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUpdateStage: FfiConverterRustBuffer<UpdateStage> {
+    override fun read(buf: ByteBuffer) = try {
+        UpdateStage.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: UpdateStage) = 4UL
+
+    override fun write(value: UpdateStage, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -13757,6 +14919,70 @@ public object FfiConverterOptionalTypeTailnetProblem: FfiConverterRustBuffer<Tai
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeTunnelMessage: FfiConverterRustBuffer<TunnelMessage?> {
+    override fun read(buf: ByteBuffer): TunnelMessage? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTunnelMessage.read(buf)
+    }
+
+    override fun allocationSize(value: TunnelMessage?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTunnelMessage.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TunnelMessage?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTunnelMessage.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeUpdateStage: FfiConverterRustBuffer<UpdateStage?> {
+    override fun read(buf: ByteBuffer): UpdateStage? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeUpdateStage.read(buf)
+    }
+
+    override fun allocationSize(value: UpdateStage?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeUpdateStage.allocationSize(value)
+        }
+    }
+
+    override fun write(value: UpdateStage?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeUpdateStage.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalSequenceString: FfiConverterRustBuffer<List<kotlin.String>?> {
     override fun read(buf: ByteBuffer): List<kotlin.String>? {
         if (buf.get().toInt() == 0) {
@@ -14473,6 +15699,34 @@ public object FfiConverterSequenceTypeHostFeature: FfiConverterRustBuffer<List<H
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeRelayPhase: FfiConverterRustBuffer<List<RelayPhase>> {
+    override fun read(buf: ByteBuffer): List<RelayPhase> {
+        val len = buf.getInt()
+        return List<RelayPhase>(len) {
+            FfiConverterTypeRelayPhase.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RelayPhase>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRelayPhase.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RelayPhase>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRelayPhase.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeTouchBarItem: FfiConverterRustBuffer<List<TouchBarItem>> {
     override fun read(buf: ByteBuffer): List<TouchBarItem> {
         val len = buf.getInt()
@@ -14701,7 +15955,21 @@ public typealias FfiConverterTypeInteger = FfiConverterLong
     )
     }
     
- fun `decodeVideoHeader`(`header`: kotlin.ByteArray): VideoHeader? {
+ fun `decodeTunnel`(`payload`: kotlin.ByteArray): TunnelMessage? {
+            return FfiConverterOptionalTypeTunnelMessage.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_pinnace_ffi_fn_func_decode_tunnel(
+    
+        
+        FfiConverterByteArray.lower(`payload`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The header of a video packet, the first `video_header_len()` bytes of its payload.
+         */ fun `decodeVideoHeader`(`header`: kotlin.ByteArray): VideoHeader? {
             return FfiConverterOptionalTypeVideoHeader.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_pinnace_ffi_fn_func_decode_video_header(
@@ -14712,72 +15980,25 @@ public typealias FfiConverterTypeInteger = FfiConverterLong
     )
     }
     
- fun `encodeBlob`(`blob`: Blob): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_pinnace_ffi_fn_func_encode_blob(
-    
-        
-        FfiConverterTypeBlob.lower(`blob`),_status)
-}
-    )
-    }
-    
- fun `encodeInput`(`event`: InputEvent): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_pinnace_ffi_fn_func_encode_input(
-    
-        
-        FfiConverterTypeInputEvent.lower(`event`),_status)
-}
-    )
-    }
-    
- fun `encodeReceiverReport`(`report`: ReceiverReport): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_pinnace_ffi_fn_func_encode_receiver_report(
-    
-        
-        FfiConverterTypeReceiverReport.lower(`report`),_status)
-}
-    )
-    }
-    
 
         /**
-         * The CBOR of a control frame from the client. The core frames it, deflating it when big. Every message the types
-         * can hold has an encoding: the profile leaves out only what they don't derive.
-         */ fun `encodeRequest`(`request`: ControlRequest): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
+         * The most bytes one `TunnelMessage.data` carries.
+         */ fun `maxTunnelData`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
     uniffiRustCall() { _status ->
-    UniffiLib.uniffi_pinnace_ffi_fn_func_encode_request(
+    UniffiLib.uniffi_pinnace_ffi_fn_func_max_tunnel_data(
     
-        
-        FfiConverterTypeControlRequest.lower(`request`),_status)
+        _status)
 }
     )
     }
     
- fun `encodeResponse`(`response`: ControlResponse): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
+ fun `videoHeaderLen`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
     uniffiRustCall() { _status ->
-    UniffiLib.uniffi_pinnace_ffi_fn_func_encode_response(
+    UniffiLib.uniffi_pinnace_ffi_fn_func_video_header_len(
     
-        
-        FfiConverterTypeControlResponse.lower(`response`),_status)
-}
-    )
-    }
-    
- fun `encodeVideoHeader`(`header`: VideoHeader): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_pinnace_ffi_fn_func_encode_video_header(
-    
-        
-        FfiConverterTypeVideoHeader.lower(`header`),_status)
+        _status)
 }
     )
     }

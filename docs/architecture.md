@@ -2,7 +2,7 @@
 
 Status: Client milestones M0–M11, DNS-SD discovery, Picture-in-Picture,
 the embedded WireGuard extension (ADR 0005), the Tailscale/Cloudflare remote routes (ADR 0006),
-and the PinnaceHost v0.1.6 protocol sync are implemented; release preparation is recorded in
+and the PinnaceHost v0.1.7 protocol sync are implemented; release preparation is recorded in
 [release.md](release.md). The native core, identity storage, host profiles, direct, WireGuard,
 Tailscale and Cloudflare routes, admission/pairing state machine,
 `beginSession` → video decoder → receiver-report pipeline, input/audio layer, Material 3 product
@@ -100,7 +100,7 @@ Rules enforced from the start:
   calls points) as the session display (the host fits content into it, per the profile's
   `fitsContent`), the limits chosen by `streamLimits` (see "Connection settings" below) and the
   device's decoder list. `fullChroma` comes from what an offered HEVC decoder reports, and `hdr`
-  from that capability plus the profile's `hdrEnabled`, not from constants. PinnaceHost v0.1.6 only
+  from that capability plus the profile's `hdrEnabled`, not from constants. PinnaceHost v0.1.7 only
   encodes HEVC and refuses a session unless AAC-ELD is listed; `AudioCodecs.available()` probes
   `MediaCodec` for AAC-ELD and Opus and advertises only codecs this device can create, configure,
   and start. A device without an HEVC decoder will get
@@ -114,7 +114,10 @@ Rules enforced from the start:
   input buffers.
 - The session replaces and releases `MediaCodec` instances on one video handler. The decoder uses
   asynchronous callbacks and configures itself from the first keyframe's parameter sets. The HEVC
-  configuration puts VPS, SPS and PPS together in `csd-0`. Unsubmitted pictures are limited to eight
+  configuration puts VPS, SPS and PPS together in `csd-0`, and reads the SPS's bit depth: since
+  PinnaceHost v0.1.7 HDR video is 10-bit BT.2100 that names its primaries but no transfer
+  function, so a 10-bit stream is declared BT.2020 with the HLG transfer when the codec is
+  configured. Unsubmitted pictures are limited to eight
   frames and 75 ms. A sequence gap or an expired reference discards dependent frames up to a suitable
   keyframe, with a rate-limited request when recovery needs one. Decoder failures can trigger up to
   three restarts before the session fails. Perfetto counters sample the local time from receipt to
@@ -126,8 +129,13 @@ Rules enforced from the start:
 ## Input, control and audio (M4)
 
 - All input events go through one `InputSender` coroutine, encoded by the upstream
-  `encodeInput`, so the UI never blocks on the network. The core itself decides whether an
-  unchanged-button pointer move travels as a QUIC datagram or on the control stream.
+  `InputEvent.encode()`, so the UI never blocks on the network. The core itself decides whether an
+  unchanged-button pointer move or a scroll's `changed` travels as a QUIC datagram or on the
+  control stream.
+- A scroll's `changed` and `ended` carry the distance since the scroll began, as PinnaceHost
+  v0.1.7 reads them: a `changed` lost as a datagram is then made up by the next. The gesture code
+  still measures each event's own distance; `ScrollTravel` keeps the running total at the sending
+  boundary.
 - `RemoteSession` sends input only while the host reports `Controller.You`; `takeControl()` sends
   `takeControl` and waits for the host's answer. `controller` and `isController` are observable.
   When another device operates the Mac, `RemoteScreen` shows a banner naming it from
@@ -277,8 +285,8 @@ an upstream change.
 - **Bitrate.** More → Stream quality sends `SetMaxBitrate` while streaming and seeds
   `SessionOptions.maxBitrate` for the next session. `RemoteSession` clamps the value to
   0.5–100 Mbit/s; the host reconfigures its encoder.
-- **Unlock.** `HostInfo.locked` and `ScreenLocked`/`ScreenUnlocked` drive a full-screen
-  `UnlockOverlay`; `UnlockFailed` distinguishes a wrong password from too many attempts.
+- **Unlock.** `HostInfo.locked` and `ScreenLock` (whose `user` is absent once unlocked) drive a
+  full-screen `UnlockOverlay`; `UnlockFailed` distinguishes a wrong password from too many attempts.
   `ControlRequest.Unlock` is only sent once the session is streaming. With explicit opt-in at
   admission, `CredentialStore` keeps the proven Mac password encrypted with an AES-GCM key in
   Android Keystore (`files/credentials`, app-private, no backup). Tapping the unlock button shows

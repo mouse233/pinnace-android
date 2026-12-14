@@ -1,12 +1,12 @@
 # Protocol usage audit
 
-Audited 2026-12-08 against PinnaceHost v0.1.5 (`c8f41be`), and updated 2026-12-11 against
-PinnaceHost v0.1.6 (`2b45092`). The protocol surface is taken from
-`native/PinnaceHost/Protocol/v1.md` and the generated
+Audited 2026-12-08 against PinnaceHost v0.1.5 (`c8f41be`), updated 2026-12-11 against
+PinnaceHost v0.1.6 (`2b45092`) and 2026-12-13 against v0.1.7 (`b2e9efe`). The protocol surface is
+taken from `native/PinnaceHost/Protocol/v1.md` and the generated
 `core/protocol/src/main/java/app/pinnace/core/ffi/pinnace_ffi.kt`; the Android side counts only
 production code under `app/src/main`. The baseline is `eaafd04` (M7). Section 8 records what M8
-changed, section 8b what M9 changed, section 8c what M10 changed, and section 8e what the
-v0.1.6 sync changed.
+changed, section 8b what M9 changed, section 8c what M10 changed, section 8e what the
+v0.1.6 sync changed, and section 8f what the v0.1.7 sync changed.
 
 This audit complements [protocol-compatibility.md](protocol-compatibility.md), which documents the
 verified upstream pin, the FFI audit and the *Not tested* matrix. This document answers a narrower
@@ -15,14 +15,16 @@ missing functionality.
 
 ## Summary
 
-| Surface | Defined (v0.1.6) | Used at v0.1.5 (M11) | Closed by v0.1.6 sync | Still unused |
-| --- | ---: | ---: | ---: | ---: |
-| Control requests | 45 | 29 | +1 (`Leave`) | 15 (Agents) |
-| Control responses | 41 | 35 | +1 (`AuthPrompt`) | 5 (Agents) |
-| Blobs | 5 | 4 | 0 | 1 (`AgentImage`) |
+| Surface | Defined (v0.1.7) | Used | Still unused |
+| --- | ---: | ---: | ---: |
+| Control requests | 34 | 28 | 6 (4 Agents, `setPasteboard`, `bridgeDevice`) |
+| Control responses | 40 | 34, plus `pasteboard` received and left unread | 5 (Agents) |
+| Blobs | 5 | 4 | 1 (`AgentImage`) |
 
 > Note: v0.1.6 replaced the 4 `Surface*` requests and 3 `Surface*` responses with 15 `Agent*` requests,
-> 5 `Agent*` responses, and `Blob.AgentImage`, and added `Leave` + `AuthPrompt`.
+> 5 `Agent*` responses, and `Blob.AgentImage`, and added `Leave` + `AuthPrompt`. v0.1.7 folded those
+> 15 requests into `fetchThreads`, `startThread`, `thread` and `fetchModels`, merged the Dock menu
+> into `fetchMenu`, and added `setPasteboard`/`pasteboard` and `bridgeDevice` (section 8f).
 
 "M8" is the preview/bitrate/unlock/close-control work in PR #4; "M10" is the display, capability
 and role work in section 8c. The remaining gaps are listed below with the code that would need to
@@ -256,6 +258,38 @@ protocol counts to 30/45 requests, 36/41 responses (5 Agents responses dropped),
   while preserving `WARN`/`ERROR` runtime stall and transport records.
 - **Agents protocol deferred**: the 15 `Agent*` requests, 5 `Agent*` responses, and
   `Blob.AgentImage` remain unimplemented per the roadmap.
+
+## 8f. PinnaceHost v0.1.7 sync
+
+Synchronizing `native/PinnaceHost` from `v0.1.6` (`2b45092`) to `v0.1.7` (`b2e9efe`) keeps protocol
+version 1 but renumbers its control messages, so the two releases cannot talk: a `v0.1.6` host's
+`hello` no longer decodes (`NativeCoreSmokeTest` asserts it). The counts become 28/34 requests,
+34/40 responses and 4/5 blobs:
+
+- **Encoding became methods**: `encodeRequest`, `encodeInput`, `encodeReceiverReport` and the rest
+  are gone; each type has `encode()`. The call sites are `AdmissionChannel`, `InputSender`,
+  `RemoteSession` and the tests.
+- **One menu message**: `FetchDockMenu`, `PressDockMenuItem` and the `DockMenu` response were folded
+  into `FetchMenu`/`PressMenuItem`/`Menu` with a `MenuSource` (`Bar(pid, index)` or `Dock(path)`).
+  `pressMenuItem` now takes the `MenuInfo` it presses in, since the request names the menu again;
+  item paths are within that menu.
+- **`ScreenLock`**: `ScreenLocked` and `ScreenUnlocked` became one message whose `user` is absent
+  once the screen is unlocked. It is also sent as the session starts.
+- **`frameSpread`**: `SessionOptions` and `SetMaxBitrate` carry it; this client always sends 1.
+- **`HostInfo`**: adds the host app's `version` and a pending `update`; `agentProviders` moved
+  ahead of the optional fields and is an empty list rather than absent; `HostFeature.AGENTS` is gone.
+- **`VersionMismatch`**: a new core error for a preamble that names another protocol version,
+  mapped to `SessionFailure.ProtocolVersion` and a message saying which end to update. It cannot
+  catch the `v0.1.6` case above, where that end also says version 1.
+- **Scroll distance**: a scroll's `changed` goes as a QUIC datagram and carries the distance since
+  `began`; `ended` carries what is left. `ScrollTravel` keeps that running total in `InputSender`
+  while the gesture code still measures one event at a time. `ScrollTravelTest` replays how the
+  host reads the events and checks that what it applies equals what the finger moved.
+- **HDR colour**: the host's HDR stream names no transfer function since v0.1.7. `HevcSps` reads
+  the bit depth from the SPS and `VideoDecoder` declares BT.2020 with the HLG transfer for a
+  10-bit stream. `HevcSpsTest` reads parameter sets written by libx265 and VideoToolbox.
+- **Not taken**: `setPasteboard`/`pasteboard` (clipboard sync), the version-0 update stream and
+  `HostInfo.update`, `bridgeDevice` and the `tunnel` channel, and the Agents protocol.
 
 ## 9. Documentation drift at baseline
 

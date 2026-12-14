@@ -5,7 +5,7 @@ This project reuses the Pinnace protocol core from PinnaceHost.
 ## PinnaceHost
 
 - Source: https://github.com/hiouttime/PinnaceHost
-- Pinned: `v0.1.6`, commit `2b4509259e35fcd6956c77fc695ad7811b90b22f`
+- Pinned: `v0.1.7`, commit `b2e9efe605baa52b8d747315b766ffb44ebd322e`
 - License: Apache License 2.0 (`native/PinnaceHost/LICENSE`)
 - The repository contains no `NOTICE` file at this commit.
 

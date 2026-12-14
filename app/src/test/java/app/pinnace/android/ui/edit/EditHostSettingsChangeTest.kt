@@ -94,6 +94,7 @@ class EditHostSettingsChangeTest {
         assertNull(HostReachability.Refused("closed").asRemoteRouteStatus())
         assertNull(HostReachability.Unreachable.asRemoteRouteStatus())
         assertNull(HostReachability.IdentityChanged.asRemoteRouteStatus())
+        assertNull(HostReachability.VersionMismatch(2u, 1u).asRemoteRouteStatus())
         assertNull(HostReachability.Failed("error").asRemoteRouteStatus())
     }
 }

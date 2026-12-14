@@ -13,7 +13,6 @@ import android.view.Surface
 import app.pinnace.android.session.LaunchReveal
 import app.pinnace.core.ffi.VideoCodec
 import app.pinnace.core.ffi.VideoHeader
-import app.pinnace.core.ffi.encodeVideoHeader
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -302,7 +301,7 @@ class VideoDecoderTest {
 
     private fun protocolPacket(keyframe: Boolean, sequence: UInt, units: List<ByteArray>): ByteArray {
         val sentAt = (sequence.toLong() * PTS_STEP_US).toULong()
-        val header = encodeVideoHeader(VideoHeader(keyframe, sequence, sentAt))
+        val header = VideoHeader(keyframe, sequence, sentAt).encode()
         val bytes = ByteArray(header.size + units.sumOf { 4 + it.size })
         header.copyInto(bytes)
         var offset = header.size

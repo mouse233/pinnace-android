@@ -1,7 +1,6 @@
 package app.pinnace.android.media
 
 import app.pinnace.core.ffi.VideoHeader
-import app.pinnace.core.ffi.encodeVideoHeader
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -41,21 +40,21 @@ class VideoPacketTest {
 
     @Test
     fun rejectsAnEmptyUnit() {
-        val header = encodeVideoHeader(VideoHeader(false, 0u, 0uL))
+        val header = VideoHeader(false, 0u, 0uL).encode()
         val payload = header + byteArrayOf(0, 0, 0, 0)
         assertNull(VideoPacket.parse(payload))
     }
 
     @Test
     fun rejectsATruncatedUnit() {
-        val header = encodeVideoHeader(VideoHeader(false, 0u, 0uL))
+        val header = VideoHeader(false, 0u, 0uL).encode()
         val payload = header + byteArrayOf(0, 0, 0, 5, 1, 2)
         assertNull(VideoPacket.parse(payload))
     }
 
     @Test
     fun rejectsAHeaderWithoutUnits() {
-        assertNull(VideoPacket.parse(encodeVideoHeader(VideoHeader(false, 0u, 0uL))))
+        assertNull(VideoPacket.parse(VideoHeader(false, 0u, 0uL).encode()))
     }
 
     private fun packet(
@@ -64,7 +63,7 @@ class VideoPacketTest {
         sentAt: ULong,
         units: List<ByteArray>,
     ): ByteArray {
-        val header = encodeVideoHeader(VideoHeader(keyframe, sequence, sentAt))
+        val header = VideoHeader(keyframe, sequence, sentAt).encode()
         val size = header.size + units.sumOf { 4 + it.size }
         val bytes = ByteArray(size)
         header.copyInto(bytes)

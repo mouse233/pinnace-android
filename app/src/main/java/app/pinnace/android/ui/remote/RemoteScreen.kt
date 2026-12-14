@@ -452,8 +452,8 @@ fun RemoteScreen(
                 if (now - lastAt < NETWORK_CHANGE_DEBOUNCE_MS) return
                 lastAt = now
                 session.link.value.networkChanged()
-                // Automatic quality follows the network: a metered switch lowers the cap, and
-                // going back to Wi-Fi raises it. The frame rate and HDR are fixed at beginSession.
+                // Automatic quality follows the network: a metered switch lowers the caps, and
+                // going back to Wi-Fi raises them. HDR is fixed at beginSession.
                 if (connected.automaticPerformance) {
                     val next = streamLimits(
                         automatic = true,
@@ -461,7 +461,7 @@ fun RemoteScreen(
                         customMaxFps = null,
                         metered = isMeteredNetwork(context),
                     )
-                    session.setMaxBitrate(next.maxBitrateBps)
+                    session.setStreamLimits(next.maxBitrateBps, next.maxFps)
                 }
             }
 
@@ -783,7 +783,7 @@ fun RemoteScreen(
                         session.fetchMenu(it)
                     },
                     onBack = { selectedMenu = null },
-                    onPress = { pid, path -> session.pressMenuItem(pid, path) },
+                    onPress = { menu, path -> session.pressMenuItem(menu, path) },
                     onRetry = {
                         val index = selectedMenu
                         if (index == null) session.fetchMenuBar() else session.fetchMenu(index)
@@ -2405,7 +2405,7 @@ private fun MenuBarMenu(
     selected: Int?,
     onSelect: (Int) -> Unit,
     onBack: () -> Unit,
-    onPress: (pid: Int, path: List<Int>) -> Unit,
+    onPress: (menu: MenuInfo, path: List<Int>) -> Unit,
     onRetry: () -> Unit,
 ) {
     DropdownMenu(
@@ -2504,7 +2504,7 @@ private fun MenuBarMenu(
                     } else {
                         MenuItems(
                             items = menu.items,
-                            onPress = { item -> onPress(menu.pid, item.path) },
+                            onPress = { item -> onPress(menu, item.path) },
                         )
                     }
                 }

@@ -114,6 +114,8 @@
     <string name="failure_denied">Mac 拒绝了此设备。</string>
     <string name="failure_identity">无法读取保存的设备身份。请清除应用数据后重新配对。</string>
     <string name="failure_protocol">主机与此应用的协议不一致：%1$s</string>
+    <string name="failure_protocol_update_host">Mac 上的 PinnaceHost 使用 Pinnace 协议 v%1$d，而此应用使用 v%2$d。请更新 Mac 上的 PinnaceHost。</string>
+    <string name="failure_protocol_update_app">此应用使用 Pinnace 协议 v%2$d，而 Mac 上的 PinnaceHost 使用 v%1$d。请更新此应用。</string>
     <string name="failure_network">网络错误：%1$s</string>
     <string name="failure_closed">连接已关闭。</string>
     <string name="failure_reconnect">连接已断开，重新连接失败。%1$s</string>

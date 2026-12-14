@@ -27,6 +27,7 @@ import app.pinnace.core.ffi.DisplaySize
 import app.pinnace.core.ffi.Frame
 import app.pinnace.core.ffi.HostFeature
 import app.pinnace.core.ffi.MacUser
+import app.pinnace.core.ffi.MenuSource
 import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.core.ffi.SessionOptions
 import app.pinnace.core.ffi.SessionRole
@@ -40,8 +41,6 @@ import app.pinnace.core.ffi.VideoCodec
 import app.pinnace.core.ffi.WireRect
 import app.pinnace.core.ffi.decodeBlob
 import app.pinnace.core.ffi.decodeResponse
-import app.pinnace.core.ffi.encodeReceiverReport
-import app.pinnace.core.ffi.encodeRequest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -104,7 +103,7 @@ class RemoteSession(
     display: DisplaySize,
     private val audioEnabled: Boolean = false,
     private val initialMaxBitrate: Long? = null,
-    private val maxFps: Long? = null,
+    maxFps: Long? = null,
     /** Whether HDR may be used; the decoder's own capability is still required. */
     private val hdrAllowed: Boolean = false,
     initialFitsContent: Boolean = true,
@@ -147,8 +146,8 @@ class RemoteSession(
     private val encodedSizeFlow = MutableStateFlow<DisplaySize?>(null)
     val encodedSize: StateFlow<DisplaySize?> = encodedSizeFlow.asStateFlow()
 
-    // `hello` already says whether the screen is locked; later changes come as `screenLocked` and
-    // `screenUnlocked` once the session is ready.
+    // `hello` already says whether the screen is locked; later changes come as `screenLock` once
+    // the session is ready.
     private val lockedUserFlow = MutableStateFlow<MacUser?>(connected.host.locked)
     val lockedUser: StateFlow<MacUser?> = lockedUserFlow.asStateFlow()
 
@@ -177,6 +176,9 @@ class RemoteSession(
 
     /** Where the active window's traffic-light cluster is, in fractions of the display. */
     val closeButton: StateFlow<WireRect?> = closeButtonFlow.asStateFlow()
+
+    @Volatile
+    private var maxFps: Long? = maxFps?.takeIf { it > 0 }
 
     private val maxBitrateFlow = MutableStateFlow(
         (initialMaxBitrate ?: DEFAULT_MAX_BITRATE_BPS)
@@ -360,14 +362,22 @@ class RemoteSession(
         unlockFailureFlow.value = null
     }
 
-    /** Changes the host's bitrate cap while the session runs; no effect before `sessionReady`. */
-    fun setMaxBitrate(bitsPerSecond: Long) {
+    /** Changes the host's bitrate cap while keeping the session's frame rate cap; no effect before `sessionReady`. */
+    fun setMaxBitrate(bitsPerSecond: Long) = setStreamLimits(bitsPerSecond, maxFps)
+
+    /**
+     * Changes the host's bitrate and frame rate caps while the session runs; no effect before
+     * `sessionReady`.
+     */
+    fun setStreamLimits(bitsPerSecond: Long, nextMaxFps: Long?) {
         if (terminal.get()) return
         val value = bitsPerSecond.coerceIn(MIN_MAX_BITRATE_BPS, MAX_MAX_BITRATE_BPS)
-        if (maxBitrateFlow.value == value) return
+        val fps = nextMaxFps?.takeIf { it > 0 }
+        if (maxBitrateFlow.value == value && maxFps == fps) return
         maxBitrateFlow.value = value
+        maxFps = fps
         if (stateFlow.value !is RemoteSessionState.Streaming) return
-        sendControl(ControlRequest.SetMaxBitrate(value))
+        sendControl(ControlRequest.SetMaxBitrate(value, fps, FRAME_SPREAD))
     }
 
     /**
@@ -393,7 +403,7 @@ class RemoteSession(
         scope.launch {
             try {
                 connected.connection.send(
-                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.SetAudio(on))),
+                    Frame(Channel.CONTROL, ControlRequest.SetAudio(on).encode()),
                 )
             } catch (_: PinnaceException) {
             }
@@ -414,7 +424,7 @@ class RemoteSession(
         scope.launch {
             try {
                 connected.connection.send(
-                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.ResizeDisplay(next))),
+                    Frame(Channel.CONTROL, ControlRequest.ResizeDisplay(next).encode()),
                 )
             } catch (_: PinnaceException) {
                 return@launch
@@ -532,16 +542,23 @@ class RemoteSession(
         sendControl(ControlRequest.FetchMenuBar)
     }
 
+    /** Asks for top-level menu [index] of the frontmost app, answered with `menu`. */
     fun fetchMenu(index: Int) {
         val bar = menuBarFlow.value ?: return
         menuFailedFlow.value = false
         menuFlow.value = null
-        sendControl(ControlRequest.FetchMenu(bar.pid, index.toLong()))
+        sendControl(ControlRequest.FetchMenu(MenuSource.Bar(bar.pid, index.toLong())))
     }
 
-    fun pressMenuItem(pid: Int, path: List<Int>) {
+    /** Chooses the item at [path] of [menu], as if clicked. The path is within that menu. */
+    fun pressMenuItem(menu: MenuInfo, path: List<Int>) {
         if (terminal.get()) return
-        sendControl(ControlRequest.PressMenuItem(pid, path.map { it.toLong() }))
+        sendControl(
+            ControlRequest.PressMenuItem(
+                MenuSource.Bar(menu.pid, menu.index.toLong()),
+                path.map { it.toLong() },
+            ),
+        )
     }
 
     /** Asks for the frontmost app's Touch Bar; the host pushes a new one when the app changes. */
@@ -573,16 +590,17 @@ class RemoteSession(
         touchBarFailedFlow.value = false
     }
 
+    /** Asks for the menu of the Dock tile of the app at [path], as a right-click opens it. */
     fun fetchDockMenu(path: String) {
         if (terminal.get()) return
         menuFailedFlow.value = false
         dockMenuFlow.value = null
-        sendControl(ControlRequest.FetchDockMenu(path))
+        sendControl(ControlRequest.FetchMenu(MenuSource.Dock(path)))
     }
 
     fun pressDockMenuItem(path: String, item: List<Int>) {
         if (terminal.get()) return
-        sendControl(ControlRequest.PressDockMenuItem(path, item.map { it.toLong() }))
+        sendControl(ControlRequest.PressMenuItem(MenuSource.Dock(path), item.map { it.toLong() }))
     }
 
     fun dismissDockMenu() {
@@ -631,7 +649,7 @@ class RemoteSession(
         }
         scope.launch {
             try {
-                connection.send(Frame(Channel.CONTROL, encodeRequest(command.request)))
+                connection.send(Frame(Channel.CONTROL, command.request.encode()))
             } catch (_: PinnaceException) {
                 if (connection !== connected.connection || !launchRequests.failSend(command)) return@launch
                 cancelLaunchReplyTimer()
@@ -749,7 +767,7 @@ class RemoteSession(
         if (terminal.get()) return
         scope.launch {
             try {
-                connected.connection.send(Frame(Channel.CONTROL, encodeRequest(request)))
+                connected.connection.send(Frame(Channel.CONTROL, request.encode()))
             } catch (_: PinnaceException) {
             }
         }
@@ -866,7 +884,7 @@ class RemoteSession(
             sendLeaveAndClose(
                 sendLeave = {
                     closing.connection.send(
-                        Frame(Channel.CONTROL, encodeRequest(ControlRequest.Leave)),
+                        Frame(Channel.CONTROL, ControlRequest.Leave.encode()),
                     )
                 },
                 close = { closing.close() },
@@ -1041,21 +1059,22 @@ class RemoteSession(
             maxFps = maxFps,
             fitsContent = fitsContentFlow.value,
             videoCodecs = codecs,
-            // Only codecs this device can play. PinnaceHost v0.1.6 refuses a session unless
+            // Only codecs this device can play. PinnaceHost v0.1.7 refuses a session unless
             // AAC-ELD is offered, so it stays first when available; Opus follows when the
             // platform decoder accepts it too.
             audioCodecs = audioCodecs,
             audio = audioWanted && audioCodecs.isNotEmpty(),
+            frameSpread = FRAME_SPREAD,
         )
         // Allowed in the admitted phase, so the host can draw a still of its screen while the
         // session starts. The blob is cached only in memory.
         connection.send(
-            Frame(Channel.CONTROL, encodeRequest(ControlRequest.FetchPreview)),
+            Frame(Channel.CONTROL, ControlRequest.FetchPreview.encode()),
         )
         connection.send(
             Frame(
                 Channel.CONTROL,
-                encodeRequest(ControlRequest.BeginSession(options, role)),
+                ControlRequest.BeginSession(options, role).encode(),
             ),
         )
         // Keep the one recv consumer and the ordering of control messages. The high-rate
@@ -1151,7 +1170,7 @@ class RemoteSession(
                         connected.connection.send(
                             Frame(
                                 Channel.CONTROL,
-                                encodeRequest(ControlRequest.ResizeDisplay(display)),
+                                ControlRequest.ResizeDisplay(display).encode(),
                             ),
                         )
                     } catch (_: PinnaceException) {
@@ -1229,11 +1248,20 @@ class RemoteSession(
                 }
             }
 
-            is ControlResponse.Menu -> menuFlow.value = MenuInfo(
-                pid = response.pid,
-                index = response.index.toInt(),
-                items = response.items.toMenuItems(),
-            )
+            // One message answers every menu: its source says which was asked for, a menu of the
+            // frontmost app's bar or of a Dock tile.
+            is ControlResponse.Menu -> when (val source = response.source) {
+                is MenuSource.Bar -> menuFlow.value = MenuInfo(
+                    pid = source.pid,
+                    index = source.index.toInt(),
+                    items = response.items.toMenuItems(),
+                )
+
+                is MenuSource.Dock -> dockMenuFlow.value = DockMenuInfo(
+                    path = source.path,
+                    items = response.items.toMenuItems(),
+                )
+            }
 
             is ControlResponse.MenuFailed -> menuFailedFlow.value = true
             is ControlResponse.TouchBar -> {
@@ -1245,10 +1273,6 @@ class RemoteSession(
             }
 
             is ControlResponse.TouchBarFailed -> touchBarFailedFlow.value = true
-            is ControlResponse.DockMenu -> dockMenuFlow.value = DockMenuInfo(
-                path = response.path,
-                items = response.items.toMenuItems(),
-            )
 
             is ControlResponse.Quality -> qualityFlow.value = response.v1
             is ControlResponse.Controller -> {
@@ -1268,15 +1292,12 @@ class RemoteSession(
                 textInputFocusFlow.value = TextInputFocusEvent(++textInputFocusSeq, response.state)
             }
             is ControlResponse.TextInputMoved -> textInputFlow.value = response.state
-            is ControlResponse.ScreenLocked -> {
+            // Sent as the session starts and whenever the screen locks or unlocks, at the Mac or
+            // answering `unlock`; a nil user means the screen is unlocked.
+            is ControlResponse.ScreenLock -> {
                 lockedUserFlow.value = response.user
                 unlockFailureFlow.value = null
-                if (launchingFlow.value != null) showLauncher()
-            }
-
-            ControlResponse.ScreenUnlocked -> {
-                lockedUserFlow.value = null
-                unlockFailureFlow.value = null
+                if (response.user != null && launchingFlow.value != null) showLauncher()
             }
 
             is ControlResponse.UnlockFailed -> {
@@ -1293,6 +1314,9 @@ class RemoteSession(
                 authPromptFlow.value = response.text
             }
             is ControlResponse.CloseButton -> closeButtonFlow.value = response.rect
+
+            // Text copied on the Mac. Clipboard sync is not offered yet, so the text is left unread.
+            is ControlResponse.Pasteboard -> Unit
 
             // This client does not capture its camera. Answer a request for one with
             // `captureFailed(off)` so the host stops waiting instead of leaving it unanswered.
@@ -1321,7 +1345,7 @@ class RemoteSession(
                 // read by a person, not a graph.
                 liveBitrateFlow.value = (liveBitrateFlow.value + bitsPerSecond) / 2
                 val sent = runCatching {
-                    connected.connection.send(Frame(Channel.REPORT, encodeReceiverReport(report)))
+                    connected.connection.send(Frame(Channel.REPORT, report.encode()))
                 }
                 if (sent.isFailure) return@launch
             }
@@ -1445,7 +1469,7 @@ class RemoteSession(
                 }
                 lastKeyframeRequestMs = SystemClock.elapsedRealtime()
                 connected.connection.send(
-                    Frame(Channel.CONTROL, encodeRequest(ControlRequest.RequestKeyframe)),
+                    Frame(Channel.CONTROL, ControlRequest.RequestKeyframe.encode()),
                 )
             } catch (_: PinnaceException) {
             } finally {
@@ -1473,6 +1497,9 @@ class RemoteSession(
 
     private companion object {
         const val REPORT_INTERVAL_MS = 250L
+        // One frame interval at most per picture: a sudden scroll stays on time and blurs until it
+        // settles rather than arriving late and sharp. Changing it replaces the host's encoder.
+        const val FRAME_SPREAD = 1L
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3
         const val LAUNCHER_TIMEOUT_MS = 6_000L

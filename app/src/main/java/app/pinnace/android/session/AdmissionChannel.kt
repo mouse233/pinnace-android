@@ -7,7 +7,6 @@ import app.pinnace.core.ffi.ControlResponse
 import app.pinnace.core.ffi.Frame
 import app.pinnace.core.ffi.PinnaceException
 import app.pinnace.core.ffi.decodeResponse
-import app.pinnace.core.ffi.encodeRequest
 
 /**
  * The typed control conversation of admission, separate from the transport so the state machine can be
@@ -31,7 +30,7 @@ class ConnectionAdmissionChannel(
     override fun peerKey(): String = connection.peerKey()
 
     override suspend fun send(request: ControlRequest) {
-        connection.send(Frame(Channel.CONTROL, encodeRequest(request)))
+        connection.send(Frame(Channel.CONTROL, request.encode()))
     }
 
     override suspend fun receive(): ControlResponse {
@@ -58,6 +57,7 @@ class ConnectionAdmissionChannel(
 }
 
 internal fun PinnaceException.asSessionFailure(): SessionFailure = when (this) {
+    is PinnaceException.VersionMismatch -> SessionFailure.ProtocolVersion(peer, own)
     is PinnaceException.Closed -> SessionFailure.Closed
     is PinnaceException.Network -> SessionFailure.Network(detail)
     is PinnaceException.Dead -> SessionFailure.Unreachable(detail)

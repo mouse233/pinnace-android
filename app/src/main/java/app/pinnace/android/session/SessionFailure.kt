@@ -42,6 +42,12 @@ sealed interface SessionFailure {
     /** The saved identity can't be decrypted. The person must reset it and pair again. */
     data class IdentityUnavailable(val detail: String) : SessionFailure
 
+    /**
+     * The host's preamble names another protocol version than this app speaks. [peer] and [own]
+     * are the two version numbers; the older end is the one to update.
+     */
+    data class ProtocolVersion(val peer: UByte, val own: UByte) : SessionFailure
+
     /** A control message of the wrong kind, or bytes the codec rejected, arrived. */
     data class ProtocolError(val detail: String) : SessionFailure
 
