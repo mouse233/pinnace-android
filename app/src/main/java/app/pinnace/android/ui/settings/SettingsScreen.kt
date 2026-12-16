@@ -30,7 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,10 +77,10 @@ fun SettingsScreen(
     onDiagnostics: () -> Unit,
     onLegalDocument: (LegalDocumentKind) -> Unit,
 ) {
-    val settings by container.settings.settings.collectAsState(AppSettings())
-    val tailnet by container.tailnet.state.collectAsState()
-    val cloudflare by container.cloudflare.state.collectAsState()
-    val wireGuardTunnels by container.wireGuard.tunnels.collectAsState(emptyList())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
+    val tailnet by container.tailnet.state.collectAsStateWithLifecycle()
+    val cloudflare by container.cloudflare.state.collectAsStateWithLifecycle()
+    val wireGuardTunnels by container.wireGuard.tunnels.collectAsStateWithLifecycle(emptyList())
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val resources = LocalResources.current

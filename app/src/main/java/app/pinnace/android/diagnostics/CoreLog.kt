@@ -83,6 +83,8 @@ object CoreLog {
         } else {
             message
         }
+        // Most transport lines carry no secret; skip the regex unless a key looks present.
+        if (!SECRET_HINT.containsMatchIn(shortened)) return shortened
         return SECRET.replace(shortened) { match ->
             "${match.groupValues[1]}${match.groupValues[2]}***"
         }
@@ -90,5 +92,10 @@ object CoreLog {
 
     private val SECRET = Regex(
         """(?i)\b(password|passwd|pwd|credential|credentials|token|secret|authorization|username)(\s*[=:]\s*)\S+""",
+    )
+
+    // Cheap superset of SECRET's keys: a match here only means the full pass should run.
+    private val SECRET_HINT = Regex(
+        """(?i)\b(password|passwd|pwd|credential|credentials|token|secret|authorization|username)\b""",
     )
 }

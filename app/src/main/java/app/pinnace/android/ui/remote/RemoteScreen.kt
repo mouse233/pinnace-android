@@ -76,7 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -237,19 +237,19 @@ fun RemoteScreen(
     // wants it by default.
     val audioSupported = connected.audioEnabled && HostFeature.AUDIO in connected.host.features
 
-    val state by session.state.collectAsState()
-    val quality by session.quality.collectAsState()
-    val encodedSize by session.encodedSize.collectAsState()
-    val isController by session.isController.collectAsState()
-    val controller by session.controller.collectAsState()
-    val textInput by session.textInput.collectAsState()
-    val textInputFocus by session.textInputFocus.collectAsState()
-    val audioUnavailable by session.audioUnavailable.collectAsState()
-    val reconnecting by session.reconnecting.collectAsState()
+    val state by session.state.collectAsStateWithLifecycle()
+    val quality by session.quality.collectAsStateWithLifecycle()
+    val encodedSize by session.encodedSize.collectAsStateWithLifecycle()
+    val isController by session.isController.collectAsStateWithLifecycle()
+    val controller by session.controller.collectAsStateWithLifecycle()
+    val textInput by session.textInput.collectAsStateWithLifecycle()
+    val textInputFocus by session.textInputFocus.collectAsStateWithLifecycle()
+    val audioUnavailable by session.audioUnavailable.collectAsStateWithLifecycle()
+    val reconnecting by session.reconnecting.collectAsStateWithLifecycle()
     // The connection can be replaced under the session after a reconnect; live path details
     // must come from the one in use now.
-    val link by session.link.collectAsState()
-    val mode by session.mode.collectAsState()
+    val link by session.link.collectAsStateWithLifecycle()
+    val mode by session.mode.collectAsStateWithLifecycle()
     val launcherSupported = HostFeature.LAUNCHER in connected.host.features
     // The drawer reports the finger's own progress, so the picture recedes and returns in exactly
     // the same frame as the sheet instead of chasing it with a second animation. The value is kept
@@ -264,7 +264,7 @@ fun RemoteScreen(
         )
     }
     val launcherTop = remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
-    val launcher by session.launcher.collectAsState()
+    val launcher by session.launcher.collectAsStateWithLifecycle()
     val iconBlobs = remember(session) {
         KeyedBlobs<String>().apply { updateFrom(session.icons.value) }
     }
@@ -275,27 +275,27 @@ fun RemoteScreen(
         launch { session.icons.collect { iconBlobs.updateFrom(it) } }
         launch { session.thumbnails.collect { thumbnailBlobs.updateFrom(it) } }
     }
-    val launching by session.launching.collectAsState()
+    val launching by session.launching.collectAsStateWithLifecycle()
     // A launch owns the whole transition: no touch, key or bar action belongs to the Mac until
     // the reveal has finished and `launching` clears.
     val launchInProgress = launching != null
     var videoView by remember(session) { mutableStateOf<SurfaceView?>(null) }
-    val activeWindow by session.activeWindow.collectAsState()
-    val launcherProblem by session.launcherProblem.collectAsState()
-    val menuBar by session.menuBar.collectAsState()
-    val menu by session.menu.collectAsState()
-    val dockMenu by session.dockMenu.collectAsState()
-    val menuFailed by session.menuFailed.collectAsState()
-    val touchBar by session.touchBar.collectAsState()
-    val touchBarPreviews by session.touchBarPreviews.collectAsState()
-    val touchBarFailed by session.touchBarFailed.collectAsState()
-    val preview by session.preview.collectAsState()
-    val closeButton by session.closeButton.collectAsState()
-    val lockedUser by session.lockedUser.collectAsState()
-    val unlockFailure by session.unlockFailure.collectAsState()
-    val authPrompt by session.authPrompt.collectAsState()
-    val maxBitrate by session.maxBitrate.collectAsState()
-    val fitsContent by session.fitsContent.collectAsState()
+    val activeWindow by session.activeWindow.collectAsStateWithLifecycle()
+    val launcherProblem by session.launcherProblem.collectAsStateWithLifecycle()
+    val menuBar by session.menuBar.collectAsStateWithLifecycle()
+    val menu by session.menu.collectAsStateWithLifecycle()
+    val dockMenu by session.dockMenu.collectAsStateWithLifecycle()
+    val menuFailed by session.menuFailed.collectAsStateWithLifecycle()
+    val touchBar by session.touchBar.collectAsStateWithLifecycle()
+    val touchBarPreviews by session.touchBarPreviews.collectAsStateWithLifecycle()
+    val touchBarFailed by session.touchBarFailed.collectAsStateWithLifecycle()
+    val preview by session.preview.collectAsStateWithLifecycle()
+    val closeButton by session.closeButton.collectAsStateWithLifecycle()
+    val lockedUser by session.lockedUser.collectAsStateWithLifecycle()
+    val unlockFailure by session.unlockFailure.collectAsStateWithLifecycle()
+    val authPrompt by session.authPrompt.collectAsStateWithLifecycle()
+    val maxBitrate by session.maxBitrate.collectAsStateWithLifecycle()
+    val fitsContent by session.fitsContent.collectAsStateWithLifecycle()
 
     val menuSupported = HostFeature.MENU_BAR in connected.host.features
     val touchBarSupported = HostFeature.TOUCH_BAR in connected.host.features
@@ -322,11 +322,9 @@ fun RemoteScreen(
         launcherAssetsReady = true
     }
 
-    val inPip by pip?.inPictureInPicture?.collectAsState() ?: remember { mutableStateOf(false) }
+    val inPip by pip?.inPictureInPicture?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     var keyboardOpen by remember { mutableStateOf(false) }
     var statsVisible by remember { mutableStateOf(false) }
-    // Bumped after a path refresh and on the 1 s stats tick so non-state connection getters stay current.
-    var statsRefresh by remember { mutableIntStateOf(0) }
     var soundOn by remember { mutableStateOf(audioSupported) }
     // The fitted picture before the launcher applies its scale, in window coordinates.
     var fittedPictureBounds by remember { mutableStateOf(Rect.Zero) }
@@ -336,7 +334,6 @@ fun RemoteScreen(
     // The bar's measured height at rest. The launcher sheet is drawn over the picture, outside
     // this column's safe area; it needs the same height so its closed state is exactly the bar.
     var barSurfaceHeight by remember { mutableStateOf(BAR_REST_HEIGHT) }
-    var framesPerSecond by remember { mutableLongStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     // Which More button owns the open menu; the other one's DropdownMenu stays collapsed.
     var moreAnchor by remember { mutableStateOf(MoreAnchor.Bar) }
@@ -605,18 +602,6 @@ fun RemoteScreen(
         menuOpen = false
         selectedMenu = null
         touchBarOpen = false
-    }
-
-    LaunchedEffect(statsVisible, state) {
-        if (!statsVisible) return@LaunchedEffect
-        var last = session.framesRendered
-        while (true) {
-            delay(1_000)
-            val now = session.framesRendered
-            framesPerSecond = now - last
-            last = now
-            statsRefresh++
-        }
     }
 
     // If the frontmost app changes while the Actions sheet is open, its Touch Bar may disappear.
@@ -1476,24 +1461,20 @@ fun RemoteScreen(
         }
 
         if (statsVisible) {
-            val liveBitrate by session.liveBitrate.collectAsState()
+            val liveBitrate by session.liveBitrate.collectAsStateWithLifecycle()
             StatsOverlay(
+                framesRendered = { session.framesRendered },
                 state = streaming,
                 quality = quality,
                 liveBitrate = liveBitrate,
                 bitrateCap = maxBitrate,
                 encodedSize = encodedSize,
                 connected = link,
-                refreshTick = statsRefresh,
                 hostName = hostName,
-                framesPerSecond = framesPerSecond,
                 bottomReserved = barSurfaceHeight + 16.dp,
                 onRefreshPaths = {
                     session.link.value.refreshPaths()
-                    scope.launch {
-                        session.link.value.settlePaths()
-                        statsRefresh++
-                    }
+                    session.link.value.settlePaths()
                 },
                 onDismiss = { statsVisible = false },
             )
@@ -2563,19 +2544,33 @@ private val STATS_TILE_HEIGHT = 72.dp
  */
 @Composable
 private fun StatsOverlay(
+    framesRendered: () -> Long,
     state: RemoteSessionState.Streaming?,
     quality: StreamQuality?,
     liveBitrate: Long,
     bitrateCap: Long,
     encodedSize: DisplaySize?,
     connected: ConnectedHost,
-    refreshTick: Int,
     hostName: String,
-    framesPerSecond: Long,
     bottomReserved: Dp,
-    onRefreshPaths: () -> Unit,
+    onRefreshPaths: suspend () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // The 1 s tick lives here, inside the card, so opening the statistics never recomposes the
+    // whole remote screen once a second. It also re-reads the non-state connection getters.
+    val scope = rememberCoroutineScope()
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var framesPerSecond by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        var last = framesRendered()
+        while (true) {
+            delay(1_000)
+            val now = framesRendered()
+            framesPerSecond = now - last
+            last = now
+            refreshTick++
+        }
+    }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -2665,7 +2660,12 @@ private fun StatsOverlay(
                 refreshTick = refreshTick,
                 hostName = hostName,
                 framesPerSecond = framesPerSecond,
-                onRefreshPaths = onRefreshPaths,
+                onRefreshPaths = {
+                    scope.launch {
+                        onRefreshPaths()
+                        refreshTick++
+                    }
+                },
                 onDismiss = onDismiss,
             )
         }

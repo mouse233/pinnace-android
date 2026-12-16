@@ -62,8 +62,9 @@ class LauncherIconCache(
             val files = profileDir(profileId).listFiles() ?: return@withContext
             for (file in files) {
                 if (!file.isFile || !file.name.endsWith(FILE_SUFFIX)) continue
-                val entry = read(file)
-                if (entry == null || entry.first !in keep) file.delete()
+                // Only the path header is needed; the picture bytes stay on disk unread.
+                val path = readPath(file)
+                if (path == null || path !in keep) file.delete()
             }
         }
     }
@@ -92,22 +93,37 @@ class LauncherIconCache(
 
     private fun read(file: File): Pair<String, ByteArray>? = try {
         file.inputStream().use { input ->
-            val header = ByteArray(4)
-            if (input.read(header) != 4) return null
-            val length = ByteBuffer.wrap(header).int
-            if (length <= 0 || length > MAX_PATH_BYTES) return null
-            val path = ByteArray(length)
-            var offset = 0
-            while (offset < length) {
-                val read = input.read(path, offset, length - offset)
-                if (read <= 0) return null
-                offset += read
-            }
+            val path = readPath(input) ?: return null
             val png = input.readBytes()
-            if (png.isEmpty()) null else String(path, Charsets.UTF_8) to png
+            if (png.isEmpty()) null else path to png
         }
     } catch (_: IOException) {
         null
+    }
+
+    /** The bundle path in a stored icon's header, without reading the picture that follows. */
+    private fun readPath(file: File): String? = try {
+        file.inputStream().use { input ->
+            val path = readPath(input)
+            if (path == null || input.read() < 0) null else path
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun readPath(input: java.io.InputStream): String? {
+        val header = ByteArray(4)
+        if (input.read(header) != 4) return null
+        val length = ByteBuffer.wrap(header).int
+        if (length <= 0 || length > MAX_PATH_BYTES) return null
+        val path = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(path, offset, length - offset)
+            if (read <= 0) return null
+            offset += read
+        }
+        return String(path, Charsets.UTF_8)
     }
 
     private fun digest(value: String): String =
