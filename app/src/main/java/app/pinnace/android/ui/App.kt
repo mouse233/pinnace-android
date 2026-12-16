@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +65,7 @@ import app.pinnace.core.ffi.MacUser
 
 @Composable
 fun PinnaceApp(container: AppContainer, pip: PipController? = null) {
-    val settings by container.settings.settings.collectAsState(AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
     val scope = rememberCoroutineScope()
     // Edge-to-edge reapplies its system bar defaults on configuration changes. Observe the
     // system configuration even when the app theme is fixed so our status bar policy runs again.

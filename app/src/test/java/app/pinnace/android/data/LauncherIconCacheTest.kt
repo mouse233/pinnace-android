@@ -1,6 +1,7 @@
 package app.pinnace.android.data
 
 import java.io.File
+import java.nio.ByteBuffer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -68,5 +69,19 @@ class LauncherIconCacheTest {
         File(dir, "leftover.bin.tmp").writeBytes(byteArrayOf(9, 9))
 
         assertEquals(setOf(notes), cache.load("host-a").keys)
+    }
+
+    @Test
+    fun `pruning drops an icon whose picture bytes are missing`() = runBlocking {
+        val cache = cache()
+        cache.store("host-a", mapOf(notes to byteArrayOf(1)))
+        val dir = folder.root.resolve("icons").listFiles()!!.single()
+        val icon = dir.listFiles()!!.single { it.name.endsWith(".bin") }
+        val pathBytes = notes.toByteArray(Charsets.UTF_8)
+        icon.writeBytes(ByteBuffer.allocate(4).putInt(pathBytes.size).array() + pathBytes)
+
+        cache.prune("host-a", keep = setOf(notes))
+
+        assertTrue(dir.listFiles()!!.none { it.name.endsWith(".bin") })
     }
 }

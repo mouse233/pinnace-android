@@ -6,6 +6,8 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.os.Trace
 import app.pinnace.core.ffi.AudioCodec
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -25,28 +27,36 @@ class AudioPlayer(
         fun onAudioFailed(detail: String)
     }
 
-    private val queueLock = Any()
-    private val queue = ArrayDeque<ByteArray>()
+    // Bounded so a stalled decoder drops the oldest frames instead of growing without limit.
+    // The playback thread blocks on poll() while idle rather than spin-sleeping, so silence
+    // costs a wake-up every IDLE_POLL_MS at most and a fresh frame never waits out a sleep.
+    private val queue = ArrayBlockingQueue<ByteArray>(MAX_QUEUED)
     private val running = AtomicBoolean(false)
 
+    @Volatile
+    private var worker: Thread? = null
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        Thread({ loop() }, "pinnace-audio").start()
+        val thread = Thread({ loop() }, "pinnace-audio")
+        worker = thread
+        thread.start()
     }
 
     /** One codec frame, or an empty array to reset after the host's silence. */
     fun feed(packet: ByteArray) {
-        synchronized(queueLock) {
-            if (!running.get()) return
-            if (queue.size >= MAX_QUEUED) queue.removeFirst()
-            queue.addLast(packet)
+        if (!running.get()) return
+        while (!queue.offer(packet)) {
+            queue.poll()
         }
     }
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
-        synchronized(queueLock) { queue.clear() }
+        queue.clear()
+        val thread = worker
+        worker = null
+        thread?.interrupt()
     }
 
     private fun loop() {
@@ -60,23 +70,34 @@ class AudioPlayer(
             decoder.start()
             track = createTrack().also { it.play() }
 
+            // Decoding is asynchronous: right after queueInput the frame's PCM is usually not ready
+            // yet. While one is in flight, wake briefly to collect it instead of letting it wait
+            // for the next packet (or the idle timeout).
+            var outputWaits = 0
             while (running.get()) {
-                val packet = synchronized(queueLock) { queue.removeFirstOrNull() }
+                val timeoutMs = if (outputWaits > 0) OUTPUT_POLL_MS else IDLE_POLL_MS
+                val packet = queue.poll(timeoutMs, TimeUnit.MILLISECONDS)
                 if (packet != null) {
                     if (packet.isEmpty()) {
                         decoder.flush()
+                        outputWaits = 0
                         continue
                     }
                     if (!queueInput(decoder, packet, presentationTimeUs, info, track)) continue
                     presentationTimeUs += FRAME_US
-                } else {
-                    Thread.sleep(2)
+                    drain(decoder, info, track)
+                    outputWaits = MAX_OUTPUT_WAITS
+                } else if (drain(decoder, info, track)) {
+                    outputWaits = 0
+                } else if (outputWaits > 0) {
+                    outputWaits--
                 }
-                drain(decoder, info, track)
             }
+        } catch (_: InterruptedException) {
+            running.set(false)
         } catch (error: Throwable) {
             if (running.getAndSet(false)) {
-                synchronized(queueLock) { queue.clear() }
+                queue.clear()
                 listener.onAudioFailed(error.message ?: error.javaClass.simpleName)
             }
         } finally {
@@ -148,13 +169,16 @@ class AudioPlayer(
         return false
     }
 
-    private fun drain(decoder: MediaCodec, info: MediaCodec.BufferInfo, track: AudioTrack) {
+    /** Writes every decoded buffer that is ready to the track; true if there was any. */
+    private fun drain(decoder: MediaCodec, info: MediaCodec.BufferInfo, track: AudioTrack): Boolean {
+        var drained = false
         while (running.get()) {
             when (val index = decoder.dequeueOutputBuffer(info, 0)) {
-                MediaCodec.INFO_TRY_AGAIN_LATER -> return
+                MediaCodec.INFO_TRY_AGAIN_LATER -> return drained
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                 else -> {
-                    if (index < 0) return
+                    if (index < 0) return drained
+                    drained = true
                     try {
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             val buffer = checkNotNull(decoder.getOutputBuffer(index))
@@ -172,11 +196,20 @@ class AudioPlayer(
                 }
             }
         }
+        return drained
     }
 
     private companion object {
         const val SAMPLE_RATE = 48_000
         const val FRAME_US = 10_000L
         const val MAX_QUEUED = 32
+
+        // Idle wait for a packet; stop() interrupts it.
+        const val IDLE_POLL_MS = 50L
+
+        // While a decoded frame is in flight: how often to look for it, and how many looks to give.
+        // 25 x 2 ms covers a full idle timeout before falling back to blocking.
+        const val OUTPUT_POLL_MS = 2L
+        const val MAX_OUTPUT_WAITS = 25
     }
 }
