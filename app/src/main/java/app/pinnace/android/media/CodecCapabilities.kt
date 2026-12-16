@@ -25,12 +25,13 @@ object CodecCapabilities {
     private data class Probe(val codecs: List<VideoCodec>, val support: VideoSupport)
 
     // Codec enumeration and capability queries are binder-backed and slow enough to feel on every
-    // reconnect. A device's decoders do not change within a process, so probe once and share.
+    // reconnect. A device's decoders do not change within a process, so probe once and share; an
+    // empty answer is not kept in case the codec list was briefly incomplete.
     @Volatile
     private var cached: Probe? = null
 
     private fun probe(): Probe = cached ?: synchronized(this) {
-        cached ?: probeUncached().also { cached = it }
+        cached ?: probeUncached().also { if (it.codecs.isNotEmpty()) cached = it }
     }
 
     private fun probeUncached(): Probe {

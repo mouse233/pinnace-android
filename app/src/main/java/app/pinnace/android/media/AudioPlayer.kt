@@ -33,23 +33,30 @@ class AudioPlayer(
     private val queue = ArrayBlockingQueue<ByteArray>(MAX_QUEUED)
     private val running = AtomicBoolean(false)
 
+    @Volatile
+    private var worker: Thread? = null
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        Thread({ loop() }, "pinnace-audio").start()
+        val thread = Thread({ loop() }, "pinnace-audio")
+        worker = thread
+        thread.start()
     }
 
     /** One codec frame, or an empty array to reset after the host's silence. */
     fun feed(packet: ByteArray) {
         if (!running.get()) return
-        if (!queue.offer(packet)) {
+        while (!queue.offer(packet)) {
             queue.poll()
-            queue.offer(packet)
         }
     }
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
         queue.clear()
+        val thread = worker
+        worker = null
+        thread?.interrupt()
     }
 
     private fun loop() {
@@ -86,6 +93,8 @@ class AudioPlayer(
                     outputWaits--
                 }
             }
+        } catch (_: InterruptedException) {
+            running.set(false)
         } catch (error: Throwable) {
             if (running.getAndSet(false)) {
                 queue.clear()
@@ -195,11 +204,12 @@ class AudioPlayer(
         const val FRAME_US = 10_000L
         const val MAX_QUEUED = 32
 
-        // Idle wait for a packet; also bounds how long the thread takes to notice stop().
+        // Idle wait for a packet; stop() interrupts it.
         const val IDLE_POLL_MS = 50L
 
         // While a decoded frame is in flight: how often to look for it, and how many looks to give.
+        // 25 x 2 ms covers a full idle timeout before falling back to blocking.
         const val OUTPUT_POLL_MS = 2L
-        const val MAX_OUTPUT_WAITS = 5
+        const val MAX_OUTPUT_WAITS = 25
     }
 }

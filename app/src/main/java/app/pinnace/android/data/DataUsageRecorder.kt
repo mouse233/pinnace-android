@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
  *
  * Metering is sampled when each sample is recorded, not when a session starts: a phone moving from
  * Wi-Fi to cellular mid-session keeps the two classes separate. Each connection owns its counters,
- * so recording a frame is one volatile read and one atomic add - the day/host grouping key is only
+ * so recording a frame is a metering read and an atomic add - the day/host grouping key is only
  * built when a flush persists the drained totals.
  */
 class DataUsageRecorder(
@@ -33,7 +33,7 @@ class DataUsageRecorder(
 ) {
 
     /** One connection's counters, split by metering so a mid-session network switch stays honest. */
-    private class ConnectionCounters(
+    private inner class ConnectionCounters(
         val hostId: String,
         val hostName: String,
         private val metered: () -> Boolean,
@@ -49,11 +49,13 @@ class DataUsageRecorder(
         fun addReceived(bytes: Long) {
             if (bytes <= 0L) return
             (if (metered()) receivedMetered else receivedUnmetered).addAndGet(bytes)
+            if (closed) live.add(this)
         }
 
         fun addSent(bytes: Long) {
             if (bytes <= 0L) return
             (if (metered()) sentMetered else sentUnmetered).addAndGet(bytes)
+            if (closed) live.add(this)
         }
 
         fun clear() {
@@ -62,17 +64,6 @@ class DataUsageRecorder(
             sentUnmetered.set(0)
             sentMetered.set(0)
         }
-
-        fun add(entry: DataUsageEntry) {
-            (if (entry.metered) receivedMetered else receivedUnmetered)
-                .addAndGet(entry.receivedBytes)
-            (if (entry.metered) sentMetered else sentUnmetered)
-                .addAndGet(entry.sentBytes)
-        }
-
-        fun isDrained(): Boolean =
-            receivedUnmetered.get() == 0L && receivedMetered.get() == 0L &&
-                sentUnmetered.get() == 0L && sentMetered.get() == 0L
 
         /** Drains every counter into [day]'s entries; empty when nothing moved since the last flush. */
         fun drain(day: Long): List<DataUsageEntry> {
@@ -100,6 +91,7 @@ class DataUsageRecorder(
     }
 
     private val live = ConcurrentHashMap.newKeySet<ConnectionCounters>()
+    private val failed = mutableListOf<DataUsageEntry>()
     private val lock = Mutex()
 
     init {
@@ -133,28 +125,28 @@ class DataUsageRecorder(
     /** Persists the drained counters; safe to call from any coroutine and idempotent when empty. */
     suspend fun flush() {
         lock.withLock {
-            if (live.isEmpty()) return
+            if (live.isEmpty() && failed.isEmpty()) return
             val day = LocalDate.now().toEpochDay()
-            val drained = mutableListOf<Pair<ConnectionCounters, DataUsageEntry>>()
-            val finished = mutableListOf<ConnectionCounters>()
+            val drained = mutableListOf<DataUsageEntry>()
+            drained += failed
+            failed.clear()
             for (counters in live) {
-                val entries = counters.drain(day)
-                entries.forEach { drained += counters to it }
-                // Retire a closed connection whose counters are drained, so reconnects do not
-                // accumulate dead counters. Bytes buffered under it were drained above.
-                if (counters.closed && entries.isEmpty() && counters.isDrained()) {
-                    finished += counters
+                drained += counters.drain(day)
+                // A closed connection can still receive a frame already in flight; drain once more
+                // after removing it, and a late add puts its counters back into live.
+                if (counters.closed) {
+                    live.remove(counters)
+                    drained += counters.drain(day)
                 }
             }
-            live.removeAll(finished.toSet())
             if (drained.isEmpty()) return
             try {
-                repository.add(drained.map { it.second })
+                repository.add(drained)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Keep the bytes for the next tick rather than losing them to a transient write.
-                drained.forEach { (counters, entry) -> counters.add(entry) }
+                failed += drained
             }
         }
     }
@@ -163,6 +155,7 @@ class DataUsageRecorder(
     suspend fun clearUsage() {
         lock.withLock {
             live.forEach { it.clear() }
+            failed.clear()
             repository.clear()
         }
     }
