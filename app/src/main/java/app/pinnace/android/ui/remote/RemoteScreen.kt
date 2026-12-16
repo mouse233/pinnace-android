@@ -1474,7 +1474,7 @@ fun RemoteScreen(
                 bottomReserved = barSurfaceHeight + 16.dp,
                 onRefreshPaths = {
                     session.link.value.refreshPaths()
-                    scope.launch { session.link.value.settlePaths() }
+                    session.link.value.settlePaths()
                 },
                 onDismiss = { statsVisible = false },
             )
@@ -2553,11 +2553,12 @@ private fun StatsOverlay(
     connected: ConnectedHost,
     hostName: String,
     bottomReserved: Dp,
-    onRefreshPaths: () -> Unit,
+    onRefreshPaths: suspend () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // The 1 s tick lives here, inside the card, so opening the statistics never recomposes the
     // whole remote screen once a second. It also re-reads the non-state connection getters.
+    val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableIntStateOf(0) }
     var framesPerSecond by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -2659,7 +2660,12 @@ private fun StatsOverlay(
                 refreshTick = refreshTick,
                 hostName = hostName,
                 framesPerSecond = framesPerSecond,
-                onRefreshPaths = onRefreshPaths,
+                onRefreshPaths = {
+                    scope.launch {
+                        onRefreshPaths()
+                        refreshTick++
+                    }
+                },
                 onDismiss = onDismiss,
             )
         }

@@ -103,7 +103,10 @@ class LauncherIconCache(
 
     /** The bundle path in a stored icon's header, without reading the picture that follows. */
     private fun readPath(file: File): String? = try {
-        file.inputStream().use { readPath(it) }
+        file.inputStream().use { input ->
+            val path = readPath(input)
+            if (path == null || input.read() < 0) null else path
+        }
     } catch (_: IOException) {
         null
     }
