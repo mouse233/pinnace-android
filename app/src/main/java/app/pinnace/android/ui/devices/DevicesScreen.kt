@@ -4,6 +4,10 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -23,10 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +45,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -61,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -285,7 +291,10 @@ fun DevicesScreen(
                 },
                 actions = {
                     // The icon shows the layout the tap switches to, not the one on screen.
-                    IconButton(onClick = { grid = !grid }) {
+                    IconButton(
+                        onClick = { grid = !grid },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         val layoutIcon = if (grid) R.drawable.symbol_view_list else R.drawable.symbol_grid_view
                         Icon(
                             painter = painterResource(layoutIcon),
@@ -294,9 +303,12 @@ fun DevicesScreen(
                             ),
                         )
                     }
-                    IconButton(onClick = onSettings) {
+                    IconButton(
+                        onClick = onSettings,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         Icon(
-                            painter = painterResource(R.drawable.symbol_settings),
+                            painter = painterResource(R.drawable.symbol_settings_rounded),
                             contentDescription = stringResource(R.string.settings_title),
                         )
                     }
@@ -324,57 +336,65 @@ fun DevicesScreen(
             return@Scaffold
         }
         val motion = MaterialTheme.motionScheme
-        AnimatedContent(
-            targetState = grid,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                fadeIn(animationSpec = motion.defaultEffectsSpec())
-                    .togetherWith(fadeOut(animationSpec = motion.fastEffectsSpec()))
-            },
-            label = "devices-layout",
-        ) { isGrid ->
-            if (isGrid) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
-                    state = gridState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(insets),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(hosts, key = { it.id }) { profile ->
-                        GridHostCard(
-                            profile = profile,
-                            preview = previews[profile.id],
-                            status = statuses[profile.id],
-                            onClick = { onOpen(profile.id, profile.displayName) },
-                            onEdit = { onEdit(profile.id) },
-                            onTest = { test(profile) },
-                            onDelete = { deleting = profile },
-                        )
+        SharedTransitionLayout(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(insets)
+                .clipToBounds(),
+        ) {
+            AnimatedContent(
+                targetState = grid,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    fadeIn(animationSpec = motion.defaultEffectsSpec())
+                        .togetherWith(fadeOut(animationSpec = motion.fastEffectsSpec()))
+                },
+                label = "devices-layout",
+            ) { isGrid ->
+                val layoutScope = this
+                if (isGrid) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(150.dp),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        itemsIndexed(hosts, key = { _, profile -> profile.id }) { index, profile ->
+                            GridHostCard(
+                                profile = profile,
+                                preview = previews[profile.id],
+                                status = statuses[profile.id],
+                                layoutScope = layoutScope,
+                                cardIndex = index,
+                                onClick = { onOpen(profile.id, profile.displayName) },
+                                onEdit = { onEdit(profile.id) },
+                                onTest = { test(profile) },
+                                onDelete = { deleting = profile },
+                            )
+                        }
                     }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(insets),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(hosts, key = { it.id }) { profile ->
-                        ListHostCard(
-                            profile = profile,
-                            preview = previews[profile.id],
-                            status = statuses[profile.id],
-                            onClick = { onOpen(profile.id, profile.displayName) },
-                            onEdit = { onEdit(profile.id) },
-                            onTest = { test(profile) },
-                            onDelete = { deleting = profile },
-                        )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(hosts, key = { _, profile -> profile.id }) { index, profile ->
+                            ListHostCard(
+                                profile = profile,
+                                preview = previews[profile.id],
+                                status = statuses[profile.id],
+                                layoutScope = layoutScope,
+                                cardIndex = index,
+                                onClick = { onOpen(profile.id, profile.displayName) },
+                                onEdit = { onEdit(profile.id) },
+                                onTest = { test(profile) },
+                                onDelete = { deleting = profile },
+                            )
+                        }
                     }
                 }
             }
@@ -411,6 +431,29 @@ private data class ProbePlan(
     val eligible: Boolean,
     val slowRoute: Boolean,
 )
+
+private enum class HostCardPart { Card, Preview, Details, Menu }
+
+/** Move the surface, preview, text and menu together between the two layouts. */
+@Composable
+private fun SharedTransitionScope.hostCardElement(
+    hostId: String,
+    part: HostCardPart,
+    layoutScope: AnimatedVisibilityScope,
+    cardIndex: Int,
+): Modifier {
+    val motion = MaterialTheme.motionScheme
+    val sharedState = rememberSharedContentState(key = hostId to part)
+    val bounds = BoundsTransform { _, _ -> motion.defaultSpatialSpec() }
+    // Keep each card's contents above its own surface and together when cards pass each other.
+    val layer = cardIndex * 2f + if (part == HostCardPart.Card) 0f else 1f
+    return Modifier.sharedElement(
+        sharedContentState = sharedState,
+        animatedVisibilityScope = layoutScope,
+        boundsTransform = bounds,
+        zIndexInOverlay = layer,
+    )
+}
 
 @Composable
 private fun EmptyDevices(modifier: Modifier, onAdd: () -> Unit) {
@@ -467,10 +510,12 @@ private fun HostPreview(bytes: ByteArray?, modifier: Modifier = Modifier) {
 
 /** A portrait card: preview on top, then the name and status beside the overflow menu. */
 @Composable
-private fun GridHostCard(
+private fun SharedTransitionScope.GridHostCard(
     profile: HostProfile,
     preview: ByteArray?,
     status: HostReachability?,
+    layoutScope: AnimatedVisibilityScope,
+    cardIndex: Int,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onTest: () -> Unit,
@@ -478,7 +523,7 @@ private fun GridHostCard(
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = hostCardElement(profile.id, HostCardPart.Card, layoutScope, cardIndex).fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = pinnaceCardBackground()),
     ) {
         Column(
@@ -487,14 +532,16 @@ private fun GridHostCard(
         ) {
             HostPreview(
                 bytes = preview,
-                modifier = Modifier
+                modifier = hostCardElement(profile.id, HostCardPart.Preview, layoutScope, cardIndex)
                     .fillMaxWidth()
                     .aspectRatio(1.6f)
                     .clip(MaterialTheme.shapes.medium),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(hostCardElement(profile.id, HostCardPart.Details, layoutScope, cardIndex)),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
@@ -507,7 +554,12 @@ private fun GridHostCard(
                     )
                     HostStatus(status)
                 }
-                HostMenu(onEdit = onEdit, onTest = onTest, onDelete = onDelete)
+                HostMenu(
+                    modifier = hostCardElement(profile.id, HostCardPart.Menu, layoutScope, cardIndex),
+                    onEdit = onEdit,
+                    onTest = onTest,
+                    onDelete = onDelete,
+                )
             }
         }
     }
@@ -515,10 +567,12 @@ private fun GridHostCard(
 
 /** A horizontal card: preview at the left, name, status and address in the middle, menu at the end. */
 @Composable
-private fun ListHostCard(
+private fun SharedTransitionScope.ListHostCard(
     profile: HostProfile,
     preview: ByteArray?,
     status: HostReachability?,
+    layoutScope: AnimatedVisibilityScope,
+    cardIndex: Int,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onTest: () -> Unit,
@@ -526,7 +580,7 @@ private fun ListHostCard(
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = hostCardElement(profile.id, HostCardPart.Card, layoutScope, cardIndex).fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = pinnaceCardBackground()),
     ) {
         Row(
@@ -537,14 +591,16 @@ private fun ListHostCard(
         ) {
             HostPreview(
                 bytes = preview,
-                modifier = Modifier
+                modifier = hostCardElement(profile.id, HostCardPart.Preview, layoutScope, cardIndex)
                     .fillMaxWidth(0.38f)
                     .aspectRatio(1.6f)
                     .clip(MaterialTheme.shapes.medium),
             )
             Spacer(Modifier.width(14.dp))
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(hostCardElement(profile.id, HostCardPart.Details, layoutScope, cardIndex)),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
@@ -566,19 +622,25 @@ private fun ListHostCard(
                     )
                 }
             }
-            HostMenu(onEdit = onEdit, onTest = onTest, onDelete = onDelete)
+            HostMenu(
+                modifier = hostCardElement(profile.id, HostCardPart.Menu, layoutScope, cardIndex),
+                onEdit = onEdit,
+                onTest = onTest,
+                onDelete = onDelete,
+            )
         }
     }
 }
 
 @Composable
 private fun HostMenu(
+    modifier: Modifier,
     onEdit: () -> Unit,
     onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         IconButton(onClick = { menu = true }) {
             Icon(
                 painter = painterResource(R.drawable.symbol_more_vert),
