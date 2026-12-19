@@ -19,8 +19,9 @@ This project reuses the Pinnace protocol core from PinnaceHost.
 
 - Source: [Google Material Symbols Android drawables](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/android)
 - License: Apache License 2.0
-- The 24 dp Outlined-family drawables use the filled variant. Compose supplies the tint, and
-  directional icons follow the app's existing RTL mirroring.
+- The 24 dp Outlined-family drawables and the device page's Rounded-family action icons use the
+  filled variant. Compose supplies the tint, and directional icons follow the app's existing RTL
+  mirroring.
 
 ## Runtime libraries
 
