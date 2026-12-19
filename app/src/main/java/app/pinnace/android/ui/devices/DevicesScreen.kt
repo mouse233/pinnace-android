@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -617,43 +618,63 @@ private fun HostStatus(
 ) {
     val label: String
     val color: Color
+    val darkCard = pinnaceCardBackground().luminance() < 0.5f
+    val neutralColor = if (darkCard) {
+        Color(0xFF9E9E9E) // Material Gray 500
+    } else {
+        Color(0xFF757575) // Material Gray 600
+    }
+    val errorColor = if (darkCard) {
+        Color(0xFFE57373) // Material Red 300
+    } else {
+        Color(0xFFD32F2F) // Material Red 700
+    }
     when (status) {
         null, HostReachability.Unknown -> {
             label = stringResource(R.string.status_unknown)
-            color = MaterialTheme.colorScheme.outline
+            color = neutralColor
         }
 
         HostReachability.Checking -> {
             label = stringResource(R.string.status_checking)
-            color = MaterialTheme.colorScheme.outline
+            color = neutralColor
         }
 
         is HostReachability.Online -> {
             label = stringResource(R.string.status_online)
-            color = MaterialTheme.colorScheme.primary
+            // Keep the success indicator green across dynamic wallpaper palettes.
+            color = if (darkCard) {
+                Color(0xFF81C784) // Material Green 300
+            } else {
+                Color(0xFF388E3C) // Material Green 700
+            }
         }
 
         is HostReachability.Reachable -> {
             label = stringResource(R.string.status_unverified)
-            color = MaterialTheme.colorScheme.tertiary
+            color = if (darkCard) {
+                Color(0xFFFFB74D) // Material Orange 300
+            } else {
+                Color(0xFFE65100) // Material Orange 900
+            }
         }
 
         HostReachability.Unreachable,
         is HostReachability.Refused,
         is HostReachability.TimedOut -> {
             label = stringResource(R.string.status_offline)
-            color = MaterialTheme.colorScheme.error
+            color = errorColor
         }
 
         HostReachability.IdentityChanged -> {
             label = stringResource(R.string.status_identity_changed)
-            color = MaterialTheme.colorScheme.error
+            color = errorColor
         }
 
         is HostReachability.VersionMismatch,
         is HostReachability.Failed -> {
             label = stringResource(R.string.status_check_failed)
-            color = MaterialTheme.colorScheme.error
+            color = errorColor
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
