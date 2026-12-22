@@ -118,7 +118,10 @@ and [docs/release.md](docs/release.md) for compatibility notes and release packa
 
 ## Building and tests
 
-Prerequisites and exact pinned versions are in [docs/testing.md](docs/testing.md).
+Release channels (**Stable** from `v*` tags, rolling **Beta** pre-releases from `main`, and
+side-by-side **Debug** builds from CI) and the deterministic `versionCode` scheme are documented in
+[docs/release.md](docs/release.md). Prerequisites and exact pinned versions are in
+[docs/testing.md](docs/testing.md).
 
 ```sh
 git submodule update --init --recursive

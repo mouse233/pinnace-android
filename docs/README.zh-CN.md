@@ -72,7 +72,7 @@ Compose 与 Material 3 Expressive 实现，不含 WebView，不使用跨平台 U
 
 ## 构建与测试
 
-环境依赖与精确固定版本见 [testing.md](testing.md)。
+发布渠道（由 `v*` Tag 触发的 **Stable**、由 `main` 自动滚动更新的 **Beta** 预发布，以及可并存安装的 CI **Debug** 构建）与确定性 `versionCode` 规则见 [release.md](release.md)。环境依赖与精确固定版本见 [testing.md](testing.md)。
 
 ```sh
 git submodule update --init --recursive
