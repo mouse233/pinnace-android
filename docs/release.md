@@ -5,16 +5,74 @@ found, and what remains **Not tested** because no unmodified PinnaceHost was rea
 Android build. Nothing here upgrades an unverified claim into a verified one. M7 adds the
 launcher and display-correctness work; it changes no build inputs, permissions or signing.
 
+## Release channels
+
+| Channel | Trigger | Git tag / Release | `applicationId` | Build type & signing | Asset filenames |
+| --- | --- | --- | --- | --- | --- |
+| **Stable** | Push `v*` tag | Immutable `v*` tag, Latest Release | `io.github.mouse233.pinnace` | `release` (R8, resource shrinking, Release key) | `pinnace-v<ver>-{arm64-v8a,x86_64,universal}.apk`, `SHA256SUMS.txt` |
+| **Beta** | Push to `main` (or manual dispatch on `main` with `publish_beta=true`) | Rolling `beta` tag, Pre-release (`latest=false`), moved on each successful build | `io.github.mouse233.pinnace` | `release` (R8, resource shrinking, Release key) | `pinnace-beta-{arm64-v8a,x86_64,universal}.apk`, `SHA256SUMS.txt` |
+| **Debug** | Push, PR, or manual dispatch in `ci.yml`; local `assembleDebug` | Actions artifact only (`pinnace-debug-apk`) | `io.github.mouse233.pinnace.debug` | `debug` (debuggable, debug key, `Debug` label) | `app-debug.apk` |
+
+- **Stable and Beta share the same `applicationId` and Release signing key**, so Beta installs
+  directly over Stable (and vice versa when the target `versionCode` is higher) while preserving
+  app data, device pairings, and settings.
+- **Debug is isolated** with `.debug`, `-debug`, and a `Debug`-suffixed launcher label, so it
+  installs and runs side by side with Stable or Beta in its own sandbox and Keystore.
+- **Beta downgrade note:** Android does not allow installing a lower `versionCode` over a higher
+  one. Once Beta is installed, stopping or opting out of Beta will **not** let you immediately
+  downgrade to an older Stable release without uninstalling (which erases app data). Stay on Beta
+  until a newer Stable release built from the same or a later commit ships with a higher
+  `versionCode`.
+- Beta Pre-release titles follow `Pinnace Beta <versionName>` (for example,
+  `Pinnace Beta 0.1.2-12-gabcdef1`), and the notes are generated automatically by
+  [`scripts/generate-beta-notes.sh`](../scripts/generate-beta-notes.sh) covering commits from the
+  latest reachable `v*` tag to the Beta commit, PR links, a full GitHub Compare link, and bilingual
+  warnings about untested builds and downgrades.
+
+## Versioning
+
+Version names and codes are computed deterministically by
+[`scripts/resolve-version.sh`](../scripts/resolve-version.sh) from full git history (no
+timestamps, random numbers, or CI run numbers):
+
+- **Post-migration formula** (all Beta builds and all new `v*` releases after `v0.1.2`):
+
+  ```text
+  base_version_code = 1000 + commit_count * 2 + channel_offset
+  ```
+
+  where `commit_count = git rev-list --count <ref>` and `channel_offset` is `0` for Beta and `1`
+  for Stable. The split APK offsets in `app/build.gradle.kts` stay unchanged:
+  `universal = base * 10 + 0`, `arm64-v8a = base * 10 + 1`, `x86_64 = base * 10 + 2`.
+
+  This guarantees:
+  - Every new Beta overrides all legacy Stable releases (starting at `1318`, split
+    `13180`/`13181`/`13182`, well above `v0.1.2`'s `5` / `50`/`51`/`52`).
+  - On the same commit, Stable is always higher than Beta across every ABI
+    (`(base + 1) * 10 > base * 10 + 2`).
+  - Any future Stable release from a later commit overrides every earlier Beta.
+  - Rebuilding the same commit and channel always yields the same `versionCode`.
+  - Shallow clones are rejected so `commit_count` can never silently drift.
+
+- **Legacy compatibility:** Already-published tags keep their exact shipped `versionCode` values
+  if their release workflow is ever re-run:
+
+  | Tag | Commit | Base `versionCode` | Split (`universal` / `arm64-v8a` / `x86_64`) |
+  | --- | --- | --- | --- |
+  | `v0.1.0` | `c7e7d45` | `3` | `30` / `31` / `32` |
+  | `v0.1.1` | `8b195a1` | `4` | `40` / `41` / `42` |
+  | `v0.1.2` | `6bb6625` | `5` | `50` / `51` / `52` |
+
+- **`versionName`:**
+  - Stable uses the tag name without the leading `v` (for example, `0.1.3`).
+  - Beta uses `git describe --tags --long --match 'v[0-9]*' --abbrev=7` without the leading `v`
+    (for example, `0.1.2-12-gabcdef1`, or `0.1.2-0-g6bb6625` when built directly on a release tag).
+- Manual `workflow_dispatch` runs accept optional `channel`, `version_name`, `version_code`, and
+  `publish_beta` inputs. By default `publish_beta` is `false`, so manual test runs upload artifacts
+  without touching the rolling `beta` tag.
+
 ## Installable artifact
 
-- Release versions come from the pushed tag: `v0.1.1` becomes `versionName` `0.1.1`, and
-  `versionCode` is the `v0.1.0` baseline (`3`) plus the number of `v*` tags that sort before it.
-  Each release is therefore exactly one version code above the previous one, and re-running an
-  older tag keeps the code it shipped with. Gradle writes both values into the packaged
-  `AndroidManifest.xml`, and the release job asserts them from every built APK. The split APK
-  version codes are `base*10 + 0/1/2`: `30`/`31`/`32` for `v0.1.0` (universal, `arm64-v8a`,
-  `x86_64`), `40`/`41`/`42` for the next release, and so on. A manual `workflow_dispatch` run
-  takes the same next code unless `version_code` is supplied.
 - `./gradlew :app:assembleDebug` produces `app/build/outputs/apk/debug/app-debug.apk`.
 - It is installable on Android 12 (API 31) and later, `arm64-v8a` first; `x86_64` exists for the
   emulator. There is no 32-bit ABI.
@@ -27,9 +85,28 @@ launcher and display-correctness work; it changes no build inputs, permissions o
   and is read from an untracked local `keystore.properties` (`storeFile`, `storePassword`,
   `keyAlias`, `keyPassword`) or CI `PINNACE_KEYSTORE_*` environment variables.
 - CI (`.github/workflows/ci.yml`) uploads the debug APK and test/lint reports for every push and
-  pull request; `.github/workflows/release.yml` builds the split release APKs (`arm64-v8a`,
-  `x86_64`, `universal`) plus `SHA256SUMS.txt` on `v*` tags (signed when `ANDROID_KEYSTORE_*`
-  GitHub Secrets are configured), taking the version name and code from the tag.
+  pull request.
+- Release & Beta (`.github/workflows/release.yml`) uses a **Build → Artifact → Publish** pipeline:
+  1. `build` (`permissions: contents: read`) resolves the channel and version, restores the Rust and
+     WireGuard caches (matching `ci.yml`'s keys), keeps Go/gomobile available so Gradle's R8
+     provider graph stays intact, runs unit tests, lint, and `:app:assembleRelease -PsplitAbi=true`
+     once, verifies ABI layout, package ID (`io.github.mouse233.pinnace`), non-debuggable status,
+     16 KB `zipalign`, `versionCode`/`versionName`, `apksigner` signature (when signed), and
+     `SHA256SUMS.txt`, then uploads a single Actions artifact (`pinnace-release-apks` or
+     `pinnace-beta-apks`).
+  2. `publish-stable` (`permissions: contents: write`) runs only on `push` to `refs/tags/v*` when
+     `build` succeeded with `signed=true`, downloads the artifact, re-verifies checksums, and
+     creates or updates the tag's GitHub Release as Latest.
+  3. `publish-beta` (`permissions: contents: write`) runs only on `main` (`push`, or
+     `workflow_dispatch` with `publish_beta=true`) when `build` succeeded with `signed=true`,
+     downloads the artifact, verifies the four expected Beta assets and checksums, checks that the
+     commit is not older than the current `beta` tag, generates release notes, uploads assets with
+     `--clobber` first, moves the `beta` tag, and updates the Pre-release (`--prerelease
+     --latest=false`).
+  - Concurrency is serialized per ref (`group: release-${{ github.ref }}`,
+    `cancel-in-progress: false`) so caches save cleanly and an older `main` build cannot overwrite
+    a newer Beta. Missing signing secrets fail `v*` tag builds and skip Beta publishing (partial
+    secrets always fail); pull requests and forks never enter the publish jobs.
 
 First run:
 
