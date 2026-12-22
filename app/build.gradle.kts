@@ -15,7 +15,13 @@ plugins {
 }
 
 val splitAbiEnabled = providers.gradleProperty("splitAbi").orNull?.toBoolean() == true
+// CI passes deterministic values from scripts/resolve-version.sh. Local builds fall back to
+// the historical v0.1.0 defaults so offline builds stay reproducible without running git.
 val baseVersionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 3
+val maxBaseVersionCode = 214_748_364 // baseVersionCode * 10 + 2 must fit in Int.MAX_VALUE
+require(baseVersionCode in 1..maxBaseVersionCode) {
+    "versionCode ($baseVersionCode) must be in 1..$maxBaseVersionCode"
+}
 val resolvedVersionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
