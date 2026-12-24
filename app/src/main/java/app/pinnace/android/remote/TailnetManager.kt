@@ -82,7 +82,7 @@ class TailnetManager(context: Context) {
             throw cancelled
         } catch (error: PinnaceException.Tailnet) {
             stateStore.delete()
-            node?.close()
+            node?.shutdown()
             node = null
             _state.update {
                 it.copy(
@@ -91,7 +91,7 @@ class TailnetManager(context: Context) {
                 )
             }
         } catch (error: Exception) {
-            node?.close()
+            node?.shutdown()
             node = null
             _state.update { it.copy(signedIn = false, error = error.message) }
         }
@@ -163,7 +163,7 @@ class TailnetManager(context: Context) {
 
     private suspend fun resume(saved: String) {
         watcher?.cancel()
-        node?.close()
+        node?.shutdown()
         val started = Tailnet.resume(saved)
         node = started
         val status = started.status()
@@ -215,7 +215,7 @@ class TailnetManager(context: Context) {
         signInJob = null
         val current = node
         node = null
-        current?.close()
+        current?.shutdown()
         try {
             current?.logout()
         } catch (_: Exception) {

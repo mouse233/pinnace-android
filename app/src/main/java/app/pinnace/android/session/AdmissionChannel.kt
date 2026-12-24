@@ -52,7 +52,7 @@ class ConnectionAdmissionChannel(
     }
 
     override fun close() {
-        connection.close()
+        connection.shutdown()
     }
 }
 

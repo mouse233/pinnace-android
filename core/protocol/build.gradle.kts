@@ -35,6 +35,8 @@ kotlin {
 }
 
 dependencies {
+    // Generated UniFFI bindings annotate the API 34+ SystemCleaner with @RequiresApi.
+    implementation(libs.androidx.annotation)
     // The generated UniFFI bindings use kotlinx.coroutines for suspend functions.
     api(libs.kotlinx.coroutines.core)
     // UniFFI's Kotlin runtime calls into Rust through JNA; Android needs the AAR variant.

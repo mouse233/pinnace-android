@@ -119,7 +119,7 @@ class RouteLease internal constructor(
     internal suspend fun connect(group: PathGroup) = if (addressUpdates != null) {
         connectWithAddressUpdates(addressUpdates, group::connect) { connection ->
             try {
-                connection.close()
+                connection.shutdown()
             } catch (_: Exception) {
             } finally {
                 connection.destroy()

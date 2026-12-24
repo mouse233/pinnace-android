@@ -271,7 +271,7 @@ class HostConnector(
             )
         } catch (error: Throwable) {
             try {
-                connection?.close()
+                connection?.shutdown()
             } catch (_: Exception) {
             }
             try {
@@ -411,7 +411,7 @@ class ConnectedHost internal constructor(
     /** Ends the session and releases the Rust handles. Safe to call more than once. */
     fun close() {
         try {
-            connection.close()
+            connection.shutdown()
         } catch (_: Exception) {
         }
         try {

@@ -88,10 +88,10 @@ internal class ReceiverStats {
             null
         }
         val report = ReceiverReport(
-            bytes = intervalBytes,
-            milliseconds = milliseconds,
-            queueDelay = queueDelayMs,
-            capacity = capacity,
+            bytes = intervalBytes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            milliseconds = milliseconds.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            queueDelay = queueDelayMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            capacity = capacity?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt(),
         )
         intervalBytes = 0
         intervalStartUs = nowUs
