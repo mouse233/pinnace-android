@@ -24,10 +24,10 @@ internal class CountingConnection(
 
     override fun `carrier`(): Carrier = delegate.`carrier`()
 
-    override fun `close`() {
+    override fun `shutdown`() {
         if (closed.compareAndSet(false, true)) {
             try {
-                delegate.`close`()
+                delegate.`shutdown`()
             } finally {
                 onClosed()
             }
@@ -39,6 +39,8 @@ internal class CountingConnection(
     override fun `isSameTailnetUser`(): Boolean = delegate.`isSameTailnetUser`()
 
     override fun `pathKind`(): PathKind = delegate.`pathKind`()
+
+    override fun `pathQueueMs`(): UInt? = delegate.`pathQueueMs`()
 
     override fun `peerIp`(): String = delegate.`peerIp`()
 

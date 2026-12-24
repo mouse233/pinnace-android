@@ -1,6 +1,8 @@
 package app.pinnace.android.ui.remote
 
 import app.pinnace.android.data.DesktopSizeMode
+import app.pinnace.core.ffi.DisplayMode
+import app.pinnace.core.ffi.DisplayRequest
 import app.pinnace.core.ffi.DisplaySize
 import kotlin.math.roundToInt
 
@@ -22,7 +24,7 @@ internal fun viewportOf(
     density: Float,
     desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
 ): DisplaySize {
-    if (widthPx <= 0 || heightPx <= 0) return DisplaySize(width = 1L, height = 1L)
+    if (widthPx <= 0 || heightPx <= 0) return DisplaySize(width = 1, height = 1)
     val scale = density.takeIf { it.isFinite() && it > 0f } ?: 1f
     val nativeWidth = widthPx / scale
     val nativeHeight = heightPx / scale
@@ -44,7 +46,31 @@ internal fun viewportOf(
     }
 }
 
+/**
+ * Wraps [viewportOf] in the protocol's [DisplayRequest]. Keeps [DisplayMode.WINDOWED] (the stage
+ * below the menu bar) and reports the screen's actual pixels per point of the requested viewport so
+ * the host draws and captures no finer than this display shows.
+ */
+internal fun displayRequestOf(
+    widthPx: Int,
+    heightPx: Int,
+    density: Float,
+    desktopSize: DesktopSizeMode = DesktopSizeMode.Native,
+): DisplayRequest {
+    val size = viewportOf(widthPx, heightPx, density, desktopSize)
+    val scale = if (widthPx > 0 && size.width > 0) {
+        widthPx.toDouble() / size.width.toDouble()
+    } else {
+        density.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: 1.0
+    }
+    return DisplayRequest(
+        size = size,
+        mode = DisplayMode.WINDOWED,
+        scale = scale,
+    )
+}
+
 private fun displaySize(width: Float, height: Float): DisplaySize = DisplaySize(
-    width = width.roundToInt().coerceAtLeast(1).toLong(),
-    height = height.roundToInt().coerceAtLeast(1).toLong(),
+    width = width.roundToInt().coerceAtLeast(1),
+    height = height.roundToInt().coerceAtLeast(1),
 )

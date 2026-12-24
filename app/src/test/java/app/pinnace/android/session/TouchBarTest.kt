@@ -18,7 +18,7 @@ class TouchBarTest {
     @Test
     fun `buttons keep their path, labels and state`() {
         val button = TouchBarButton(
-            path = listOf(1L, 2L),
+            path = listOf(1, 2),
             title = "Back",
             symbol = "chevron.left",
             color = null,
@@ -39,13 +39,13 @@ class TouchBarTest {
     @Test
     fun `a scrubber keeps its id and its buttons`() {
         val tab = TouchBarButton(
-            path = listOf(4L),
+            path = listOf(4),
             title = "Tab",
             color = 0x00FF00u,
             isSelected = true,
         )
         val entries = listOf<TouchBarItem>(
-            TouchBarItem.Scrubber(id = listOf(2L, 3L), items = listOf(tab)),
+            TouchBarItem.Scrubber(id = listOf(2, 3), items = listOf(tab)),
         ).toTouchBarEntries()
         val mapped = entries.single() as TouchBarEntry.Scrubber
         assertEquals(listOf(2, 3), mapped.id)
@@ -57,7 +57,7 @@ class TouchBarTest {
     @Test
     fun `a slider value is clamped to the protocol range`() {
         val slider = TouchBarSlider(
-            path = listOf(3L),
+            path = listOf(3),
             title = "Volume",
             value = 1.4,
             color = 0xFF0000u,

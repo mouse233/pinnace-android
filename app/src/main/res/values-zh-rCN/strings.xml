@@ -170,6 +170,7 @@
     <string name="host_noun_macos">Mac</string>
     <string name="host_noun_windows">PC</string>
     <string name="host_noun_linux">电脑</string>
+    <string name="host_noun_android">Android 设备</string>
     <string name="not_available">不可用</string>
     <string name="audio_unavailable">声音已关闭：%1$s</string>
     <string name="remote_bitrate">串流画质</string>

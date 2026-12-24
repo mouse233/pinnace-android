@@ -56,7 +56,7 @@ internal class PairingClient(
                 val commitment = passkeyCommitment(
                     PasskeyRole.PHONE, ownKey, hostKey, roundByte, nonce, bit.toUByte(),
                 )
-                channel.send(ControlRequest.PasskeyCommit(round.toLong(), commitment))
+                channel.send(ControlRequest.PasskeyCommit(round, commitment))
                 when (val response = channel.receive()) {
                     is ControlResponse.PasskeyCommit -> {
                         requireRound(response.round, round)
@@ -78,7 +78,7 @@ internal class PairingClient(
                 }
             }
 
-            channel.send(ControlRequest.PasskeyReveal(round.toLong(), nonce))
+            channel.send(ControlRequest.PasskeyReveal(round, nonce))
             when (val response = channel.receive()) {
                 is ControlResponse.PasskeyReveal -> {
                     requireRound(response.round, round)
@@ -113,8 +113,8 @@ internal class PairingClient(
         return PairingOutcome.Passed
     }
 
-    private fun requireRound(actual: Long, expected: Int) {
-        if (actual != expected.toLong()) throw protocol("expected round $expected, got $actual")
+    private fun requireRound(actual: Int, expected: Int) {
+        if (actual != expected) throw protocol("expected round $expected, got $actual")
     }
 
     private fun refused(reason: AuthenticationFailure) =

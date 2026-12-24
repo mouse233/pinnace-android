@@ -219,7 +219,7 @@ class HostProbe(
                 }
                 val millis = (System.nanoTime() - started) / 1_000_000
                 try {
-                    connection.close()
+                    connection.shutdown()
                 } catch (_: Exception) {
                 }
                 RemoteRouteStatus(kind = group.best(), millis = millis)
@@ -282,7 +282,7 @@ class HostProbe(
                     try {
                         connection.peerKey()
                     } finally {
-                        connection.close()
+                        connection.shutdown()
                     }
                 }
             }
@@ -508,7 +508,7 @@ class HostProbe(
                 else -> rawLabel
             }
             try {
-                connection.close()
+                connection.shutdown()
             } catch (_: Exception) {
             }
             return HostReachability.Online(

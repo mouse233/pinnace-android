@@ -40,7 +40,7 @@ class ReceiverStatsTest {
         }
 
         val report = stats.report(nowUs = 2_000_000L)
-        assertEquals(0L, report.queueDelay)
+        assertEquals(0, report.queueDelay)
     }
 
     @Test
@@ -53,6 +53,6 @@ class ReceiverStatsTest {
         stats.onFrame(bytes = 10, tookUs = 1_000u, sentAt = 2_500_000uL, arrivalUs = 3_000_000L)
 
         val report = stats.report(nowUs = 3_000_000L)
-        assertEquals(0L, report.queueDelay)
+        assertEquals(0, report.queueDelay)
     }
 }

@@ -1,6 +1,6 @@
 # Protocol and upstream compatibility (M0)
 
-Status as of 2026-12-13 (updated for PinnaceHost `v0.1.7`). This document records what was actually inspected and verified for
+Status as of 2026-12-24 (updated for PinnaceHost `30ab51e`). This document records what was actually inspected and verified for
 milestone M0 and subsequent protocol updates. It is evidence, not a claim that the Android client already interoperates with a
 host: no authenticated session has been established from this app yet.
 
@@ -9,8 +9,8 @@ host: no authenticated session has been established from this app yet.
 | Item | Value |
 | --- | --- |
 | Repository | https://github.com/hiouttime/PinnaceHost |
-| Tag | `v0.1.7` (stable) |
-| Commit | `b2e9efe605baa52b8d747315b766ffb44ebd322e` |
+| Tag / commit | `30ab51e0a77094a164ed68e807c1bbcb82765c99` (post-`v0.1.7` upstream `main`, exact pin) |
+| Commit | `30ab51e0a77094a164ed68e807c1bbcb82765c99` |
 | Protocol | Pinnace protocol v1 (`Protocol/v1.md`), no version negotiation |
 | License | Apache-2.0; no `NOTICE` file in the repository at this commit |
 | Vendored crates | `Core/vendor/nix` (MIT), `Core/vendor/webrtc-ice` (MIT / Apache-2.0) |
@@ -33,7 +33,13 @@ What the client app owns:
   `hello`).
 - Pairing arithmetic wiring (the six-digit code, 20 commitment/reveal rounds) using the codec's
   exported helpers.
-- `beginSession` options (display size, codecs, bitrate, audio) and media lifecycle.
+- `Connection.shutdown()` (renamed from `close()` by upstream `Core/ffi/uniffi.toml`), `Connection.pathQueueMs()` (added post-`v0.1.7`), `Frame.lost` (added post-`v0.1.7`).
+- `ControlRequest.SetStream(StreamOptions)` replaces `SetMaxBitrate`, `SetFitsContent` and `SetAudio`; `ResizeDisplay` and `SessionOptions.display` carry `DisplayRequest(size, mode, scale)` (`mode` stays `DisplayMode.WINDOWED`, `scale` reports screen pixels per point).
+- `ControlRequest.TouchBarItem(pid, path, TouchBarAction)` replaces `PressTouchBarItem` and `SetTouchBarValue`.
+- `ControlRequest.CaptureFailed(source, reason)` and `ControlResponse.CaptureWanted(camera?, microphone)` cover microphone capture too; this client answers both camera and microphone requests with `CaptureFailure.OFF`.
+- `HostPlatform.ANDROID`, `HostFeature.FILES`, `HostFeature.MICROPHONE`, `Channel.FILE` and `Blob.Cursor` exist in the bindings. File transfers, microphone capture and local cursor drawing are not implemented yet (`Blob.Cursor` is received and ignored).
+- Upstream `Core/ffi/uniffi.toml` now defines `[bindings.kotlin]` with `android = true`, maps `Integer` to `Int` (requiring `androidx.annotation:annotation` for `@RequiresApi` on `AndroidSystemCleaner`), and renames `close` to `shutdown` on `Connection`, `Listener`, `PairingGate`, `RelayClient`, `Tailnet` and `UpdateStream`.
+- `beginSession` options (display request, stream options, codecs) and media lifecycle.
 - Media packet handling: video header parsing, NAL-unit validation, keyframe recovery,
   `report` frames; audio packets; blob/preview handling.
 - Preview, bitrate, unlock, auth prompt, deliberate leave and close-control messages (M8, reshaped

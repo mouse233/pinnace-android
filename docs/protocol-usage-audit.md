@@ -1,12 +1,14 @@
 # Protocol usage audit
 
 Audited 2026-12-08 against PinnaceHost v0.1.5 (`c8f41be`), updated 2026-12-11 against
-PinnaceHost v0.1.6 (`2b45092`) and 2026-12-13 against v0.1.7 (`b2e9efe`). The protocol surface is
+PinnaceHost v0.1.6 (`2b45092`), 2026-12-13 against v0.1.7 (`b2e9efe`) and 2026-12-24 against
+`30ab51e`. The protocol surface is
 taken from `native/PinnaceHost/Protocol/v1.md` and the generated
 `core/protocol/src/main/java/app/pinnace/core/ffi/pinnace_ffi.kt`; the Android side counts only
 production code under `app/src/main`. The baseline is `eaafd04` (M7). Section 8 records what M8
 changed, section 8b what M9 changed, section 8c what M10 changed, section 8e what the
-v0.1.6 sync changed, and section 8f what the v0.1.7 sync changed.
+v0.1.6 sync changed, section 8f what the v0.1.7 sync changed, and section 8g what the `30ab51e`
+sync changed.
 
 This audit complements [protocol-compatibility.md](protocol-compatibility.md), which documents the
 verified upstream pin, the FFI audit and the *Not tested* matrix. This document answers a narrower
@@ -15,11 +17,11 @@ missing functionality.
 
 ## Summary
 
-| Surface | Defined (v0.1.7) | Used | Still unused |
+| Surface | Defined (`30ab51e`) | Used | Still unused |
 | --- | ---: | ---: | ---: |
-| Control requests | 34 | 28 | 6 (4 Agents, `setPasteboard`, `bridgeDevice`) |
+| Control requests | 31 | 25 | 6 (4 Agents, `setPasteboard`, `bridgeDevice`) |
 | Control responses | 40 | 34, plus `pasteboard` received and left unread | 5 (Agents) |
-| Blobs | 5 | 4 | 1 (`AgentImage`) |
+| Blobs | 6 | 4 | 2 (`AgentImage`, `Cursor`) |
 
 > Note: v0.1.6 replaced the 4 `Surface*` requests and 3 `Surface*` responses with 15 `Agent*` requests,
 > 5 `Agent*` responses, and `Blob.AgentImage`, and added `Leave` + `AuthPrompt`. v0.1.7 folded those
@@ -290,6 +292,35 @@ version 1 but renumbers its control messages, so the two releases cannot talk: a
   10-bit stream. `HevcSpsTest` reads parameter sets written by libx265 and VideoToolbox.
 - **Not taken**: `setPasteboard`/`pasteboard` (clipboard sync), the version-0 update stream and
   `HostInfo.update`, `bridgeDevice` and the `tunnel` channel, and the Agents protocol.
+
+## 8g. PinnaceHost `30ab51e` sync
+
+Synchronizing `native/PinnaceHost` from `v0.1.7` (`b2e9efe`) to upstream `30ab51e` keeps protocol
+version 1 and renumbers/reshapes control requests again (`leave` moves from 31 to 28). The counts
+become 25/31 requests, 34/40 responses and 4/6 blobs:
+
+- **`DisplayRequest` (`mode` + `scale`)**: `SessionOptions.display` and `ResizeDisplay` now carry
+  `DisplayRequest(size, mode, scale)`. `displayRequestOf` keeps `DisplayMode.WINDOWED` and reports
+  the actual screen pixels per point of the requested viewport.
+- **`SetStream(StreamOptions)`**: folds `SetMaxBitrate`, `SetFitsContent` and `SetAudio` into one
+  request carrying the full `StreamOptions`. `RemoteSession.setStreamLimits`, `setFitsContent` and
+  `setAudio` all send the current combined state.
+- **`TouchBarItem(TouchBarAction)`**: folds `PressTouchBarItem` and `SetTouchBarValue` into one
+  request taking `TouchBarAction.Press` or `TouchBarAction.SetValue`.
+- **Microphone / files / Android host / cursor**: `CaptureWanted` adds `microphone` and
+  `CaptureFailed` takes `CaptureSource` (both camera and microphone are answered with
+  `CaptureFailure.OFF`). `HostPlatform.ANDROID` is mapped to `host_noun_android`. `Blob.Cursor` is
+  handled as a no-op because the touch client has no local pointer cursor overlay yet.
+  `Channel.FILE`, `FileMessage`, `HostFeature.FILES`/`MICROPHONE`, `Frame.lost` and
+  `Connection.pathQueueMs` are exposed in the bindings but not wired into UI yet.
+- **Upstream Kotlin UniFFI config**: `Core/ffi/uniffi.toml` now enables `android = true` (requiring
+  `androidx.annotation:annotation` for `@RequiresApi` on `AndroidSystemCleaner`), maps `Integer`
+  to `Int` (`ReceiverStats` clamps report values to `Int.MAX_VALUE`), and renames `close` to
+  `shutdown` on `Connection`, `Listener`, `PairingGate`, `RelayClient`, `Tailnet` and
+  `UpdateStream`.
+- **Not taken**: `DisplayMode.FULL_SCREEN`/`EXTENDED` UI switcher, local cursor rendering for
+  `Blob.Cursor`, file transfers (`Channel.FILE`), microphone capture, `AgentSettings.permissionMode`
+  and the Agents protocol, clipboard sync, and `bridgeDevice`.
 
 ## 9. Documentation drift at baseline
 

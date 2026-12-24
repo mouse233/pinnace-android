@@ -296,13 +296,13 @@ private class FakeHost(
 
     private suspend fun onCommit(request: ControlRequest.PasskeyCommit) {
         check(awaitingCode && phoneCommitment == null) { "commit out of order" }
-        assertEquals(round.toLong(), request.round)
+        assertEquals(round, request.round)
         phoneCommitment = request.commitment
         hostNonce = ByteArray(16).also(random::nextBytes)
         val bit = requireNotNull(passkeyBit(round.toUByte(), code))
         wire.toClient.send(
             ControlResponse.PasskeyCommit(
-                round = round.toLong(),
+                round = round,
                 commitment = passkeyCommitment(
                     PasskeyRole.HOST, hostKey, phoneKey, round.toUByte(), hostNonce, bit,
                 ),
@@ -312,7 +312,7 @@ private class FakeHost(
 
     private suspend fun onReveal(request: ControlRequest.PasskeyReveal) {
         check(awaitingCode) { "reveal while not pairing" }
-        assertEquals(round.toLong(), request.round)
+        assertEquals(round, request.round)
         val commitment = requireNotNull(phoneCommitment) { "reveal before commit" }
         val bit = requireNotNull(passkeyBit(round.toUByte(), code))
         val opens = passkeyOpens(
@@ -324,7 +324,7 @@ private class FakeHost(
             wire.toClient.send(ControlResponse.CodeRejected(CodeRejection.WRONG))
             return
         }
-        wire.toClient.send(ControlResponse.PasskeyReveal(round.toLong(), hostNonce))
+        wire.toClient.send(ControlResponse.PasskeyReveal(round, hostNonce))
         phoneCommitment = null
         if (round + 1 == ROUNDS) {
             awaitingCode = false

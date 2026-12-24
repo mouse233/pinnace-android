@@ -46,7 +46,7 @@ fun List<TouchBarItem>.toTouchBarEntries(): List<TouchBarEntry> = map { it.toEnt
 private fun TouchBarItem.toEntry(): TouchBarEntry = when (this) {
     is TouchBarItem.Buttons -> TouchBarEntry.Buttons(v1.map { it.toInfo() })
     is TouchBarItem.Scrubber -> TouchBarEntry.Scrubber(
-        id = id.map { it.toInt() },
+        id = id,
         items = items.map { it.toInfo() },
     )
 
@@ -54,7 +54,7 @@ private fun TouchBarItem.toEntry(): TouchBarEntry = when (this) {
 }
 
 private fun TouchBarButton.toInfo(): TouchBarButtonInfo = TouchBarButtonInfo(
-    path = path.map { it.toInt() },
+    path = path,
     title = title,
     symbol = symbol,
     color = color?.toLong(),
@@ -63,7 +63,7 @@ private fun TouchBarButton.toInfo(): TouchBarButtonInfo = TouchBarButtonInfo(
 )
 
 private fun TouchBarSlider.toInfo(): TouchBarSliderInfo = TouchBarSliderInfo(
-    path = path.map { it.toInt() },
+    path = path,
     title = title,
     symbol = symbol,
     value = value.coerceIn(0.0, 1.0),

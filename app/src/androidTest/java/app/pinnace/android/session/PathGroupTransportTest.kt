@@ -77,7 +77,7 @@ class PathGroupTransportTest {
             // task; the test never needs to poll accept(). Avoiding a concurrent
             // UniFFI async call from the same process keeps the client's
             // connect() poll independent, like a real remote host.
-            runCatching { listener.close() }
+            runCatching { listener.shutdown() }
             identity.destroy()
         }
     }
@@ -113,7 +113,7 @@ class PathGroupTransportTest {
         try {
             val connection = connect(group, forwarder.port)
             assertEquals(Carrier.STREAM, connection.carrier())
-            connection.close()
+            connection.shutdown()
         } finally {
             group.destroy()
             identity.destroy()

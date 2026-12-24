@@ -19,10 +19,12 @@ import app.pinnace.android.media.VideoPacket
 import app.pinnace.core.ffi.AudioCodec
 import app.pinnace.core.ffi.Blob
 import app.pinnace.core.ffi.CaptureFailure
+import app.pinnace.core.ffi.CaptureSource
 import app.pinnace.core.ffi.Channel
 import app.pinnace.core.ffi.ControlRequest
 import app.pinnace.core.ffi.ControlResponse
 import app.pinnace.core.ffi.Controller
+import app.pinnace.core.ffi.DisplayRequest
 import app.pinnace.core.ffi.DisplaySize
 import app.pinnace.core.ffi.Frame
 import app.pinnace.core.ffi.HostFeature
@@ -33,8 +35,10 @@ import app.pinnace.core.ffi.SessionOptions
 import app.pinnace.core.ffi.SessionRole
 import app.pinnace.core.ffi.MagnifyPhase
 import app.pinnace.core.ffi.ScrollGesturePhase
+import app.pinnace.core.ffi.StreamOptions
 import app.pinnace.core.ffi.StreamQuality
 import app.pinnace.core.ffi.TextInputState
+import app.pinnace.core.ffi.TouchBarAction
 import app.pinnace.core.ffi.UnlockFailure
 import app.pinnace.core.ffi.UnlockTarget
 import app.pinnace.core.ffi.VideoCodec
@@ -100,7 +104,7 @@ data class TextInputFocusEvent(
 class RemoteSession(
     private var connected: ConnectedHost,
     private val scope: CoroutineScope,
-    display: DisplaySize,
+    display: DisplayRequest,
     private val audioEnabled: Boolean = false,
     private val initialMaxBitrate: Long? = null,
     maxFps: Long? = null,
@@ -125,7 +129,7 @@ class RemoteSession(
     // The viewport the host fits content into. It can change while the session runs, as when the
     // phone rotates or an unfolded screen changes size.
     @Volatile
-    private var display: DisplaySize = display
+    private var display: DisplayRequest = display
 
     private val stateFlow = MutableStateFlow<RemoteSessionState>(RemoteSessionState.Starting)
     val state: StateFlow<RemoteSessionState> = stateFlow.asStateFlow()
@@ -377,20 +381,20 @@ class RemoteSession(
         maxBitrateFlow.value = value
         maxFps = fps
         if (stateFlow.value !is RemoteSessionState.Streaming) return
-        sendControl(ControlRequest.SetMaxBitrate(value, fps, FRAME_SPREAD))
+        sendControl(ControlRequest.SetStream(currentStreamOptions()))
     }
 
     /**
      * Switches between fitted and original-size layout while the session runs. The host reflows its
      * content and answers with a fresh keyframe; before `sessionReady` the value only seeds
-     * `SessionOptions.fitsContent`.
+     * `SessionOptions.stream.fitsContent`.
      */
     fun setFitsContent(fits: Boolean) {
         if (terminal.get()) return
         if (fitsContentFlow.value == fits) return
         fitsContentFlow.value = fits
         if (stateFlow.value !is RemoteSessionState.Streaming) return
-        sendControl(ControlRequest.SetFitsContent(fits))
+        sendControl(ControlRequest.SetStream(currentStreamOptions()))
         requestKeyframe(force = true)
     }
 
@@ -400,15 +404,17 @@ class RemoteSession(
         audioWanted = on
         // A session that started muted has no player yet; make one before asking for packets.
         if (on && stateFlow.value is RemoteSessionState.Streaming) startAudio()
-        scope.launch {
-            try {
-                connected.connection.send(
-                    Frame(Channel.CONTROL, ControlRequest.SetAudio(on).encode()),
-                )
-            } catch (_: PinnaceException) {
-            }
-        }
+        if (stateFlow.value !is RemoteSessionState.Streaming) return
+        sendControl(ControlRequest.SetStream(currentStreamOptions()))
     }
+
+    private fun currentStreamOptions(): StreamOptions = StreamOptions(
+        maxBitrate = maxBitrateFlow.value.toInt(),
+        maxFps = maxFps?.toInt(),
+        frameSpread = FRAME_SPREAD,
+        fitsContent = fitsContentFlow.value,
+        audio = audioWanted && supportedAudioCodecs.isNotEmpty(),
+    )
 
     /** Asks to become the session that operates the host; the host answers with `controller`. */
     fun takeControl() = sendControl(ControlRequest.TakeControl)
@@ -417,8 +423,8 @@ class RemoteSession(
      * Changes the display the host fits content into, as when the viewport changes with rotation,
      * a fold, or a split-screen resize. The host answers with `display` and a fresh keyframe.
      */
-    fun resizeDisplay(next: DisplaySize) {
-        if (terminal.get() || next.width <= 0 || next.height <= 0 || next == display) return
+    fun resizeDisplay(next: DisplayRequest) {
+        if (terminal.get() || next.size.width <= 0 || next.size.height <= 0 || next == display) return
         display = next
         if (stateFlow.value !is RemoteSessionState.Streaming) return
         scope.launch {
@@ -547,7 +553,7 @@ class RemoteSession(
         val bar = menuBarFlow.value ?: return
         menuFailedFlow.value = false
         menuFlow.value = null
-        sendControl(ControlRequest.FetchMenu(MenuSource.Bar(bar.pid, index.toLong())))
+        sendControl(ControlRequest.FetchMenu(MenuSource.Bar(bar.pid, index)))
     }
 
     /** Chooses the item at [path] of [menu], as if clicked. The path is within that menu. */
@@ -555,8 +561,8 @@ class RemoteSession(
         if (terminal.get()) return
         sendControl(
             ControlRequest.PressMenuItem(
-                MenuSource.Bar(menu.pid, menu.index.toLong()),
-                path.map { it.toLong() },
+                MenuSource.Bar(menu.pid, menu.index),
+                path,
             ),
         )
     }
@@ -572,16 +578,16 @@ class RemoteSession(
     fun pressTouchBarItem(pid: Int, path: List<Int>) {
         if (terminal.get()) return
         touchBarFailedFlow.value = false
-        sendControl(ControlRequest.PressTouchBarItem(pid, path.map { it.toLong() }))
+        sendControl(ControlRequest.TouchBarItem(pid, path, TouchBarAction.Press))
     }
 
     fun setTouchBarValue(pid: Int, path: List<Int>, value: Double) {
         if (terminal.get()) return
         sendControl(
-            ControlRequest.SetTouchBarValue(
+            ControlRequest.TouchBarItem(
                 pid,
-                path.map { it.toLong() },
-                value.coerceIn(0.0, 1.0),
+                path,
+                TouchBarAction.SetValue(value.coerceIn(0.0, 1.0)),
             ),
         )
     }
@@ -600,7 +606,7 @@ class RemoteSession(
 
     fun pressDockMenuItem(path: String, item: List<Int>) {
         if (terminal.get()) return
-        sendControl(ControlRequest.PressMenuItem(MenuSource.Dock(path), item.map { it.toLong() }))
+        sendControl(ControlRequest.PressMenuItem(MenuSource.Dock(path), item))
     }
 
     fun dismissDockMenu() {
@@ -678,7 +684,7 @@ class RemoteSession(
         modeFlow.value = RemoteMode.LAUNCHER
         // A reply carries no ID. Only a new connection can make it safe to send another
         // command after expiry. Let the normal reconnect path re-admit the same host.
-        connected.connection.close()
+        connected.connection.shutdown()
     }
 
     private fun watchLaunchFrame(id: Long) {
@@ -1053,18 +1059,14 @@ class RemoteSession(
         supportedAudioCodecs = audioCodecs
         val options = SessionOptions(
             display = display,
-            maxBitrate = maxBitrateFlow.value,
+            stream = currentStreamOptions(),
             fullChroma = support.fullChroma,
             hdr = support.hdr && hdrAllowed,
-            maxFps = maxFps,
-            fitsContent = fitsContentFlow.value,
             videoCodecs = codecs,
-            // Only codecs this device can play. PinnaceHost v0.1.7 refuses a session unless
-            // AAC-ELD is offered, so it stays first when available; Opus follows when the
-            // platform decoder accepts it too.
+            // Only codecs this device can play. PinnaceHost refuses a session unless AAC-ELD is
+            // offered, so it stays first when available; Opus follows when the platform decoder
+            // accepts it too.
             audioCodecs = audioCodecs,
-            audio = audioWanted && audioCodecs.isNotEmpty(),
-            frameSpread = FRAME_SPREAD,
         )
         // Allowed in the admitted phase, so the host can draw a still of its screen while the
         // session starts. The blob is cached only in memory.
@@ -1131,6 +1133,8 @@ class RemoteSession(
             // An empty preview means the host could not capture its screen; keep no stale picture.
             is Blob.Preview -> if (blob.jpeg.isNotEmpty()) previewFlow.value = blob.jpeg
             is Blob.AgentImage -> Unit
+            // Direct touch has no local pointer cursor overlay yet.
+            is Blob.Cursor -> Unit
             null -> Unit
         }
     }
@@ -1165,7 +1169,7 @@ class RemoteSession(
 
                 // The viewport may have been measured after beginSession was sent. Tell the host
                 // the size the picture is actually shown in before any window is launched.
-                if (display != response.display) {
+                if (display.size != response.display) {
                     try {
                         connected.connection.send(
                             Frame(
@@ -1253,7 +1257,7 @@ class RemoteSession(
             is ControlResponse.Menu -> when (val source = response.source) {
                 is MenuSource.Bar -> menuFlow.value = MenuInfo(
                     pid = source.pid,
-                    index = source.index.toInt(),
+                    index = source.index,
                     items = response.items.toMenuItems(),
                 )
 
@@ -1318,12 +1322,16 @@ class RemoteSession(
             // Text copied on the Mac. Clipboard sync is not offered yet, so the text is left unread.
             is ControlResponse.Pasteboard -> Unit
 
-            // This client does not capture its camera. Answer a request for one with
-            // `captureFailed(off)` so the host stops waiting instead of leaving it unanswered.
-            is ControlResponse.CaptureWanted ->
+            // This client does not capture its camera or microphone. Answer requests for either
+            // with `captureFailed(off)` so the host stops waiting instead of leaving them unanswered.
+            is ControlResponse.CaptureWanted -> {
                 if (response.camera != null) {
-                    sendControl(ControlRequest.CaptureFailed(CaptureFailure.OFF))
+                    sendControl(ControlRequest.CaptureFailed(CaptureSource.CAMERA, CaptureFailure.OFF))
                 }
+                if (response.microphone) {
+                    sendControl(ControlRequest.CaptureFailed(CaptureSource.MICROPHONE, CaptureFailure.OFF))
+                }
+            }
 
             // No camera video is ever sent, so a camera keyframe request needs no answer; the
             // branch exists so the message is handled rather than dropped as unknown.
@@ -1340,7 +1348,7 @@ class RemoteSession(
             while (isActive) {
                 delay(REPORT_INTERVAL_MS)
                 val report = stats.report(arrivalUs())
-                val bitsPerSecond = reportedBitsPerSecond(report.bytes, report.milliseconds)
+                val bitsPerSecond = reportedBitsPerSecond(report.bytes.toLong(), report.milliseconds.toLong())
                 // Halve the jump between intervals: frames arrive in bursts, and the overlay is
                 // read by a person, not a graph.
                 liveBitrateFlow.value = (liveBitrateFlow.value + bitsPerSecond) / 2
@@ -1363,7 +1371,7 @@ class RemoteSession(
             private var reportedSize: DisplaySize? = null
 
             override fun onOutputFormatChanged(width: Int, height: Int) {
-                pictureSize = DisplaySize(width.toLong(), height.toLong())
+                pictureSize = DisplaySize(width, height)
                 if (!launchReveal.isHolding) publishPicture()
             }
 
@@ -1428,8 +1436,8 @@ class RemoteSession(
         val size = encodedSizeFlow.value
         created = VideoDecoder(
             codec, surface, Handler(thread.looper),
-            initialWidth = size?.width?.toInt() ?: 1920,
-            initialHeight = size?.height?.toInt() ?: 1080,
+            initialWidth = size?.width ?: 1920,
+            initialHeight = size?.height ?: 1080,
             listener = listener,
         )
         decoder = created
@@ -1490,7 +1498,7 @@ class RemoteSession(
         audioPlayer?.stop()
         audioPlayer = null
         closeVideoThread()
-        connected.connection.close()
+        connected.connection.shutdown()
     }
 
     private fun arrivalUs(): Long = System.nanoTime() / 1_000
@@ -1499,7 +1507,7 @@ class RemoteSession(
         const val REPORT_INTERVAL_MS = 250L
         // One frame interval at most per picture: a sudden scroll stays on time and blurs until it
         // settles rather than arriving late and sharp. Changing it replaces the host's encoder.
-        const val FRAME_SPREAD = 1L
+        const val FRAME_SPREAD = 1
         const val KEYFRAME_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_DECODER_RESTARTS = 3
         const val LAUNCHER_TIMEOUT_MS = 6_000L

@@ -702,7 +702,7 @@ fun RemoteScreen(
                 val size = latestViewport.value ?: return@LaunchedEffect
                 if (currentInPip.value) return@LaunchedEffect
                 session.resizeDisplay(
-                    viewportOf(size.width, size.height, density.density, connected.desktopSize),
+                    displayRequestOf(size.width, size.height, density.density, connected.desktopSize),
                 )
             }
 
@@ -892,7 +892,7 @@ fun RemoteScreen(
                     // The Mac window's corner in this picture, after the host's stage scaling.
                     val cornerRadius = pictureCornerRadius(
                         pictureWidth = fittedWidth,
-                        encodedWidthPx = quality?.size?.width ?: encodedSize?.width,
+                        encodedWidthPx = (quality?.size?.width ?: encodedSize?.width)?.toLong(),
                         tierScale = quality?.scale,
                     )
                     LauncherPicture(
@@ -2949,6 +2949,7 @@ internal fun hostNounRes(platform: HostPlatform): Int = when (platform) {
     HostPlatform.MACOS -> R.string.host_noun_macos
     HostPlatform.WINDOWS -> R.string.host_noun_windows
     HostPlatform.LINUX -> R.string.host_noun_linux
+    HostPlatform.ANDROID -> R.string.host_noun_android
 }
 
 @Composable

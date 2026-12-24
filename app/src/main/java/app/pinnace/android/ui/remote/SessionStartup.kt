@@ -78,7 +78,7 @@ internal fun createRemoteSession(
     return RemoteSession(
         connected = connected,
         scope = scope,
-        display = viewportOf(
+        display = displayRequestOf(
             targets.initialWidth,
             targets.initialHeight,
             targets.density,
