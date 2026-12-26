@@ -266,8 +266,11 @@ fun EditHostScreen(
             return@LaunchedEffect
         }
         directChecking = true
-        directStatus = probe.probeDirect(profile.addresses, profile.hostKey).asRemoteRouteStatus()
-        directChecking = false
+        try {
+            directStatus = probe.probeDirect(profile.addresses, profile.hostKey).asRemoteRouteStatus()
+        } finally {
+            directChecking = false
+        }
     }
 
     LaunchedEffect(existing?.id, existing?.wireGuard) {
@@ -278,8 +281,11 @@ fun EditHostScreen(
             return@LaunchedEffect
         }
         wireGuardChecking = true
-        wireGuardStatus = probe.probeWireGuard(profile)
-        wireGuardChecking = false
+        try {
+            wireGuardStatus = probe.probeWireGuard(profile)
+        } finally {
+            wireGuardChecking = false
+        }
     }
 
     LaunchedEffect(existing?.id, tailnetState?.value?.signedIn, isolatedWireGuard) {
@@ -291,8 +297,11 @@ fun EditHostScreen(
         }
         if (profile.hostKey == null && profile.tailnetIp == null) return@LaunchedEffect
         tailscaleChecking = true
-        tailscaleStatus = probe.probeTailscale(profile)
-        tailscaleChecking = false
+        try {
+            tailscaleStatus = probe.probeTailscale(profile)
+        } finally {
+            tailscaleChecking = false
+        }
     }
 
     LaunchedEffect(existing?.id, cloudflareState?.value?.signedIn, isolatedWireGuard) {
@@ -304,8 +313,11 @@ fun EditHostScreen(
         }
         if (profile.hostKey == null && profile.cloudflareTargetKey == null) return@LaunchedEffect
         cloudflareChecking = true
-        cloudflareStatus = probe.probeCloudflare(profile)
-        cloudflareChecking = false
+        try {
+            cloudflareStatus = probe.probeCloudflare(profile)
+        } finally {
+            cloudflareChecking = false
+        }
     }
 
     fun parseAddresses(): List<HostAddress> {

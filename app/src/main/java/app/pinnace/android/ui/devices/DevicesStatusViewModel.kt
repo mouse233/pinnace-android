@@ -5,6 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import app.pinnace.android.connection.HostReachability
+import app.pinnace.android.data.HostProfile
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Last-known reachability for every saved host, kept outside the composition.
@@ -35,9 +41,42 @@ class DevicesStatusViewModel : ViewModel() {
         }
     }
 
-    /** Publishes the finished round. A probed host without a result (it timed out) is unknown. */
-    fun publish(present: Set<String>, results: Map<String, HostReachability>) {
-        statuses = present.associateWith { results[it] ?: HostReachability.Unknown }
+    internal suspend fun probeHosts(
+        hosts: List<HostProfile>,
+        canReachLan: Boolean,
+        tailnetSignedIn: suspend () -> Boolean,
+        probe: suspend (HostProfile) -> HostReachability,
+    ) = coroutineScope {
+        // Wait for stored sign-in before excluding Tailnet-only hosts on a cold launch.
+        val tailnetCandidates = hosts.filter {
+            !it.usesWireGuardOnly && (it.hostKey != null || it.tailnetIp != null)
+        }
+        val tailnetIds = if (tailnetCandidates.isNotEmpty() && tailnetSignedIn()) {
+            tailnetCandidates.mapTo(mutableSetOf()) { it.id }
+        } else {
+            emptySet()
+        }
+        // Foreground checks never poll Cloudflare D1.
+        val eligible = hosts.filter {
+            it.wireGuard != null || it.id in tailnetIds ||
+                (!it.usesWireGuardOnly && it.addresses.isNotEmpty() && canReachLan)
+        }
+        beginProbe(hosts.mapTo(mutableSetOf()) { it.id }, eligible.mapTo(mutableSetOf()) { it.id })
+        val permits = Semaphore(4)
+        for (host in eligible) {
+            launch {
+                permits.withPermit {
+                    // Queue time should not consume a cold tunnel's handshake budget.
+                    val slow = host.wireGuard != null || host.id in tailnetIds
+                    val result = withTimeoutOrNull(if (slow) 15_000L else 8_000L) { probe(host) }
+                    publish(host.id, result ?: HostReachability.Unknown)
+                }
+            }
+        }
+    }
+
+    internal fun publish(id: String, result: HostReachability) {
+        statuses = statuses + (id to result)
     }
 
     fun clear() {
