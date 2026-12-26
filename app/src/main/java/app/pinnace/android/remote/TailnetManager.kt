@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,8 +49,8 @@ class TailnetManager(context: Context) {
     private val stateStore = SecretStore(context, "tailnet-state.bin", "pinnace.tailnet.state.v1")
     private val machineStore = SecretStore(context, "tailnet-machine.bin", "pinnace.tailnet.machine.v1")
     private val _state = MutableStateFlow(TailnetState())
-    private var node: Tailnet? = null
-    private var login: TailnetLogin? = null
+    @Volatile private var node: Tailnet? = null
+    @Volatile private var login: TailnetLogin? = null
     private var watcher: Job? = null
     private var signInJob: Job? = null
     @Volatile private var signInCancelled = false
@@ -132,8 +133,7 @@ class TailnetManager(context: Context) {
                 } else {
                     tailnetLoginWithAuthKey(control, hostname(), authKey.trim(), machineKey)
                 }
-                stateStore.write(saved)
-                resume(saved)
+                resume(saved, persist = true)
                 _state.update { it.copy(busy = false, authUrl = null, signedIn = true, error = null) }
             } catch (cancelled: CancellationException) {
                 login?.cancel()
@@ -161,9 +161,18 @@ class TailnetManager(context: Context) {
         }
     }
 
-    private suspend fun resume(saved: String) {
-        watcher?.cancel()
-        node?.shutdown()
+    private suspend fun stopNode(): Tailnet? {
+        val current = node
+        node = null
+        stopTailnetWatcher(watcher) { current?.shutdown() }
+        watcher = null
+        return current
+    }
+
+    private suspend fun resume(saved: String, persist: Boolean = false) {
+        // Finish any snapshot write from the old account before committing the new one.
+        stopNode()
+        if (persist) stateStore.write(saved)
         val started = Tailnet.resume(saved)
         node = started
         val status = started.status()
@@ -205,23 +214,29 @@ class TailnetManager(context: Context) {
         }
     }
 
-    suspend fun signOut() = withContext(Dispatchers.IO) {
+    suspend fun signOut() = clearAccount(resetKeys = false)
+
+    private suspend fun clearAccount(resetKeys: Boolean) = withContext(Dispatchers.IO + NonCancellable) {
         signInCancelled = true
-        watcher?.cancel()
-        watcher = null
-        login?.cancel()
-        login = null
         signInJob?.cancel()
-        signInJob = null
-        val current = node
-        node = null
-        current?.shutdown()
-        try {
-            current?.logout()
-        } catch (_: Exception) {
+        login?.cancel()
+        // Drain a cold restore and any interactive login before touching their stores.
+        startMutex.withLock { started = true }
+        signInMutex.withLock {
+            login = null
+            val current = stopNode()
+            try {
+                current?.logout()
+            } catch (_: Exception) {
+            }
+            if (resetKeys) {
+                stateStore.reset()
+                machineStore.reset()
+            } else {
+                stateStore.delete()
+            }
+            _state.value = TailnetState()
         }
-        stateStore.delete()
-        _state.value = TailnetState(signedIn = false)
     }
 
     /**
@@ -229,11 +244,7 @@ class TailnetManager(context: Context) {
      * Keystore keys that protect them. The next sign-in registers a new device, so the old one
      * stays in the Tailscale admin console until it is removed there.
      */
-    suspend fun reset() = withContext(Dispatchers.IO) {
-        signOut()
-        stateStore.reset()
-        machineStore.reset()
-    }
+    suspend fun reset() = clearAccount(resetKeys = true)
 
     /** Adds the host to `group` as one more way, or returns false when the Tailnet has no such peer. */
     suspend fun join(group: PathGroup, hostKey: String?, ip: String?, label: String): Boolean {
@@ -265,4 +276,12 @@ class TailnetManager(context: Context) {
         val model = Build.MODEL.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-')
         return "pinnace-android-" + model.ifEmpty { "phone" }.take(40)
     }
+}
+
+// Shutdown wakes a pending native nextStatus call. Join before the next
+// account can write state, even if the watcher was already saving a snapshot.
+internal suspend fun stopTailnetWatcher(watcher: Job?, shutdown: () -> Unit) {
+    watcher?.cancel()
+    shutdown()
+    watcher?.join()
 }
