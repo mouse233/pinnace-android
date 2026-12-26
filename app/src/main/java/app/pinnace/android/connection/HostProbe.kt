@@ -195,7 +195,8 @@ class HostProbe(
         try {
             val hostKey = profile.hostKey
             if (hostKey == null) {
-                val tcp = withTimeout(timeoutMs) { wgLease.probeTcp(timeoutMs.toInt()) }
+                val tcp = withTimeoutOrNull(timeoutMs) { wgLease.probeTcp(timeoutMs.toInt()) }
+                    ?: return@withContext null
                 return@withContext if (tcp.outcome == WireGuardProbeOutcome.Reachable) {
                     RemoteRouteStatus(kind = null, millis = tcp.millis)
                 } else {
@@ -214,15 +215,16 @@ class HostProbe(
             val started = System.nanoTime()
             try {
                 group.addAddress("127.0.0.1", wgLease.localPort.toUShort())
-                val connection = withTimeout(timeoutMs) {
-                    withContext(Dispatchers.IO) { group.connect() }
+                withTimeoutOrNull(timeoutMs) {
+                    group.connect().use { connection ->
+                        val millis = (System.nanoTime() - started) / 1_000_000
+                        try {
+                            RemoteRouteStatus(kind = group.best(), millis = millis)
+                        } finally {
+                            runCatching { connection.shutdown() }
+                        }
+                    }
                 }
-                val millis = (System.nanoTime() - started) / 1_000_000
-                try {
-                    connection.shutdown()
-                } catch (_: Exception) {
-                }
-                RemoteRouteStatus(kind = group.best(), millis = millis)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -313,10 +315,10 @@ class HostProbe(
         val started = System.nanoTime()
         try {
             val label = "Tailscale · ${profile.tailnetIp ?: profile.displayName}"
-            val ok = withTimeout(timeoutMs) {
+            val ok = withTimeoutOrNull(timeoutMs) {
                 manager.join(group, profile.hostKey, profile.tailnetIp, label)
             }
-            if (!ok) return@withContext null
+            if (ok != true) return@withContext null
             val millis = (System.nanoTime() - started) / 1_000_000
             RemoteRouteStatus(kind = group.best(), millis = millis)
         } catch (cancelled: CancellationException) {
@@ -363,8 +365,8 @@ class HostProbe(
                 includeProfileAddresses = false,
             ) ?: return@withContext null
             attempt = startedAttempt
-            val ok = withTimeout(timeoutMs) { startedAttempt.await() }
-            if (!ok) return@withContext null
+            val ok = withTimeoutOrNull(timeoutMs) { startedAttempt.await() }
+            if (ok != true) return@withContext null
             val millis = (System.nanoTime() - started) / 1_000_000
             RemoteRouteStatus(kind = group.best(), millis = millis)
         } catch (cancelled: CancellationException) {
@@ -617,41 +619,28 @@ class HostProbe(
         }
         val budget = maxOf(timeoutMs.toLong(), minOf(lease.prepareBudgetMs, MAX_REMOTE_PROBE_PREPARE_MS))
         val started = System.nanoTime()
-        val exhaustedEarly = AtomicBoolean(false)
         return try {
-            val prepared = withTimeout(budget) { lease.prepare(group, identity.key()) }
-            if (!prepared) {
+            val prepared = withTimeoutOrNull(budget) { lease.prepare(group, identity.key()) }
+            if (prepared != true) {
                 return HostReachability.TimedOut(budget.toInt(), route.label)
             }
-            if (!lease.routes.all { it is ConnectionRoute.Direct }) {
-                withTimeout(budget) {
-                    coroutineScope {
-                        val confirmDeferred = async(Dispatchers.IO) { group.confirmed(budget.toUInt()) }
-                        val exhaustWatcher = launch {
-                            lease.awaitExhausted()
-                            withContext(Dispatchers.IO) { group.settled() }
-                            exhaustedEarly.set(true)
-                            confirmDeferred.cancel()
-                        }
-                        try {
-                            confirmDeferred.await()
-                        } finally {
-                            exhaustWatcher.cancel()
-                        }
-                    }
-                }
+            if (lease.routes.any { it !is ConnectionRoute.Direct }) {
+                val confirmed = awaitRemoteConfirmation(
+                    budget,
+                    confirm = { group.confirmed(budget.toUInt()) },
+                    settled = {
+                        lease.awaitExhausted()
+                        group.settled()
+                        group.best() != null
+                    },
+                )
+                if (!confirmed) return HostReachability.TimedOut(budget.toInt(), route.label)
             }
             val millis = (System.nanoTime() - started) / 1_000_000
             val activeLabel = runCatching { group.active()?.label }.getOrNull()
             HostReachability.Reachable(millis, activeLabel ?: route.label)
-        } catch (_: TimeoutCancellationException) {
-            HostReachability.TimedOut(budget.toInt(), route.label)
         } catch (cancelled: CancellationException) {
-            if (exhaustedEarly.get()) {
-                HostReachability.TimedOut(budget.toInt(), route.label)
-            } else {
-                throw cancelled
-            }
+            throw cancelled
         } catch (error: Exception) {
             HostReachability.Failed(error.message ?: "The probe failed.")
         } finally {
@@ -741,3 +730,23 @@ class HostProbe(
         const val MAX_REMOTE_PROBE_PREPARE_MS = 65_000L
     }
 }
+
+// Settling can win the race even when a path answered. The winning waiter must
+// return evidence of a confirmed path before we report a reachable host.
+internal suspend fun awaitRemoteConfirmation(
+    budgetMs: Long,
+    confirm: suspend () -> Boolean,
+    settled: suspend () -> Boolean,
+): Boolean = withTimeoutOrNull(budgetMs) {
+    coroutineScope {
+        val result = CompletableDeferred<Boolean>()
+        val confirmation = launch { result.complete(confirm()) }
+        val exhaustion = launch { result.complete(settled()) }
+        try {
+            result.await()
+        } finally {
+            confirmation.cancel()
+            exhaustion.cancel()
+        }
+    }
+} ?: false

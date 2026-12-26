@@ -1,6 +1,8 @@
 package app.pinnace.wireguard
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -68,9 +70,11 @@ class WireGuardTunnelManagerTest {
 
         val tunnels = mutableListOf<Tunnel>()
         var starts = 0
+        var beforeStart: suspend (WireGuardConfig) -> Unit = {}
 
         override suspend fun start(config: WireGuardConfig): WireGuardBackend.TunnelHandle {
             starts += 1
+            beforeStart(config)
             val tunnel = Tunnel(config)
             tunnels += tunnel
             return tunnel
@@ -88,6 +92,32 @@ class WireGuardTunnelManagerTest {
             ),
         ),
     )
+
+    @Test
+    fun aSlowStartOnlyBlocksItsOwnTunnelAndShutdownWaitsForIt() = runTest {
+        val backend = FakeBackend()
+        val ready = CompletableDeferred<Unit>()
+        backend.beforeStart = { if (it == config("slow")) ready.await() }
+        val manager = WireGuardTunnelManager(backend, scope = this)
+        val first = async { manager.acquireRoute("a", config("slow"), "10.8.0.5", 5988) }
+        val second = async { manager.acquireRoute("a", config("slow"), "10.8.0.5", 5988) }
+        val other = async { manager.acquireTunnel("b", config("fast")) }
+        runCurrent()
+        assertTrue(other.isCompleted)
+        assertFalse(first.isCompleted)
+        assertFalse(second.isCompleted)
+        assertEquals(2, backend.starts)
+
+        val shutdown = async { manager.shutdown() }
+        runCurrent()
+        assertFalse(shutdown.isCompleted)
+        ready.complete(Unit)
+        assertEquals(first.await().localPort, second.await().localPort)
+        shutdown.await()
+        assertEquals(2, backend.starts)
+        assertTrue(backend.tunnels.all { it.closed })
+        assertTrue(backend.tunnels.flatMap { it.forwarders }.single().closed)
+    }
 
     @Test
     fun oneTunnelAndOneForwarderAreSharedByEveryLease() = runTest {
