@@ -3,6 +3,7 @@ package app.pinnace.wireguard
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +70,37 @@ class WireGuardTunnelManager internal constructor(
         var closeJob: Job? = null,
     )
 
+    private class Transition {
+        val mutex = Mutex()
+        val drained = CompletableDeferred<Unit>()
+        var users = 0
+    }
+
+    // Shutdown blocks new transitions while existing ones drain. Slow endpoint
+    // resolution and forwarder creation only serialize users of the same key.
     private val lock = Any()
-    private val transitions = Mutex()
+    private val shutdownGate = Mutex()
+    private val transitions = mutableMapOf<String, Transition>()
+
+    private suspend fun <T> withTunnelLock(key: String, action: suspend () -> T): T {
+        val transition = shutdownGate.withLock {
+            synchronized(lock) {
+                transitions.getOrPut(key) { Transition() }.also { it.users++ }
+            }
+        }
+        try {
+            return transition.mutex.withLock { action() }
+        } finally {
+            synchronized(lock) {
+                transition.users--
+                if (transition.users == 0) {
+                    transitions.remove(key)
+                    transition.drained.complete(Unit)
+                }
+            }
+        }
+    }
+
     private val tunnels = mutableMapOf<String, TunnelRuntime>()
     private val forwarders = mutableMapOf<ForwarderKey, ForwarderRuntime>()
 
@@ -122,7 +152,7 @@ class WireGuardTunnelManager internal constructor(
     }
 
     suspend fun acquireTunnel(key: String, config: WireGuardConfig): TunnelLease =
-        transitions.withLock {
+        withTunnelLock(key) {
             val runtime = ensureTunnelLocked(key, config)
             synchronized(lock) {
                 runtime.refs += 1
@@ -141,7 +171,7 @@ class WireGuardTunnelManager internal constructor(
         if (targetPort !in 1..65535) {
             throw WireGuardNative.Failure("The tunnel target port must be 1–65535.")
         }
-        return transitions.withLock {
+        return withTunnelLock(key) {
             val tunnel = ensureTunnelLocked(key, config)
             val forwarderKey = ForwarderKey(key, targetHost, targetPort)
             val existing = synchronized(lock) { forwarders[forwarderKey] }
@@ -151,7 +181,7 @@ class WireGuardTunnelManager internal constructor(
                     existing.closeJob?.cancel()
                     existing.closeJob = null
                 }
-                return@withLock RouteLease(key, targetHost, targetPort, existing.forwarder.localPort)
+                return@withTunnelLock RouteLease(key, targetHost, targetPort, existing.forwarder.localPort)
             }
 
             // The forwarder itself holds a tunnel reference, so the tunnel cannot be
@@ -205,7 +235,9 @@ class WireGuardTunnelManager internal constructor(
 
     /** Stops everything now. The process ending also releases the sockets. */
     suspend fun shutdown() {
-        transitions.withLock {
+        shutdownGate.withLock {
+            val pending = synchronized(lock) { transitions.values.toList() }
+            pending.forEach { it.drained.await() }
             val openForwarders = synchronized(lock) {
                 forwarders.values.toList().also { forwarders.clear() }
             }
@@ -249,11 +281,11 @@ class WireGuardTunnelManager internal constructor(
             if (runtime.stopJob?.isActive == true) return
             runtime.stopJob = scope.launch {
                 delay(idleTimeoutMs)
-                transitions.withLock {
+                withTunnelLock(runtime.key) {
                     val removable = synchronized(lock) {
                         runtime.refs == 0 && tunnels[runtime.key] === runtime
                     }
-                    if (!removable) return@withLock
+                    if (!removable) return@withTunnelLock
                     synchronized(lock) { tunnels.remove(runtime.key) }
                     runtime.tunnel.close()
                 }
@@ -273,11 +305,11 @@ class WireGuardTunnelManager internal constructor(
             if (runtime.closeJob?.isActive == true) return
             runtime.closeJob = scope.launch {
                 delay(idleTimeoutMs)
-                transitions.withLock {
+                withTunnelLock(key) {
                     val removable = synchronized(lock) {
                         runtime.refs == 0 && forwarders[forwarderKey] === runtime
                     }
-                    if (!removable) return@withLock
+                    if (!removable) return@withTunnelLock
                     synchronized(lock) { forwarders.remove(forwarderKey) }
                     runtime.forwarder.close()
                     releaseTunnel(forwarderKey.tunnelKey)
