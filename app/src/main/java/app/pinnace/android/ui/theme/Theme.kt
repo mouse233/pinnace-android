@@ -2,7 +2,9 @@ package app.pinnace.android.ui.theme
 
 import android.annotation.SuppressLint
 import android.content.res.Resources
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.text.TextRunShaper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButtonColors
@@ -54,48 +56,54 @@ private val SystemFontStyles = listOf(
     FontStyle.Italic,
 )
 
-private val Weights400And700 = setOf(FontWeight.Normal, FontWeight.Bold)
-private val Weights500And800 = setOf(FontWeight.Medium, FontWeight.ExtraBold)
-private val Weights600And900 = setOf(FontWeight.SemiBold, FontWeight.Black)
+// Additional requests, including the existing bold companions. The default comes from
+// Material's TextStyle. These are candidates to probe, not a claim about the device's XML.
+private val BoldCompanion = setOf(FontWeight.Bold)
+private val ExtraBoldCompanion = setOf(FontWeight.ExtraBold)
+private val SemiBoldAndBlack = setOf(FontWeight.SemiBold, FontWeight.Black)
+// Markdown and legal headings use SemiBold. Inline strong spans can also reach
+// titleMedium, titleSmall and labelLarge (table headers). Italics use the fallback chain.
+private val HeadingOverrides = BoldCompanion + FontWeight.SemiBold
+private val TitleAndLabelOverrides = ExtraBoldCompanion + FontWeight.SemiBold + FontWeight.Bold
 
 private data class ExpressiveRoleSpec(
     val variableFamilyName: String,
-    val variableWeights: Set<FontWeight>,
+    val additionalWeights: Set<FontWeight>,
     val isHeadline: Boolean,
     val expressiveLetterSpacing: TextUnit = 0.sp,
 )
 
-private val DisplayLargeSpec = ExpressiveRoleSpec("variable-display-large", Weights400And700, isHeadline = true)
-private val DisplayMediumSpec = ExpressiveRoleSpec("variable-display-medium", Weights400And700, isHeadline = true)
-private val DisplaySmallSpec = ExpressiveRoleSpec("variable-display-small", Weights400And700, isHeadline = true)
-private val HeadlineLargeSpec = ExpressiveRoleSpec("variable-headline-large", Weights400And700, isHeadline = true)
-private val HeadlineMediumSpec = ExpressiveRoleSpec("variable-headline-medium", Weights400And700, isHeadline = true)
-private val HeadlineSmallSpec = ExpressiveRoleSpec("variable-headline-small", Weights400And700, isHeadline = true)
-private val TitleLargeSpec = ExpressiveRoleSpec("variable-title-large", Weights400And700, isHeadline = true)
-private val TitleMediumSpec = ExpressiveRoleSpec("variable-title-medium", Weights500And800, isHeadline = false)
-private val TitleSmallSpec = ExpressiveRoleSpec("variable-title-small", Weights500And800, isHeadline = false)
-private val BodyLargeSpec = ExpressiveRoleSpec("variable-body-large", Weights400And700, isHeadline = false)
-private val BodyMediumSpec = ExpressiveRoleSpec("variable-body-medium", Weights400And700, isHeadline = false)
-private val BodySmallSpec = ExpressiveRoleSpec("variable-body-small", Weights400And700, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
-private val LabelLargeSpec = ExpressiveRoleSpec("variable-label-large", Weights500And800, isHeadline = false)
-private val LabelMediumSpec = ExpressiveRoleSpec("variable-label-medium", Weights500And800, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
-private val LabelSmallSpec = ExpressiveRoleSpec("variable-label-small", Weights500And800, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val DisplayLargeSpec = ExpressiveRoleSpec("variable-display-large", BoldCompanion, isHeadline = true)
+private val DisplayMediumSpec = ExpressiveRoleSpec("variable-display-medium", BoldCompanion, isHeadline = true)
+private val DisplaySmallSpec = ExpressiveRoleSpec("variable-display-small", BoldCompanion, isHeadline = true)
+private val HeadlineLargeSpec = ExpressiveRoleSpec("variable-headline-large", BoldCompanion, isHeadline = true)
+private val HeadlineMediumSpec = ExpressiveRoleSpec("variable-headline-medium", BoldCompanion, isHeadline = true)
+private val HeadlineSmallSpec = ExpressiveRoleSpec("variable-headline-small", HeadingOverrides, isHeadline = true)
+private val TitleLargeSpec = ExpressiveRoleSpec("variable-title-large", HeadingOverrides, isHeadline = true)
+private val TitleMediumSpec = ExpressiveRoleSpec("variable-title-medium", TitleAndLabelOverrides, isHeadline = false)
+private val TitleSmallSpec = ExpressiveRoleSpec("variable-title-small", ExtraBoldCompanion + FontWeight.Normal + FontWeight.Bold, isHeadline = false)
+private val BodyLargeSpec = ExpressiveRoleSpec("variable-body-large", BoldCompanion, isHeadline = false)
+private val BodyMediumSpec = ExpressiveRoleSpec("variable-body-medium", BoldCompanion + FontWeight.Medium, isHeadline = false)
+private val BodySmallSpec = ExpressiveRoleSpec("variable-body-small", BoldCompanion, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val LabelLargeSpec = ExpressiveRoleSpec("variable-label-large", TitleAndLabelOverrides, isHeadline = false)
+private val LabelMediumSpec = ExpressiveRoleSpec("variable-label-medium", ExtraBoldCompanion, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val LabelSmallSpec = ExpressiveRoleSpec("variable-label-small", ExtraBoldCompanion, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
 
-private val DisplayLargeEmphasizedSpec = ExpressiveRoleSpec("variable-display-large-emphasized", Weights500And800, isHeadline = true)
-private val DisplayMediumEmphasizedSpec = ExpressiveRoleSpec("variable-display-medium-emphasized", Weights500And800, isHeadline = true)
-private val DisplaySmallEmphasizedSpec = ExpressiveRoleSpec("variable-display-small-emphasized", Weights500And800, isHeadline = true)
-private val HeadlineLargeEmphasizedSpec = ExpressiveRoleSpec("variable-headline-large-emphasized", Weights500And800, isHeadline = true)
-private val HeadlineMediumEmphasizedSpec = ExpressiveRoleSpec("variable-headline-medium-emphasized", Weights500And800, isHeadline = true)
-private val HeadlineSmallEmphasizedSpec = ExpressiveRoleSpec("variable-headline-small-emphasized", Weights500And800, isHeadline = true)
-private val TitleLargeEmphasizedSpec = ExpressiveRoleSpec("variable-title-large-emphasized", Weights500And800, isHeadline = true)
-private val TitleMediumEmphasizedSpec = ExpressiveRoleSpec("variable-title-medium-emphasized", Weights600And900, isHeadline = false)
-private val TitleSmallEmphasizedSpec = ExpressiveRoleSpec("variable-title-small-emphasized", Weights600And900, isHeadline = false)
-private val BodyLargeEmphasizedSpec = ExpressiveRoleSpec("variable-body-large-emphasized", Weights500And800, isHeadline = false)
-private val BodyMediumEmphasizedSpec = ExpressiveRoleSpec("variable-body-medium-emphasized", Weights500And800, isHeadline = false)
-private val BodySmallEmphasizedSpec = ExpressiveRoleSpec("variable-body-small-emphasized", Weights500And800, isHeadline = false)
-private val LabelLargeEmphasizedSpec = ExpressiveRoleSpec("variable-label-large-emphasized", Weights600And900, isHeadline = false)
-private val LabelMediumEmphasizedSpec = ExpressiveRoleSpec("variable-label-medium-emphasized", Weights600And900, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
-private val LabelSmallEmphasizedSpec = ExpressiveRoleSpec("variable-label-small-emphasized", Weights600And900, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val DisplayLargeEmphasizedSpec = ExpressiveRoleSpec("variable-display-large-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val DisplayMediumEmphasizedSpec = ExpressiveRoleSpec("variable-display-medium-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val DisplaySmallEmphasizedSpec = ExpressiveRoleSpec("variable-display-small-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val HeadlineLargeEmphasizedSpec = ExpressiveRoleSpec("variable-headline-large-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val HeadlineMediumEmphasizedSpec = ExpressiveRoleSpec("variable-headline-medium-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val HeadlineSmallEmphasizedSpec = ExpressiveRoleSpec("variable-headline-small-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val TitleLargeEmphasizedSpec = ExpressiveRoleSpec("variable-title-large-emphasized", ExtraBoldCompanion, isHeadline = true)
+private val TitleMediumEmphasizedSpec = ExpressiveRoleSpec("variable-title-medium-emphasized", SemiBoldAndBlack, isHeadline = false)
+private val TitleSmallEmphasizedSpec = ExpressiveRoleSpec("variable-title-small-emphasized", SemiBoldAndBlack, isHeadline = false)
+private val BodyLargeEmphasizedSpec = ExpressiveRoleSpec("variable-body-large-emphasized", ExtraBoldCompanion, isHeadline = false)
+private val BodyMediumEmphasizedSpec = ExpressiveRoleSpec("variable-body-medium-emphasized", ExtraBoldCompanion, isHeadline = false)
+private val BodySmallEmphasizedSpec = ExpressiveRoleSpec("variable-body-small-emphasized", ExtraBoldCompanion, isHeadline = false)
+private val LabelLargeEmphasizedSpec = ExpressiveRoleSpec("variable-label-large-emphasized", SemiBoldAndBlack, isHeadline = false)
+private val LabelMediumEmphasizedSpec = ExpressiveRoleSpec("variable-label-medium-emphasized", SemiBoldAndBlack, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
+private val LabelSmallEmphasizedSpec = ExpressiveRoleSpec("variable-label-small-emphasized", SemiBoldAndBlack, isHeadline = false, expressiveLetterSpacing = 0.1.sp)
 
 private fun normalizeDeviceFontFamilyName(familyName: String?): String? =
     familyName
@@ -117,42 +125,40 @@ internal fun deviceFontFamilyOrDefault(familyName: String?): FontFamily {
     return FontFamily(fonts)
 }
 
-private fun buildRoleFontFamily(
-    spec: ExpressiveRoleSpec,
-    useRoleVariable: Boolean,
-    expressiveFlexName: String?,
+internal fun buildRoleFontFamily(
+    roleName: String,
+    roleWeights: Set<FontWeight>,
+    flexWeights: Set<FontWeight>,
     fallbackName: String?,
-    defaultFontFamily: FontFamily,
+    flexName: String = EXPRESSIVE_FLEX_FONT_FAMILY,
 ): FontFamily {
-    if (!useRoleVariable && expressiveFlexName == null) {
-        return defaultFontFamily
-    }
-    val roleDescriptor = if (useRoleVariable) DeviceFontFamilyName(spec.variableFamilyName) else null
-    val flexDescriptor = expressiveFlexName?.let(::DeviceFontFamilyName)
-    val fallbackDescriptor = fallbackName?.let(::DeviceFontFamilyName)
+    val roleDescriptor = DeviceFontFamilyName(roleName)
+    val flexDescriptor = DeviceFontFamilyName(flexName)
+    val fallbackDescriptor = DeviceFontFamilyName(fallbackName ?: "sans-serif")
     val fonts = buildList {
         for (weight in SystemFontWeights) {
             for (style in SystemFontStyles) {
-                if (roleDescriptor != null && style == FontStyle.Normal && weight in spec.variableWeights) {
+                if (style == FontStyle.Normal && weight in roleWeights) {
                     add(Font(roleDescriptor, weight = weight, style = style))
                 }
-                if (flexDescriptor != null) {
+                if (weight in flexWeights) {
                     add(Font(flexDescriptor, weight = weight, style = style))
                 }
-                if (fallbackDescriptor != null) {
+                // Keep exact matches for overrides and italics even on a role-only device.
+                if (weight !in flexWeights || (fallbackName != null && fallbackName != flexName)) {
                     add(Font(fallbackDescriptor, weight = weight, style = style))
                 }
             }
         }
     }
-    return if (fonts.isEmpty()) FontFamily.Default else FontFamily(fonts)
+    return FontFamily(fonts)
 }
 
 internal fun createPinnaceTypography(
     bodyFontFamilyName: String? = null,
     headlineFontFamilyName: String? = null,
     preferExpressiveFonts: Boolean = false,
-    isFontFamilyAvailable: (String) -> Boolean = { true },
+    supportedWeights: (String, Collection<FontWeight>) -> Set<FontWeight> = ::deviceFontWeights,
 ): Typography {
     val normalizedBody = normalizeDeviceFontFamilyName(bodyFontFamilyName)
     val normalizedHeadline = normalizeDeviceFontFamilyName(headlineFontFamilyName) ?: normalizedBody
@@ -165,25 +171,27 @@ internal fun createPinnaceTypography(
         isGoogleSansOrUnset(normalizedBody) &&
         isGoogleSansOrUnset(normalizedHeadline)
 
-    val expressiveFlexName =
-        if (allowExpressive && isFontFamilyAvailable(EXPRESSIVE_FLEX_FONT_FAMILY)) {
-            EXPRESSIVE_FLEX_FONT_FAMILY
-        } else {
-            null
-        }
+    val flexWeights = if (allowExpressive) {
+        supportedWeights(EXPRESSIVE_FLEX_FONT_FAMILY, SystemFontWeights)
+    } else {
+        emptySet()
+    }
 
     fun TextStyle.withRole(spec: ExpressiveRoleSpec): TextStyle {
         val fallbackName = if (spec.isHeadline) normalizedHeadline else normalizedBody
         val fallbackFamily = if (spec.isHeadline) headlineFontFamily else bodyFontFamily
-        val useRoleVariable = allowExpressive && isFontFamilyAvailable(spec.variableFamilyName)
-        val usingExpressive = useRoleVariable || expressiveFlexName != null
-        val family = buildRoleFontFamily(
-            spec = spec,
-            useRoleVariable = useRoleVariable,
-            expressiveFlexName = expressiveFlexName,
-            fallbackName = fallbackName,
-            defaultFontFamily = fallbackFamily,
-        )
+        val requestedWeight = requireNotNull(fontWeight)
+        val roleWeights = if (allowExpressive) {
+            supportedWeights(spec.variableFamilyName, spec.additionalWeights + requestedWeight)
+        } else {
+            emptySet()
+        }
+        val usingExpressive = roleWeights.isNotEmpty() || flexWeights.isNotEmpty()
+        val family = if (usingExpressive) {
+            buildRoleFontFamily(spec.variableFamilyName, roleWeights, flexWeights, fallbackName)
+        } else {
+            fallbackFamily
+        }
         // Material 3's default positive tracking (0.15sp-0.5sp) is tuned for Roboto and widens
         // Google Sans Flex; align tracking to Android's SettingsLib Expressive scale when active.
         val targetTracking = if (usingExpressive) spec.expressiveLetterSpacing else letterSpacing
@@ -230,12 +238,28 @@ internal fun createPinnaceTypography(
     )
 }
 
-private fun isDeviceFontFamilyAvailable(familyName: String): Boolean =
-    try {
-        Typeface.create(familyName, Typeface.NORMAL) != Typeface.DEFAULT
-    } catch (_: Throwable) {
-        false
+// Compose selects exact weight/style descriptors before trying optional device fonts.
+// Typeface.weight reports the request, even when Android picked a nearby static face.
+// Inspect the shaped Latin glyph, preserving the registered optical size, width and rounding.
+internal fun deviceFontWeights(name: String, candidates: Collection<FontWeight>): Set<FontWeight> {
+    return try {
+        val family = Typeface.create(name, Typeface.NORMAL)
+        if (family == Typeface.DEFAULT) return emptySet()
+
+        val paint = Paint()
+        candidates.filterTo(mutableSetOf()) { weight ->
+            paint.typeface = Typeface.create(family, weight.weight, false)
+            val glyphs = TextRunShaper.shapeTextRun("A", 0, 1, 0, 1, 0f, 0f, false, paint)
+            if (glyphs.glyphCount() == 0) return@filterTo false
+            val font = glyphs.getFont(0)
+            val axis = font.axes?.firstOrNull { it.tag == "wght" }
+            (axis?.styleValue ?: font.style.weight.toFloat()) == weight.weight.toFloat()
+        }
+    } catch (_: RuntimeException) {
+        // Treat a broken device font registration like a missing family.
+        emptySet()
     }
+}
 
 // AOSP exposes OEM/user-configured system fonts (e.g. Pixel's Google Sans) via hidden framework
 // string resources, whereas FontFamily.Default / Typeface.DEFAULT still maps to "sans-serif" (Roboto).
@@ -255,7 +279,6 @@ private fun systemPinnaceTypography(resources: Resources): Typography =
         bodyFontFamilyName = readFrameworkString(resources, CONFIG_BODY_FONT_FAMILY),
         headlineFontFamilyName = readFrameworkString(resources, CONFIG_HEADLINE_FONT_FAMILY),
         preferExpressiveFonts = true,
-        isFontFamilyAvailable = ::isDeviceFontFamilyAvailable,
     )
 
 internal val PinnaceTypography = createPinnaceTypography()
