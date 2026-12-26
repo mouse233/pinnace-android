@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.res.Resources
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.text.PositionedGlyphs
 import android.graphics.text.TextRunShaper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButtonColors
@@ -192,8 +194,7 @@ internal fun createPinnaceTypography(
         } else {
             fallbackFamily
         }
-        // Material 3's default positive tracking (0.15sp-0.5sp) is tuned for Roboto and widens
-        // Google Sans Flex; align tracking to Android's SettingsLib Expressive scale when active.
+        // Pinnace uses its own tighter tracking for expressive system families.
         val targetTracking = if (usingExpressive) spec.expressiveLetterSpacing else letterSpacing
         return if (family == fontFamily && targetTracking == letterSpacing) {
             this
@@ -251,6 +252,12 @@ internal fun deviceFontWeights(name: String, candidates: Collection<FontWeight>)
             paint.typeface = Typeface.create(family, weight.weight, false)
             val glyphs = TextRunShaper.shapeTextRun("A", 0, 1, 0, 1, 0f, 0f, false, paint)
             if (glyphs.glyphCount() == 0) return@filterTo false
+            if (Build.VERSION.SDK_INT >= 35) {
+                // Only upright role faces are probed. Synthetic styling cannot supply an exact face.
+                if (glyphs.getFakeBold(0) || glyphs.getFakeItalic(0)) return@filterTo false
+                val override = glyphs.getWeightOverride(0)
+                if (override != PositionedGlyphs.NO_OVERRIDE) return@filterTo override == weight.weight.toFloat()
+            }
             val font = glyphs.getFont(0)
             val axis = font.axes?.firstOrNull { it.tag == "wght" }
             (axis?.styleValue ?: font.style.weight.toFloat()) == weight.weight.toFloat()
