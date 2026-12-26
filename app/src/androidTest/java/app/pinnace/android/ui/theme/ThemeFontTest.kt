@@ -1,19 +1,24 @@
 package app.pinnace.android.ui.theme
 
 import android.annotation.SuppressLint
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.fonts.Font
+import android.graphics.text.TextRunShaper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,104 +32,145 @@ class ThemeFontTest {
     @SuppressLint("DiscouragedApi")
     @Test
     fun pinnaceThemeResolvesConfiguredSystemFontFamilies() {
-        var resolvedBody: Typeface? = null
-        var resolvedBodyMedium: Typeface? = null
-        var resolvedTitleMedium: Typeface? = null
-        var resolvedHeadline: Typeface? = null
-        var resolvedEmphasized: Typeface? = null
-        var bodyLargeTracking: TextUnit? = null
-        var titleMediumTracking: TextUnit? = null
-        var bodySmallTracking: TextUnit? = null
-        var configuredBody: String? = null
-        var configuredHeadline: String? = null
-
         compose.setContent {
             val resources = LocalResources.current
-            configuredBody = readSystemFontName(resources, "config_bodyFontFamily")
-            configuredHeadline = readSystemFontName(resources, "config_headlineFontFamily")
-
+            val body = readSystemFontName(resources, "config_bodyFontFamily")
+            val headline = readSystemFontName(resources, "config_headlineFontFamily") ?: body
+            val expressive = isGoogleSansOrUnset(body) && isGoogleSansOrUnset(headline)
             PinnaceTheme {
                 val resolver = LocalFontFamilyResolver.current
-                val typography = MaterialTheme.typography
-                resolvedBody = resolver.resolve(
-                    fontFamily = typography.bodyLarge.fontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontStyle = FontStyle.Normal,
-                    fontSynthesis = FontSynthesis.All,
-                ).value as Typeface
-                resolvedBodyMedium = resolver.resolve(
-                    fontFamily = typography.bodyLarge.fontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontStyle = FontStyle.Normal,
-                    fontSynthesis = FontSynthesis.All,
-                ).value as Typeface
-                resolvedTitleMedium = resolver.resolve(
-                    fontFamily = typography.titleMedium.fontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontStyle = FontStyle.Normal,
-                    fontSynthesis = FontSynthesis.All,
-                ).value as Typeface
-                resolvedHeadline = resolver.resolve(
-                    fontFamily = typography.headlineSmall.fontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontStyle = FontStyle.Normal,
-                    fontSynthesis = FontSynthesis.All,
-                ).value as Typeface
-                resolvedEmphasized = resolver.resolve(
-                    fontFamily = typography.bodyLargeEmphasized.fontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontStyle = FontStyle.Normal,
-                    fontSynthesis = FontSynthesis.All,
-                ).value as Typeface
-                bodyLargeTracking = typography.bodyLarge.letterSpacing
-                titleMediumTracking = typography.titleMedium.letterSpacing
-                bodySmallTracking = typography.bodySmall.letterSpacing
+                val t = MaterialTheme.typography
+                fun checkRole(role: String, family: FontFamily?, weight: FontWeight, config: String?): Boolean {
+                    val candidates = listOf("variable-$role", "google-sans-flex")
+                    val selected = if (expressive) candidates.firstOrNull { name ->
+                        val base = Typeface.create(name, Typeface.NORMAL)
+                        base != Typeface.DEFAULT && glyph(Typeface.create(base, weight.weight, false)).weight() == weight.weight
+                    } else null
+                    val expected = expectedDeviceTypeface(selected ?: config, weight.weight)
+                    val actual = resolver.resolve(family, weight).value as Typeface
+                    assertGlyphs(expected, actual)
+                    return selected != null
+                }
+                val roles = mapOf(
+                    "display-large" to t.displayLarge,
+                    "display-medium" to t.displayMedium,
+                    "display-small" to t.displaySmall,
+                    "headline-large" to t.headlineLarge,
+                    "headline-medium" to t.headlineMedium,
+                    "headline-small" to t.headlineSmall,
+                    "title-large" to t.titleLarge,
+                    "title-medium" to t.titleMedium,
+                    "title-small" to t.titleSmall,
+                    "body-large" to t.bodyLarge,
+                    "body-medium" to t.bodyMedium,
+                    "body-small" to t.bodySmall,
+                    "label-large" to t.labelLarge,
+                    "label-medium" to t.labelMedium,
+                    "label-small" to t.labelSmall,
+                    "display-large-emphasized" to t.displayLargeEmphasized,
+                    "display-medium-emphasized" to t.displayMediumEmphasized,
+                    "display-small-emphasized" to t.displaySmallEmphasized,
+                    "headline-large-emphasized" to t.headlineLargeEmphasized,
+                    "headline-medium-emphasized" to t.headlineMediumEmphasized,
+                    "headline-small-emphasized" to t.headlineSmallEmphasized,
+                    "title-large-emphasized" to t.titleLargeEmphasized,
+                    "title-medium-emphasized" to t.titleMediumEmphasized,
+                    "title-small-emphasized" to t.titleSmallEmphasized,
+                    "body-large-emphasized" to t.bodyLargeEmphasized,
+                    "body-medium-emphasized" to t.bodyMediumEmphasized,
+                    "body-small-emphasized" to t.bodySmallEmphasized,
+                    "label-large-emphasized" to t.labelLargeEmphasized,
+                    "label-medium-emphasized" to t.labelMediumEmphasized,
+                    "label-small-emphasized" to t.labelSmallEmphasized,
+                )
+                for ((role, style) in roles) {
+                    val config = when (role.substringBefore('-')) {
+                        "display", "headline" -> headline
+                        "title" if role.startsWith("title-large") -> headline
+                        else -> body
+                    }
+                    val active = checkRole(role, style.fontFamily, requireNotNull(style.fontWeight), config)
+                    if (active) {
+                        val small = role in setOf("body-small", "label-medium", "label-small",
+                            "label-medium-emphasized", "label-small-emphasized")
+                        assertEquals(role, if (small) 0.1.sp else 0.sp, style.letterSpacing)
+                    }
+                }
+                checkRole("body-medium", t.bodyMedium.fontFamily, FontWeight.Medium, body)
+                checkRole("body-medium", t.bodyMedium.fontFamily, FontWeight.Bold, body)
+                checkRole("title-medium", t.titleMedium.fontFamily, FontWeight.SemiBold, body)
+                checkRole("title-small", t.titleSmall.fontFamily, FontWeight.Normal, body)
+                checkRole("headline-small", t.headlineSmall.fontFamily, FontWeight.SemiBold, headline)
+                checkRole("title-large", t.titleLarge.fontFamily, FontWeight.SemiBold, headline)
+                checkRole("label-large", t.labelLarge.fontFamily, FontWeight.SemiBold, body)
+                checkRole("label-large", t.labelLarge.fontFamily, FontWeight.Bold, body)
             }
         }
-
         compose.waitForIdle()
+    }
 
-        val allowsExpressive = isGoogleSansOrUnset(configuredBody) && isGoogleSansOrUnset(configuredHeadline)
-        val flexAvailable = allowsExpressive && isAvailable("google-sans-flex")
-        val bodyTarget = when {
-            allowsExpressive && isAvailable("variable-body-large") -> "variable-body-large"
-            flexAvailable -> "google-sans-flex"
-            else -> configuredBody
-        }
-        val bodyMediumTarget = when {
-            flexAvailable -> "google-sans-flex"
-            else -> configuredBody
-        }
-        val titleMediumTarget = when {
-            allowsExpressive && isAvailable("variable-title-medium") -> "variable-title-medium"
-            flexAvailable -> "google-sans-flex"
-            else -> configuredBody
-        }
-        val headlineTarget = when {
-            allowsExpressive && isAvailable("variable-headline-small") -> "variable-headline-small"
-            flexAvailable -> "google-sans-flex"
-            else -> configuredHeadline ?: configuredBody
-        }
-        val emphasizedTarget = when {
-            allowsExpressive && isAvailable("variable-body-large-emphasized") -> "variable-body-large-emphasized"
-            flexAvailable -> "google-sans-flex"
-            else -> configuredBody
-        }
+    private fun glyph(typeface: Typeface, text: String = "A"): Font {
+        val paint = Paint().apply { this.typeface = typeface }
+        return TextRunShaper.shapeTextRun(text, 0, 1, 0, 1, 0f, 0f, false, paint).getFont(0)
+    }
 
-        assertEquals(expectedDeviceTypeface(bodyTarget, weight = 400), resolvedBody)
-        assertEquals(expectedDeviceTypeface(bodyMediumTarget, weight = 500), resolvedBodyMedium)
-        assertEquals(expectedDeviceTypeface(titleMediumTarget, weight = 500), resolvedTitleMedium)
-        assertEquals(expectedDeviceTypeface(headlineTarget, weight = 400), resolvedHeadline)
-        assertEquals(expectedDeviceTypeface(emphasizedTarget, weight = 500), resolvedEmphasized)
+    private fun Font.weight(): Int =
+        axes?.firstOrNull { it.tag == "wght" }?.styleValue?.toInt() ?: style.weight
 
-        if (bodyTarget != null && isAvailable(bodyTarget)) {
-            assertNotEquals(Typeface.DEFAULT, resolvedBody)
+    private fun assertGlyphs(expected: Typeface, actual: Typeface) {
+        for (text in listOf("A", "中")) {
+            val reference = glyph(expected, text)
+            val resolved = glyph(actual, text)
+            assertEquals(text, reference.file, resolved.file)
+            assertEquals(text, reference.ttcIndex, resolved.ttcIndex)
+            assertEquals(text, reference.style, resolved.style)
+            assertEquals(text, reference.axes?.associate { it.tag to it.styleValue },
+                resolved.axes?.associate { it.tag to it.styleValue })
         }
-        if (allowsExpressive && (flexAvailable || isAvailable("variable-body-large"))) {
-            assertEquals(0.sp, bodyLargeTracking)
-            assertEquals(0.sp, titleMediumTracking)
-            assertEquals(0.1.sp, bodySmallTracking)
+    }
+
+    @Test
+    fun staticRoleFallsThroughToVariableFamilyOnlyForMissingWeights() {
+        // Use two distinct system families as stand-ins on images without Pixel overlays.
+        val requests = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+        val role = deviceFontWeights("source-sans-pro", requests)
+        val flex = deviceFontWeights("roboto-flex", requests)
+        assumeTrue(isAvailable("source-sans-pro") && isAvailable("roboto-flex"))
+        assertEquals(requests - FontWeight.Medium, role)
+        assertEquals(requests, flex)
+        val family = buildRoleFontFamily("source-sans-pro", role, flex, null, "roboto-flex")
+        val roleOnly = buildRoleFontFamily("source-sans-pro", role, emptySet(), null)
+        val flexOnly = buildRoleFontFamily("absent-role", emptySet(), flex, null, "roboto-flex")
+        compose.setContent {
+            val resolver = LocalFontFamilyResolver.current
+            for (weight in requests) {
+                val actual = resolver.resolve(family, weight).value as Typeface
+                val expected = if (weight == FontWeight.Medium) "roboto-flex" else "source-sans-pro"
+                assertGlyphs(expectedDeviceTypeface(expected, weight.weight), actual)
+                assertEquals(weight.weight, glyph(actual).weight())
+                val flexFace = resolver.resolve(flexOnly, weight).value as Typeface
+                assertGlyphs(expectedDeviceTypeface("roboto-flex", weight.weight), flexFace)
+            }
+            val fallback = resolver.resolve(roleOnly, FontWeight.Medium).value as Typeface
+            assertGlyphs(expectedDeviceTypeface(null, 500), fallback)
         }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun customOverlayAndMissingFamiliesResolveThroughCompose() {
+        val oem = createPinnaceTypography("serif", "monospace", preferExpressiveFonts = true) { _, _ ->
+            error("Unexpected expressive lookup")
+        }
+        val missing = createPinnaceTypography(preferExpressiveFonts = true) { _, _ -> emptySet() }
+        assertTrue(deviceFontWeights("pinnace-unknown-font", setOf(FontWeight.Bold)).isEmpty())
+        compose.setContent {
+            val resolver = LocalFontFamilyResolver.current
+            assertGlyphs(expectedDeviceTypeface("serif", 700), resolver.resolve(oem.bodyMedium.fontFamily, FontWeight.Bold).value as Typeface)
+            assertGlyphs(expectedDeviceTypeface("monospace", 600), resolver.resolve(oem.titleLarge.fontFamily, FontWeight.SemiBold).value as Typeface)
+            assertGlyphs(expectedDeviceTypeface(null, 700), resolver.resolve(missing.labelLargeEmphasized.fontFamily, FontWeight.Bold).value as Typeface)
+        }
+        compose.waitForIdle()
     }
 
     private fun isGoogleSansOrUnset(familyName: String?): Boolean =
