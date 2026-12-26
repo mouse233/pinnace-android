@@ -3,8 +3,9 @@ package app.pinnace.android.ui.theme
 import android.annotation.SuppressLint
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.fonts.Font
+import android.graphics.text.PositionedGlyphs
 import android.graphics.text.TextRunShaper
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalResources
@@ -15,7 +16,9 @@ import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -44,7 +47,9 @@ class ThemeFontTest {
                     val candidates = listOf("variable-$role", "google-sans-flex")
                     val selected = if (expressive) candidates.firstOrNull { name ->
                         val base = Typeface.create(name, Typeface.NORMAL)
-                        base != Typeface.DEFAULT && glyph(Typeface.create(base, weight.weight, false)).weight() == weight.weight
+                        if (base == Typeface.DEFAULT) return@firstOrNull false
+                        val run = glyph(Typeface.create(base, weight.weight, false))
+                        run.effectiveWeight() == weight.weight.toFloat() && !run.isSynthetic()
                     } else null
                     val expected = expectedDeviceTypeface(selected ?: config, weight.weight)
                     val actual = resolver.resolve(family, weight).value as Typeface
@@ -109,24 +114,71 @@ class ThemeFontTest {
         compose.waitForIdle()
     }
 
-    private fun glyph(typeface: Typeface, text: String = "A"): Font {
+    private fun glyph(typeface: Typeface, text: String = "A"): PositionedGlyphs {
         val paint = Paint().apply { this.typeface = typeface }
-        return TextRunShaper.shapeTextRun(text, 0, 1, 0, 1, 0f, 0f, false, paint).getFont(0)
+        return TextRunShaper.shapeTextRun(text, 0, 1, 0, 1, 0f, 0f, false, paint)
     }
 
-    private fun Font.weight(): Int =
-        axes?.firstOrNull { it.tag == "wght" }?.styleValue?.toInt() ?: style.weight
+    // Overlay both drawing coordinates on the registered axes for comparison.
+    private fun PositionedGlyphs.effectiveAxes(): Map<String, Float> = buildMap {
+        getFont(0).axes?.forEach { put(it.tag, it.styleValue) }
+        if (Build.VERSION.SDK_INT >= 35) {
+            val weight = getWeightOverride(0)
+            val italic = getItalicOverride(0)
+            if (weight != PositionedGlyphs.NO_OVERRIDE) put("wght", weight)
+            if (italic != PositionedGlyphs.NO_OVERRIDE) put("ital", italic)
+        }
+    }
+
+    private fun PositionedGlyphs.effectiveWeight(): Float =
+        effectiveAxes()["wght"] ?: getFont(0).style.weight.toFloat()
+
+    private fun PositionedGlyphs.isSynthetic(): Boolean =
+        Build.VERSION.SDK_INT >= 35 && (getFakeBold(0) || getFakeItalic(0))
 
     private fun assertGlyphs(expected: Typeface, actual: Typeface) {
         for (text in listOf("A", "中")) {
             val reference = glyph(expected, text)
             val resolved = glyph(actual, text)
-            assertEquals(text, reference.file, resolved.file)
-            assertEquals(text, reference.ttcIndex, resolved.ttcIndex)
-            assertEquals(text, reference.style, resolved.style)
-            assertEquals(text, reference.axes?.associate { it.tag to it.styleValue },
-                resolved.axes?.associate { it.tag to it.styleValue })
+            val expectedFont = reference.getFont(0)
+            val actualFont = resolved.getFont(0)
+            assertEquals(text, expectedFont.file, actualFont.file)
+            assertEquals(text, expectedFont.ttcIndex, actualFont.ttcIndex)
+            assertEquals(text, expectedFont.style, actualFont.style)
+            assertEquals(text, reference.effectiveAxes(), resolved.effectiveAxes())
+            assertEquals(text, reference.effectiveWeight(), resolved.effectiveWeight(), 0f)
+            if (Build.VERSION.SDK_INT >= 35) {
+                assertEquals(text, reference.getWeightOverride(0), resolved.getWeightOverride(0), 0f)
+                assertEquals(text, reference.getItalicOverride(0), resolved.getItalicOverride(0), 0f)
+                assertEquals(text, reference.getFakeBold(0), resolved.getFakeBold(0))
+                assertEquals(text, reference.getFakeItalic(0), resolved.getFakeItalic(0))
+            }
         }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 35)
+    fun drawTimeWeightOverridesTheRegisteredFaceStyle() {
+        // Exercise the platform's variable family, including an unmodified default instance.
+        assumeTrue(isAvailable("roboto-flex"))
+        val medium = glyph(expectedDeviceTypeface("roboto-flex", 500))
+        assumeTrue(medium.getWeightOverride(0) != PositionedGlyphs.NO_OVERRIDE)
+        assertEquals(500f, medium.getWeightOverride(0), 0f)
+        assertFalse(medium.getFakeBold(0))
+        assertFalse(medium.getFakeItalic(0))
+        assertEquals(500f, medium.effectiveWeight(), 0f)
+        assertEquals(400f, glyph(expectedDeviceTypeface("roboto-flex", 400)).effectiveWeight(), 0f)
+        val requests = setOf(FontWeight.Normal, FontWeight.Medium)
+        assertEquals(requests, deviceFontWeights("roboto-flex", requests))
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 35)
+    fun syntheticBoldDoesNotCountAsAnExactWeight() {
+        assumeTrue(isAvailable("source-sans-pro"))
+        val heavy = glyph(expectedDeviceTypeface("source-sans-pro", 900))
+        assumeTrue(heavy.getFakeBold(0))
+        assertTrue(deviceFontWeights("source-sans-pro", setOf(FontWeight.Black)).isEmpty())
     }
 
     @Test
@@ -147,7 +199,7 @@ class ThemeFontTest {
                 val actual = resolver.resolve(family, weight).value as Typeface
                 val expected = if (weight == FontWeight.Medium) "roboto-flex" else "source-sans-pro"
                 assertGlyphs(expectedDeviceTypeface(expected, weight.weight), actual)
-                assertEquals(weight.weight, glyph(actual).weight())
+                assertEquals(weight.weight.toFloat(), glyph(actual).effectiveWeight(), 0f)
                 val flexFace = resolver.resolve(flexOnly, weight).value as Typeface
                 assertGlyphs(expectedDeviceTypeface("roboto-flex", weight.weight), flexFace)
             }
